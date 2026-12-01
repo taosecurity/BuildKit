@@ -1,4 +1,4 @@
-// The PMT shared test sets (tools\pmt\shared-tests, PMTW6 D1), run against GameData, IdLock and the plugin writer.
+// The PMT shared test sets (bad inputs that every PMT tool is checked against), run against GameData, IdLock and the plugin writer.
 // The case files are copied byte for byte into tests\shared; ADOPTION.json there says which sets and cases apply.
 // A case that is a known limit or can't arise in a library is skipped and the test prints why.
 using System.Diagnostics;

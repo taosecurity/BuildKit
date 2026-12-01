@@ -264,7 +264,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `NextFormId` | Mutagen's | `NoCheck` keeps the Next Object ID you set in the header instead of recomputing it. |
 | `GapCheck` | `true` | After writing, run `sf-mod-check gap` on the plugin if sf-mod-check is found (see below). |
 | `GapCheckExe` | none | Path to `sf-mod-check.exe` (or `sf-mod-check` on Linux). |
-| `GapCheckMastersDir` | none | Extra folder the gap check searches for masters. |
+| `GapCheckMastersDir` | none | A folder the gap check searches for masters first, before `GameData`'s extra folders (which it always gets). Needed only for a folder `GameData` wasn't given. |
 | `FailOnGapErrors` | `true` | Throw when the gap check exits nonzero (it found errors, or it could not check the plugin). |
 
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
@@ -301,8 +301,11 @@ A path named by the option or the variable must be a full path to an existing pr
 If it finds none, it prints one line on standard error naming the fix (`gap check: NOT RUN (sf-mod-check was not
 found). Install it ...`) and the build still succeeds, so a missing check is never silent. When it runs, BuildKit
 prints the exe it uses and relays the output, and any nonzero exit (errors found, or the plugin couldn't be checked)
-throws unless `FailOnGapErrors` is off. The Data folder you gave `GameData` is passed as `--data`, and
-`GapCheckMastersDir` as `--masters-dir`.
+throws unless `FailOnGapErrors` is off. The Data folder you gave `GameData` is passed as `--data`. Each masters
+folder is passed as its own `--masters-dir`: `GapCheckMastersDir` first, if you set it, then every `GameData` extra
+folder in `GameData`'s order (a folder named twice goes in once). A master that `GameData` found in an extra folder is
+therefore found by the gap check too. If two of these folders hold different copies of the same master, keep the one
+the build used out of `GapCheckMastersDir`, since that folder is searched first.
 
 ### Master names
 
@@ -344,7 +347,7 @@ bundle.Items.Add(theirWidget.ToLink<IStarfieldMajorRecordGetter>());
 bundle.Items.Add(gadget.ToLink<IStarfieldMajorRecordGetter>());
 
 Console.WriteLine(IdLock.Apply(mod, "ids.lock.json"));
-PluginWriter.Write(mod, "out", game, new WriteOptions { GapCheckMastersDir = @"C:\Mods\AuthorsMod" });
+PluginWriter.Write(mod, "out", game);           // the gap check gets C:\Mods\AuthorsMod too
 ```
 
 - `extraDirs` folders are searched before the Data folder, so the build works without installing their mod.
@@ -352,7 +355,8 @@ PluginWriter.Write(mod, "out", game, new WriteOptions { GapCheckMastersDir = @"C
 - Their plugin becomes a master of yours only because your records point into it. Players need both mods loaded, and
   yours loaded after theirs.
 - `IdLock` locks the FormIDs of your own records only. Commit `ids.lock.json`.
-- `GapCheckMastersDir` tells `sf-mod-check gap` where to find their plugin, the same as `--masters-dir`.
+- `PluginWriter.Write` passes each `extraDirs` folder to `sf-mod-check gap` as `--masters-dir`, so the gap check finds
+  their plugin too. `GapCheckMastersDir` is needed only for a folder `GameData` wasn't given.
 
 ### A magic effect and a spell
 

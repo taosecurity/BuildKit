@@ -27,6 +27,9 @@ public sealed class GameData : IDisposable
     /// <summary>Folders searched for masters before the Data folder (in this order), for example a staging folder.</summary>
     public IReadOnlyList<string> ExtraDirs { get; }
 
+    /// <summary>Opens nothing yet: call <see cref="Open"/> for each master, in load order.</summary>
+    /// <exception cref="DirectoryNotFoundException">The Data folder or an extra folder doesn't exist (0.6.2 skipped a
+    /// missing extra folder; pass an optional one only when it exists).</exception>
     public GameData(string dataDir, IEnumerable<string>? extraDirs = null)
     {
         if (!Directory.Exists(dataDir)) throw new DirectoryNotFoundException($"no Data folder {dataDir}");

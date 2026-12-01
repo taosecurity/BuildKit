@@ -341,7 +341,7 @@ public class IdLockTests
     [Fact]
     public void LockMovesAWeaponModificationWithoutLeavingTheOriginal()
     {
-        // TRIAGE row 18: a WeaponModification (a subtype in the shared OMOD group) moved to its locked ID was said
+        // Fixed in 0.6.3: a WeaponModification (a subtype in the shared OMOD group) moved to its locked ID was said
         // to stay in place too, so two records shared an ID.
         using var t = new TempDir();
         var lockPath = Path.Combine(t.Path, "ids.lock.json");
@@ -921,7 +921,7 @@ public class GapCheckTests
     public void EveryExtraFolderGoesToTheGapCheckAfterGapCheckMastersDir()
     {
         // 0.6.2 passed only GapCheckMastersDir, so a build whose masters sat in two GameData extra folders was written
-        // and then failed its gap check with a missing master (TRIAGE row 20).
+        // and then failed its gap check with a missing master.
         using var t = new TempDir();
         var stub = Stub(t.Sub("stub"), 0);
         var (a, b, m) = (t.Sub("ExtraA"), t.Sub("ExtraB"), t.Sub("Named"));
@@ -1237,7 +1237,7 @@ public class RecordsTests
     public void ASubtypeMutagenDoesNotNameStaysBlankAndCountsUnmatched()
     {
         // A Subtype number Mutagen has no name for prints as "12345", and Enum.TryParse accepts a bare number, so
-        // 0.6.2 wrote 12345 as the SNAM code and counted it fixed (TRIAGE row 19).
+        // 0.6.2 wrote 12345 as the SNAM code and counted it fixed.
         var mod = Plugin.New("Topics.esm", PluginStyle.Light, "test", "test");
         var unnamed = Topic(mod, "DT_Unnamed", (DialogTopic.SubtypeEnum)12345);
         Assert.Equal((0, 1), DialogTopics.FixSubtypeNames(mod));
