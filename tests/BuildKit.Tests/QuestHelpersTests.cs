@@ -286,6 +286,11 @@ public class QuestHelpersTests
         Assert.Contains("no objective 20", badObjective.Message);
         var badStage = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).SetStage(10, 99).Apply());
         Assert.Contains("no stage 99", badStage.Message);
+        Quests.Stage(mod, q, 20, "Next.");
+        var twoObjectives = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).ShowObjective(10, 5).CompleteObjective(20, 7).Apply());
+        Assert.Contains("objective 5 (named in the fragment of stage 10), 7 (named in the fragment of stage 20)", twoObjectives.Message);
+        var twoStages = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).SetStage(10, 98).SetStage(20, 99).Apply());
+        Assert.Contains("stage 98 (set by the fragment of stage 10), 99 (set by the fragment of stage 20)", twoStages.Message);
         Quests.Fragments(q).ShowObjective(10, 10).SetStage(10, 10).Apply();
     }
 

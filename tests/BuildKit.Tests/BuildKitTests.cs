@@ -440,6 +440,10 @@ public class IdLockTests
         File.WriteAllText(lockPath, "{ \"MM_Item\\u202Exyz\": \"1000\" }");
         var outside = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item‮xyz"), lockPath));
         Assert.DoesNotContain('‮', outside.Message);
+        File.WriteAllText(lockPath, "{ \"MM_Item\\u202Exyz\": 5 }");   // a number, not a string: the JSON reader's message names the key
+        var number = Assert.Throws<InvalidDataException>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
+        Assert.Contains("ids.lock.json", number.Message);
+        Assert.DoesNotContain('‮', number.Message);
     }
 
     [Fact]
@@ -532,6 +536,19 @@ public class GameDataTests
         Assert.Contains(stage, nf.Message);
         Assert.Contains(data, nf.Message);
         Assert.Throws<DirectoryNotFoundException>(() => new GameData(Path.Combine(t.Path, "nowhere")));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ABlankExtraFolderIsRefusedAsBlank(string? blank)
+    {
+        using var t = new TempDir();
+        var data = t.Sub("Data");
+        var stage = t.Sub("Stage");
+        var ex = Assert.Throws<ArgumentException>(() => new GameData(data, [stage, blank!]));
+        Assert.Contains("blank", ex.Message);
     }
 
     [Fact]
@@ -710,6 +727,20 @@ public class GameDataTests
         using var game = new GameData(t.Path);
         var e = Assert.Throws<InvalidDataException>(() => game.TryOpen("Base.esm"));
         Assert.Contains("Base.esm", e.Message);
+    }
+
+    [Fact]
+    public void AReaderMessageAboutAPluginWithAFormatCharacterInItsNameIsEscaped()
+    {
+        using var t = new TempDir();
+        Fixtures.WriteBase(t.Path);
+        const string name = "Evil‮Base.esm";
+        var bytes = File.ReadAllBytes(Path.Combine(t.Path, "Base.esm"));
+        var headerEnd = 24 + BitConverter.ToInt32(bytes, 4);
+        File.WriteAllBytes(Path.Combine(t.Path, name), bytes[..(headerEnd + 30)]);   // cut inside the first group
+        using var game = new GameData(t.Path);
+        var e = Assert.Throws<InvalidDataException>(() => game.TryOpen(name));
+        Assert.DoesNotContain('‮', e.Message);
     }
 
     [Fact]

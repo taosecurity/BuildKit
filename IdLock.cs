@@ -126,7 +126,7 @@ public static class IdLock
         }
         catch (Exception e) when (e is JsonException or FormatException or OverflowException or ArgumentException or InvalidDataException or NotSupportedException)
         {
-            throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {e.Message}", e);
+            throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {GameData.Printable(e.Message)}", e);
         }
     }
 

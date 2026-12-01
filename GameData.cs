@@ -30,11 +30,15 @@ public sealed class GameData : IDisposable
     /// <summary>Opens nothing yet: call <see cref="Open"/> for each master, in load order.</summary>
     /// <exception cref="DirectoryNotFoundException">The Data folder or an extra folder doesn't exist (0.6.2 skipped a
     /// missing extra folder; pass an optional one only when it exists).</exception>
+    /// <exception cref="ArgumentException">An extra folder in the list is null, empty or only spaces (0.6.2 skipped
+    /// it).</exception>
     public GameData(string dataDir, IEnumerable<string>? extraDirs = null)
     {
         if (!Directory.Exists(dataDir)) throw new DirectoryNotFoundException($"no Data folder {dataDir}");
         DataDir = dataDir;
         ExtraDirs = (extraDirs ?? []).ToList();
+        if (ExtraDirs.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("an extra master folder in the list is blank (null, empty or spaces): leave it out of the list", nameof(extraDirs));
         foreach (var d in ExtraDirs)
             if (!Directory.Exists(d)) throw new DirectoryNotFoundException($"no extra master folder {d} (check the path: masters are searched there before {dataDir})");
     }
@@ -224,7 +228,7 @@ public sealed class GameData : IDisposable
             catch (Exception e) when (e is not (IOException or OutOfMemoryException or OperationCanceledException))
             {
                 // Mutagen's own messages (such as a plugin flagged both light and medium) don't name the file.
-                throw new InvalidDataException($"{Printable(path)} can't be read: {e.Message}", e);
+                throw new InvalidDataException($"{Printable(path)} can't be read: {Printable(e.Message)}", e);
             }
         }
         finally { opening.Remove(fileName); }
@@ -348,7 +352,7 @@ public sealed class GameData : IDisposable
         try { return HeaderMastersCore(s, path); }
         catch (Exception e) when (e is EndOfStreamException or ArgumentException)
         {
-            throw new InvalidDataException($"{Printable(path)} is damaged: its header can't be read ({e.Message})", e);
+            throw new InvalidDataException($"{Printable(path)} is damaged: its header can't be read ({Printable(e.Message)})", e);
         }
     }
 

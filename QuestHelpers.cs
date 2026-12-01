@@ -397,10 +397,10 @@ public sealed class QuestFragments
             throw new InvalidOperationException($"{quest.EditorID} has no stage {string.Join(", ", missing)}: add it with Quests.Stage first.");
         var badObjectives = objectiveRefs.Where(r => !quest.Objectives.Any(o => o.Index == r.Objective)).ToList();
         if (badObjectives.Count > 0)
-            throw new InvalidOperationException($"{quest.EditorID} has no objective {string.Join(", ", badObjectives.Select(r => r.Objective).Distinct())} (named in the fragment of stage {string.Join(", ", badObjectives.Select(r => r.Stage).Distinct())}): add it with Quests.Objective first.");
+            throw new InvalidOperationException($"{quest.EditorID} has no objective {string.Join(", ", badObjectives.Select(r => $"{r.Objective} (named in the fragment of stage {r.Stage})").Distinct())}: add it with Quests.Objective first.");
         var badNext = stageRefs.Where(r => !quest.Stages.Any(q => q.Index == r.Next)).ToList();
         if (badNext.Count > 0)
-            throw new InvalidOperationException($"{quest.EditorID} has no stage {string.Join(", ", badNext.Select(r => r.Next).Distinct())} (set by the fragment of stage {string.Join(", ", badNext.Select(r => r.Stage).Distinct())}): add it with Quests.Stage first.");
+            throw new InvalidOperationException($"{quest.EditorID} has no stage {string.Join(", ", badNext.Select(r => $"{r.Next} (set by the fragment of stage {r.Stage})").Distinct())}: add it with Quests.Stage first.");
         var a = quest.VirtualMachineAdapter ??= new QuestAdapter();
         a.Version = 6;
         a.ObjectFormat = 2;
