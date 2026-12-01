@@ -20,4 +20,9 @@
     <ProjectReference Include="..\..\BuildKit.csproj" />
   </ItemGroup>
 
+  <!-- The PMT shared test sets, copied byte for byte (tests\shared\ADOPTION.json says which cases apply). -->
+  <ItemGroup>
+    <None Include="..\shared\**" CopyToOutputDirectory="PreserveNewest" LinkBase="shared" />
+  </ItemGroup>
+
 </Project>

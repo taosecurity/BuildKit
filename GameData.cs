@@ -205,8 +205,16 @@ public sealed class GameData : IDisposable
                 if (TryOpen(master) == null) return null;
             // The ModKey takes the requested spelling, not the file's, as it did when Windows opened the file by that
             // name, so master lists in built plugins don't depend on how a case-sensitive disk spells the file.
-            mod = StarfieldMod.CreateFromBinaryOverlay(new ModPath(ModKey.FromFileName(fileName), path),
-                StarfieldRelease.Starfield, ReadParams(StringsUnderRequestedName(path, fileName)));
+            try
+            {
+                mod = StarfieldMod.CreateFromBinaryOverlay(new ModPath(ModKey.FromFileName(fileName), path),
+                    StarfieldRelease.Starfield, ReadParams(StringsUnderRequestedName(path, fileName)));
+            }
+            catch (Exception e) when (e is not (IOException or OutOfMemoryException or OperationCanceledException))
+            {
+                // Mutagen's own messages (such as a plugin flagged both light and medium) don't name the file.
+                throw new InvalidDataException($"{path} can't be read: {e.Message}", e);
+            }
         }
         finally { opening.Remove(fileName); }
         order.Add(mod);
@@ -322,6 +330,15 @@ public sealed class GameData : IDisposable
     }
 
     static List<string> HeaderMastersRaw(string path)
+    {
+        try { return HeaderMastersCore(path); }
+        catch (Exception e) when (e is EndOfStreamException or ArgumentException)
+        {
+            throw new InvalidDataException($"{path} is damaged: its header can't be read ({e.Message})", e);
+        }
+    }
+
+    static List<string> HeaderMastersCore(string path)
     {
         using var s = File.OpenRead(path);
         var br = new BinaryReader(s);

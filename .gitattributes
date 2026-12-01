@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.nupkg binary
 *.snupkg binary
+tests/shared/** -text

@@ -30,14 +30,14 @@ public static class IdLock
 
         var locked = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
         if (File.Exists(lockPath))
-            foreach (var kv in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(lockPath))!)
-                locked[kv.Key] = Convert.ToUInt32(kv.Value, 16);
+            foreach (var kv in ReadLock(lockPath))
+                locked[kv.Key] = kv.Value;
         var gone = locked.Keys.Where(k => !own.Any(r => string.Equals(r.EditorID, k, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (gone.Count > 0) throw new Exception($"locked records missing from the build: {string.Join(", ", gone)}");
+        if (gone.Count > 0) throw new Exception($"locked records in {lockPath} are missing from the build: {string.Join(", ", gone)}");
         var taken = locked.Values.ToHashSet();
         if (taken.Count != locked.Count) throw new Exception($"{lockPath} gives two records the same FormID");
         var outside = locked.Where(kv => kv.Value < first || kv.Value > last).Select(kv => $"{kv.Key}={kv.Value:X}").ToList();
-        if (outside.Count > 0) throw new Exception($"locked IDs outside {first:X}-{last:X}: {string.Join(", ", outside)}");
+        if (outside.Count > 0) throw new Exception($"locked IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", outside)}");
 
         var target = new Dictionary<FormKey, uint>();
         uint free = first;
@@ -98,6 +98,23 @@ public static class IdLock
         var json = JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true }) + "\n";
         if (!File.Exists(lockPath) || File.ReadAllText(lockPath) != json) File.WriteAllText(lockPath, json);
         return new IdLockResult(locked.Count, added, moves.Count, lockPath);
+    }
+
+    /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID. A file that is empty, cut short, not an
+    /// object or holding a value that isn't a hex number is refused with a message that names the file.</summary>
+    static List<KeyValuePair<string, uint>> ReadLock(string lockPath)
+    {
+        try
+        {
+            var raw = JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllText(lockPath))
+                ?? throw new InvalidDataException("it holds null, not an object");
+            return raw.Select(kv => new KeyValuePair<string, uint>(kv.Key,
+                kv.Value == null ? throw new InvalidDataException($"\"{kv.Key}\" has no ID") : Convert.ToUInt32(kv.Value, 16))).ToList();
+        }
+        catch (Exception e) when (e is JsonException or FormatException or OverflowException or ArgumentException or InvalidDataException or NotSupportedException)
+        {
+            throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {e.Message}", e);
+        }
     }
 
     /// <summary>Replaces every original record in <paramref name="parent"/>'s lists of records (and theirs, deepest

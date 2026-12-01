@@ -1,0 +1,45 @@
+{
+  "tool": "BuildKit",
+  "shared_version": 1,
+  "sets": ["out-paths", "damaged-inputs", "damaged-plugins", "paths-and-programs"],
+  "skipped_sets": {
+    "terminal-text": "BuildKit is a library and prints no text taken from its inputs of its own."
+  },
+  "exit_codes": {"ok": [0], "finding": [1], "refuse": [2]},
+  "not_applicable": {
+    "out-folder": "PluginWriter.Write takes an output folder, so a folder is the normal answer.",
+    "out-plugin-esm": "No option names an output file: Write names it from the plugin's own name.",
+    "out-plugin-esp-upper-case": "No option names an output file: Write names it from the plugin's own name.",
+    "out-plugin-esl": "No option names an output file: Write names it from the plugin's own name.",
+    "out-archive-ba2": "No option names an output file: Write names it from the plugin's own name.",
+    "out-plugin-trailing-dot": "No option names an output file: Write names it from the plugin's own name.",
+    "out-stream-colon": "No option names an output file: Write names it from the plugin's own name.",
+    "out-inside-cleaned-folder": "BuildKit empties no folder during a run.",
+    "text-bom-utf8.txt": "BuildKit reads no line lists such as Plugins.txt.",
+    "text-utf16le-bom.txt": "BuildKit reads no line lists such as Plugins.txt.",
+    "text-nul-bytes.txt": "BuildKit reads no line lists such as Plugins.txt.",
+    "text-empty.txt": "BuildKit reads no line lists such as Plugins.txt.",
+    "p-name-with-extension": "BuildKit starts one program, sf-mod-check, and searches for that name only.",
+    "p-system-tool": "BuildKit starts no Windows system program.",
+    "s-trailing-backslash": "BuildKit compares no folder spellings of its own.",
+    "s-trailing-slash": "BuildKit compares no folder spellings of its own.",
+    "s-mixed-slashes": "BuildKit compares no folder spellings of its own.",
+    "s-case-windows": "BuildKit compares no folder spellings of its own.",
+    "s-case-posix": "BuildKit compares no folder spellings of its own.",
+    "s-dot-segments": "BuildKit compares no folder spellings of its own.",
+    "s-double-separator": "BuildKit compares no folder spellings of its own.",
+    "s-long-path-prefix": "BuildKit compares no folder spellings of its own.",
+    "s-unc-trailing": "BuildKit compares no folder spellings of its own.",
+    "s-different-folder": "BuildKit compares no folder spellings of its own.",
+    "s-inside-true": "BuildKit compares no folder spellings of its own.",
+    "s-inside-other-case": "BuildKit compares no folder spellings of its own.",
+    "s-inside-prefix-trap": "BuildKit compares no folder spellings of its own.",
+    "s-inside-itself": "BuildKit compares no folder spellings of its own.",
+    "c-case-twin-folders": "BuildKit looks up plugin files, not a Data\\SFSE\\Plugins folder (its plugin case twins are tested in BuildKitTests).",
+    "u-unc-typed": "A network path typed as the Data folder is the caller's choice and is not tested against a share.",
+    "u-unc-from-file": "BuildKit reads no path from a file; a master name that is a network path is refused (set 3, SharedTest-MasterOutside)."
+  },
+  "known_limits": {
+    "SharedTest-Oversize.esm": "C: GameData.HeaderMasters does not follow an XXXX size marker in the TES4 header, which only a hand-made plugin has (the Creation Kit never writes one)."
+  }
+}
