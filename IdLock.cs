@@ -108,10 +108,10 @@ public static class IdLock
         return new IdLockResult(locked.Count, added, moves.Count, lockPath);
     }
 
-    /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID. A file that is empty, cut short, not an
-    /// object or holding a value that isn't a hex number is refused with a message that names the file.</summary>
     static string P(string s) => GameData.Printable(s);
 
+    /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID. A file that is empty, cut short, not an
+    /// object or holding a value that isn't a hex number is refused with a message that names the file.</summary>
     static List<KeyValuePair<string, uint>> ReadLock(string lockPath)
     {
         try

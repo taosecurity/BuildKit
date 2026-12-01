@@ -166,6 +166,18 @@ public class GameplayOptionsTests
         Assert.DoesNotContain(mod.GameplayOptions, x => x.EditorID == "OPT_N");
         Assert.DoesNotContain(mod.GameplayOptionsGroups, x => x.EditorID == "OPT_G");
     }
+
+    [Fact]
+    public void ANullNameIsRefusedAsNullNotBlamedOnTheTextFunction()
+    {
+        var mod = Plugin.New("PlainNullName.esm", PluginStyle.Light, "test", "test");
+        var o = GameplayOptions.Bool(mod, "OPT_M", "M", "Text.", false);
+        var e = Assert.Throws<ArgumentNullException>(() => GameplayOptions.Bool(mod, "OPT_N", null!, "Text.", false));
+        Assert.Equal("name", e.ParamName);
+        Assert.DoesNotContain("text: function", e.Message);
+        var g = Assert.Throws<ArgumentNullException>(() => GameplayOptions.Group(mod, "OPT_G", null!, [o]));
+        Assert.Contains("group name is null", g.Message);
+    }
 }
 
 public class PluginTests
@@ -1116,6 +1128,13 @@ public class MasterNameTests
         WriteHeader(p, "Starfield.esm", @"\\attacker.example\s\x.esm");
         var e = Assert.Throws<InvalidDataException>(() => GameData.HeaderMasters(p));
         Assert.Contains("not a plain plugin file name", e.Message);
+    }
+
+    [Fact]
+    public void HeaderMastersReportsABadPathArgumentAsSuchNotAsDamage()
+    {
+        var e = Assert.ThrowsAny<ArgumentException>(() => GameData.HeaderMasters(""));
+        Assert.DoesNotContain("damaged", e.Message);
     }
 
     [Fact]

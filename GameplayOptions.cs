@@ -37,9 +37,13 @@ public static class GameplayOptions
     }
 
     /// <summary>The text of a name, refusing a text: function that returns null (a translator with a missing key),
-    /// which would write a nameless option or group.</summary>
-    static TranslatedString NameText(StarfieldMod mod, string s, Func<string, TranslatedString>? text, string what) =>
-        Localized.For(mod, s, text) ?? throw new ArgumentException($"The text: function returned null for {what} \"{s}\"; it must return a TranslatedString.");
+    /// which would write a nameless option or group. A null name is refused as such.</summary>
+    static TranslatedString NameText(StarfieldMod mod, string s, Func<string, TranslatedString>? text, string what)
+    {
+        if (s == null) throw new ArgumentNullException("name", $"{what} is null.");
+        return Localized.For(mod, s, text)
+            ?? throw new ArgumentException($"The text: function returned null for {what} \"{s}\"; it must return a TranslatedString.");
+    }
 
     /// <summary>An on/off option. The description gets the default-value line appended after the text function, always
     /// in English (the function never sees it). key = a fixed FormID

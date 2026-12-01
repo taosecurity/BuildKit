@@ -166,6 +166,9 @@ public sealed class GameData : IDisposable
             : char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? $"\\u{(int)c:X4}" : c.ToString()));
 
     /// <summary>Opens a plugin from the Data folder (read-only overlay). Its own masters are opened first.</summary>
+    /// <exception cref="FileNotFoundException">The plugin or one of its masters isn't installed.</exception>
+    /// <exception cref="InvalidDataException">The plugin or a master is damaged or can't be read; Mutagen's own
+    /// exception, if any, is the InnerException. It is not an IOException.</exception>
     public IStarfieldModGetter Open(string fileName) =>
         TryOpen(fileName) ?? throw new FileNotFoundException(MissingMessage(fileName));
 
@@ -194,6 +197,8 @@ public sealed class GameData : IDisposable
 
     /// <summary>As <see cref="Open"/>, but returns null when the plugin (or one of its masters) isn't installed.
     /// Masters opened before a missing or failing one stay open and in <see cref="LoadOrder"/>.</summary>
+    /// <exception cref="InvalidDataException">The plugin or a master is damaged or can't be read; Mutagen's own
+    /// exception, if any, is the InnerException. It is not an IOException.</exception>
     public IStarfieldModGetter? TryOpen(string fileName)
     {
         if (opened.TryGetValue(fileName, out var m)) return m;
@@ -335,16 +340,17 @@ public sealed class GameData : IDisposable
 
     static List<string> HeaderMastersRaw(string path)
     {
-        try { return HeaderMastersCore(path); }
+        // Opened outside the try, so a bad path argument stays an ArgumentException and isn't reported as damage.
+        using var s = File.OpenRead(path);
+        try { return HeaderMastersCore(s, path); }
         catch (Exception e) when (e is EndOfStreamException or ArgumentException)
         {
             throw new InvalidDataException($"{Printable(path)} is damaged: its header can't be read ({e.Message})", e);
         }
     }
 
-    static List<string> HeaderMastersCore(string path)
+    static List<string> HeaderMastersCore(Stream s, string path)
     {
-        using var s = File.OpenRead(path);
         var br = new BinaryReader(s);
         if (new string(br.ReadChars(4)) != "TES4") throw new InvalidDataException($"{Printable(path)} is not a plugin");
         var size = br.ReadUInt32();

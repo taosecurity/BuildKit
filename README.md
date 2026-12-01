@@ -222,10 +222,15 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   the source. Delete old `QF_` files if a build did shift the ID.
 - **Compiling the fragment script with sf-mod-build.** Write `f.Source()` to `Scripts\Source\<f.SourcePath>` inside
   your mod's folder, as in the example above (the path is `Scripts\Source\Fragments\Quests\QF_<EditorID>_<8 hex digits>.psc`).
-  `sf-mod-build compile` then compiles every script under the mod's `Scripts\Source`, this one included, into
-  `<stage>\Scripts\Fragments\Quests\`, and `sf-mod-build build` packs the `.pex` into the archive. No hand-run
-  compiler is needed. Because the file name holds the FormID, rebuild the plugin first and write the source every
-  time you build, so the `.psc` always matches the plugin.
+  sf-mod-build compiles only the folders and files that `sfmod.json` names, so add the folder to its namespaces:
+  `"scripts": { "source": "Scripts/Source", "namespaces": ["MYM", "Fragments/Quests"] }`. Then `sf-mod-build compile`
+  compiles the script into `<stage>\Scripts\Fragments\Quests\` and `sf-mod-build pack` puts the `.pex` in the archive;
+  no hand-run compiler is needed. Two things to know: sf-mod-build refuses a namespace folder that holds no `.psc`,
+  and `sf-mod-build build` compiles before it runs your builder. So run `sf-mod-build plugin` once before you add
+  `"Fragments/Quests"` (it runs your builder, which writes the script), and keep the `.psc` in your mod's folder.
+  After you change the quest's stages or fragment lines, run `sf-mod-build plugin` and then `sf-mod-build build`, so
+  the compiled script matches the plugin. Delete an old `QF_` file if the quest's FormID changed (`IdLock` keeps it
+  from changing between builds).
 - **Aliases** get the Creation Kit's numbering (one more than the highest alias ID). Pass records as
   `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled.
 - **Scenes** give each line its own phase, dialogue action and scene topic with one response. Actor 0 is the first
@@ -471,7 +476,7 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
 - No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
 - A null description passed to `GameplayOptions.Bool` gives an error that blames the `text:` function, and `WithNote`'s null error is a plain one that doesn't name the parameter.
-- The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header.
+- The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header. A hand-damaged header whose subrecord type holds bytes that aren't plain ASCII can also throw the reader off, so its master list may come back wrong instead of refused.
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
 - A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.
 - Error messages escape control characters and format characters such as a right-to-left override, but not format characters outside the Basic Multilingual Plane (Unicode tag characters) or the line and paragraph separators U+2028 and U+2029.
