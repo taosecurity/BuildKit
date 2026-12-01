@@ -275,6 +275,20 @@ public class QuestHelpersTests
         return (mod, q, f);
     }
 
+    [Fact]
+    public void ApplyNamesAnObjectiveOrNextStageTheQuestLacks()
+    {
+        var mod = Plugin.New("QuestRefs.esm", PluginStyle.Light, "test", "quests");
+        var q = Quests.Basic(mod, "QT_Refs", "Refs");
+        Quests.Stage(mod, q, 10, "Start.", startUp: true);
+        Quests.Objective(mod, q, 10, "Find it", Array.Empty<int>());
+        var badObjective = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).ShowObjective(10, 20).Apply());
+        Assert.Contains("no objective 20", badObjective.Message);
+        var badStage = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).SetStage(10, 99).Apply());
+        Assert.Contains("no stage 99", badStage.Message);
+        Quests.Fragments(q).ShowObjective(10, 10).SetStage(10, 10).Apply();
+    }
+
     static string Write(StarfieldMod mod, TempDir t, GameData game) => PluginWriter.Write(mod, t.Sub("out"), game, Fixtures.NoGapCheck);
 
     [Fact]

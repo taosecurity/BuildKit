@@ -36,6 +36,11 @@ public static class GameplayOptions
         return copy;
     }
 
+    /// <summary>The text of a name, refusing a text: function that returns null (a translator with a missing key),
+    /// which would write a nameless option or group.</summary>
+    static TranslatedString NameText(StarfieldMod mod, string s, Func<string, TranslatedString>? text, string what) =>
+        Localized.For(mod, s, text) ?? throw new ArgumentException($"The text: function returned null for {what} \"{s}\"; it must return a TranslatedString.");
+
     /// <summary>An on/off option. The description gets the default-value line appended after the text function, always
     /// in English (the function never sees it). key = a fixed FormID
     /// (otherwise the next free one); text = how to make the text (default: Localized.Text on a localized plugin,
@@ -46,7 +51,7 @@ public static class GameplayOptions
         var o = key is { } k ? new GameplayOption(k, StarfieldRelease.Starfield) : mod.GameplayOptions.AddNew(editorId);
         o.EditorID = editorId;
         if (formVersion is { } fv) o.FormVersion = fv;
-        o.Name = Localized.For(mod, name, text);
+        o.Name = NameText(mod, name, text, "the option name");
         o.Description = WithNote(Localized.For(mod, description, text), DefaultNote(defaultOn));
         o.Data = new BoolGameplayOptionData { Value1 = defaultOn, Value2 = defaultOn };
         o.Rewards.Clear();
@@ -84,7 +89,7 @@ public static class GameplayOptions
         var g = key is { } k ? new GameplayOptionsGroup(k, StarfieldRelease.Starfield) : mod.GameplayOptionsGroups.AddNew(editorId);
         g.EditorID = editorId;
         if (formVersion is { } fv) g.FormVersion = fv;
-        g.Name = Localized.For(mod, name, text);
+        g.Name = NameText(mod, name, text, "the group name");
         var leaf = new GameplayOptionsGroupLeaf();
         foreach (var o in options) leaf.GameplayOptions.Add(o.ToLink<IGameplayOptionGetter>());
         g.Options = leaf;

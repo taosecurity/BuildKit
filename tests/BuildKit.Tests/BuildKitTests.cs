@@ -150,6 +150,19 @@ public class GameplayOptionsTests
             GameplayOptions.Bool(mod, "OPT_N", "N", "Unknown.", false, text: s => s == "N" ? Localized.Text("N") : null!));
         Assert.Contains("text: function returned null", e.Message);
     }
+
+    [Fact]
+    public void ATextFunctionThatReturnsNullForANameGetsAClearError()
+    {
+        var mod = Plugin.New("LocNullName.esm", PluginStyle.Light, "test", "test", localized: true);
+        var e = Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Bool(mod, "OPT_N", "Name N", "Text.", false, text: s => s == "Name N" ? null! : Localized.Text(s)));
+        Assert.Contains("option name \"Name N\"", e.Message);
+        var o = GameplayOptions.Bool(mod, "OPT_M", "M", "Text.", false, text: Localized.Text);
+        var g = Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Group(mod, "OPT_G", "Group G", [o], text: s => s == "Group G" ? null! : Localized.Text(s)));
+        Assert.Contains("group name \"Group G\"", g.Message);
+    }
 }
 
 public class PluginTests
@@ -440,14 +453,33 @@ public class GameDataTests
         var stage = t.Sub("Stage");
         Fixtures.WriteBase(data);
         Fixtures.WriteLight(stage, data);
-        using var game = new GameData(data, [stage, Path.Combine(t.Path, "no-such-folder")]);
+        var gone = Path.Combine(t.Path, "no-such-folder");
+        var ex = Assert.Throws<DirectoryNotFoundException>(() => new GameData(data, [stage, gone]));
+        Assert.Contains(gone, ex.Message);
+        using var game = new GameData(data, [stage]);
         Assert.Equal([stage], game.ExtraDirs);
         Assert.Equal(Path.Combine(stage, "Light.esm"), game.Locate("Light.esm"));
         Assert.Equal(Path.Combine(data, "Base.esm"), game.Locate("Base.esm"));
         Assert.NotNull(game.TryOpen("Light.esm"));
         Assert.Null(game.TryOpen("Missing.esm"));
-        Assert.Throws<FileNotFoundException>(() => game.Open("Missing.esm"));
+        var nf = Assert.Throws<FileNotFoundException>(() => game.Open("Missing.esm"));
+        Assert.Contains(stage, nf.Message);
+        Assert.Contains(data, nf.Message);
         Assert.Throws<DirectoryNotFoundException>(() => new GameData(Path.Combine(t.Path, "nowhere")));
+    }
+
+    [Fact]
+    public void OpenNamesTheMissingMasterNotThePluginItself()
+    {
+        using var t = new TempDir();
+        var data = t.Sub("Data");
+        Fixtures.WriteBase(data);
+        Fixtures.WriteLight(data, data);
+        File.Delete(Path.Combine(data, "Base.esm"));
+        using var game = new GameData(data);
+        var e = Assert.Throws<FileNotFoundException>(() => game.Open("Light.esm"));
+        Assert.Contains("Base.esm", e.Message);
+        Assert.Contains("Light.esm needs the master", e.Message);
     }
 
     // These two run on any system. On Windows the file system ignores case anyway; on Linux they exercise the

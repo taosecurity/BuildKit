@@ -365,11 +365,14 @@ public sealed class QuestFragments
     /// <summary>Where the source goes under your Papyrus source folder (Scripts\Source\...).</summary>
     public string SourcePath => Path.Combine(ScriptName.Split(':')) + ".psc";
 
-    public QuestFragments ShowObjective(ushort stage, ushort objective) => Line(stage, $"SetObjectiveDisplayed({objective})");
+    readonly List<(ushort Stage, ushort Objective)> objectiveRefs = [];
+    readonly List<(ushort Stage, ushort Next)> stageRefs = [];
+
+    public QuestFragments ShowObjective(ushort stage, ushort objective) { objectiveRefs.Add((stage, objective)); return Line(stage, $"SetObjectiveDisplayed({objective})"); }
     public QuestFragments ShowObjective(QuestStage stage, QuestObjective objective) => ShowObjective(stage.Index, objective.Index);
-    public QuestFragments CompleteObjective(ushort stage, ushort objective) => Line(stage, $"SetObjectiveCompleted({objective})");
+    public QuestFragments CompleteObjective(ushort stage, ushort objective) { objectiveRefs.Add((stage, objective)); return Line(stage, $"SetObjectiveCompleted({objective})"); }
     public QuestFragments CompleteObjective(QuestStage stage, QuestObjective objective) => CompleteObjective(stage.Index, objective.Index);
-    public QuestFragments SetStage(ushort stage, ushort nextStage) => Line(stage, $"SetStage({nextStage})");
+    public QuestFragments SetStage(ushort stage, ushort nextStage) { stageRefs.Add((stage, nextStage)); return Line(stage, $"SetStage({nextStage})"); }
     public QuestFragments SetStage(QuestStage stage, QuestStage nextStage) => SetStage(stage.Index, nextStage.Index);
     public QuestFragments CompleteQuest(ushort stage) => Line(stage, "CompleteQuest()");
     public QuestFragments CompleteQuest(QuestStage stage) => CompleteQuest(stage.Index);
@@ -392,6 +395,12 @@ public sealed class QuestFragments
         var missing = lines.Keys.Where(s => !quest.Stages.Any(q => q.Index == s)).ToList();
         if (missing.Count > 0)
             throw new InvalidOperationException($"{quest.EditorID} has no stage {string.Join(", ", missing)}: add it with Quests.Stage first.");
+        var badObjectives = objectiveRefs.Where(r => !quest.Objectives.Any(o => o.Index == r.Objective)).ToList();
+        if (badObjectives.Count > 0)
+            throw new InvalidOperationException($"{quest.EditorID} has no objective {string.Join(", ", badObjectives.Select(r => r.Objective).Distinct())} (named in the fragment of stage {string.Join(", ", badObjectives.Select(r => r.Stage).Distinct())}): add it with Quests.Objective first.");
+        var badNext = stageRefs.Where(r => !quest.Stages.Any(q => q.Index == r.Next)).ToList();
+        if (badNext.Count > 0)
+            throw new InvalidOperationException($"{quest.EditorID} has no stage {string.Join(", ", badNext.Select(r => r.Next).Distinct())} (set by the fragment of stage {string.Join(", ", badNext.Select(r => r.Stage).Distinct())}): add it with Quests.Stage first.");
         var a = quest.VirtualMachineAdapter ??= new QuestAdapter();
         a.Version = 6;
         a.ObjectFormat = 2;

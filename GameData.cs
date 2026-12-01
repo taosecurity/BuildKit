@@ -31,7 +31,9 @@ public sealed class GameData : IDisposable
     {
         if (!Directory.Exists(dataDir)) throw new DirectoryNotFoundException($"no Data folder {dataDir}");
         DataDir = dataDir;
-        ExtraDirs = (extraDirs ?? []).Where(Directory.Exists).ToList();
+        ExtraDirs = (extraDirs ?? []).ToList();
+        foreach (var d in ExtraDirs)
+            if (!Directory.Exists(d)) throw new DirectoryNotFoundException($"no extra master folder {d} (check the path: masters are searched there before {dataDir})");
     }
 
     readonly List<string> warnings = [];
@@ -163,7 +165,30 @@ public sealed class GameData : IDisposable
 
     /// <summary>Opens a plugin from the Data folder (read-only overlay). Its own masters are opened first.</summary>
     public IStarfieldModGetter Open(string fileName) =>
-        TryOpen(fileName) ?? throw new FileNotFoundException($"{fileName} is not in {DataDir}");
+        TryOpen(fileName) ?? throw new FileNotFoundException(MissingMessage(fileName));
+
+    string MissingMessage(string fileName)
+    {
+        var where = ExtraDirs.Count == 0 ? DataDir : $"{string.Join(", ", ExtraDirs)} and {DataDir}";
+        var missing = FindMissingMaster(fileName, new(StringComparer.OrdinalIgnoreCase));
+        if (missing == null || missing.Equals(fileName, StringComparison.OrdinalIgnoreCase))
+            return $"{fileName} is not in {where}";
+        return $"{fileName} needs the master {missing}, which is not in {where}";
+    }
+
+    string? FindMissingMaster(string fileName, HashSet<string> seen)
+    {
+        if (!seen.Add(fileName)) return null;
+        var path = Locate(fileName);
+        if (path == null) return fileName;
+        try
+        {
+            foreach (var master in HeaderMasters(path))
+                if (FindMissingMaster(master, seen) is string m) return m;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException) { }
+        return null;
+    }
 
     /// <summary>As <see cref="Open"/>, but returns null when the plugin (or one of its masters) isn't installed.
     /// Masters opened before a missing or failing one stay open and in <see cref="LoadOrder"/>.</summary>
