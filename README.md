@@ -209,9 +209,21 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   are script lines in the quest's fragment script, as in the Creation Kit. `Fragments` collects them (any other line
   with `Line(stage, "...")`), `Apply()` writes the fragment entries into the quest, and `Source()` gives the script.
   Compile it with your own scripts (`Starfield_Papyrus_Flags.flg`, the game's sources as imports) and ship the
-  `.pex` in `Scripts\Fragments\Quests\` (loose or in your archive). Call `Apply()` after the last stage is added and before `IdLock.Apply`
-  (IdLock replaces the quest with a copy, so a later `Apply()` would go to the old one). The script name holds the
-  quest's FormID as it is before `IdLock` runs, so if a build shifts that ID, delete the old `QF_` files.
+  `.pex` in `Scripts\Fragments\Quests\` (loose or in your archive).
+- **Run `IdLock.Apply` before `Quests.Fragments`.** The script name holds the quest's FormID (`QF_<EditorID>_<8 hex
+  digits>`), and the quest record must agree with the compiled script. If `Fragments` runs first, the name holds the
+  ID the quest had before the lock, and a build that moves the quest to its locked ID leaves the script name
+  pointing at a file that no longer matches (the name changes between builds that shift IDs). `IdLock` also replaces a
+  moved quest with a copy, so a `Fragments(q)` or `Apply()` made earlier would go to the old object. So build the
+  quest and its stages, run `IdLock.Apply(mod, "ids.lock.json")`, take the quest again from the plugin
+  (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");`), then call `Quests.Fragments(q2)...Apply()` and write
+  the source. Delete old `QF_` files if a build did shift the ID.
+- **Compiling the fragment script with sf-mod-build.** Write `f.Source()` to `Scripts\Source\<f.SourcePath>` inside
+  your mod's folder, as in the example above (the path is `Scripts\Source\Fragments\Quests\QF_<EditorID>_<8 hex digits>.psc`).
+  `sf-mod-build compile` then compiles every script under the mod's `Scripts\Source`, this one included, into
+  `<stage>\Scripts\Fragments\Quests\`, and `sf-mod-build build` packs the `.pex` into the archive. No hand-run
+  compiler is needed. Because the file name holds the FormID, rebuild the plugin first and write the source every
+  time you build, so the `.psc` always matches the plugin.
 - **Aliases** get the Creation Kit's numbering (one more than the highest alias ID). Pass records as
   `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled.
 - **Scenes** give each line its own phase, dialogue action and scene topic with one response. Actor 0 is the first
@@ -448,6 +460,18 @@ dotnet test tests/BuildKit.Tests
 ```
 
 The tests make every plugin they need in a temp folder. No game files are needed or included.
+
+## Known limits
+
+These are known and left as they are, because each is rare or needs a hand-made input:
+
+- The repeated-scene-name check in `Quests.Scene` is case-sensitive and per quest, and alias names are checked by exact case. With `IdLock`, repeated EditorIDs are refused with a clear error before the plugin is handed over.
+- A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
+- No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
+- A null description passed to `GameplayOptions.Bool` gives an error that blames the `text:` function, and `WithNote`'s null error is a plain one that doesn't name the parameter.
+- The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header.
+- `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
+- The lock file reader refuses a lock file that holds `null` or a bad ID, naming the file. Two keys that differ only in case in a hand-merged lock file are refused or read as two, never merged silently; `IdLock` never writes such a file.
 
 ## Found a mistake?
 

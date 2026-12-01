@@ -27,7 +27,7 @@ In a new or existing .NET 9 (or later) console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.6.2
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.6.3
 ```
 
 ## 4. Prove the install works
@@ -68,8 +68,11 @@ installed, the line is replaced by the check's own `gap check:` output ending in
    Xbox and PlayStation", has the Papyrus side.
 6. Localized plugin: make it with `Plugin.New(..., localized: true)`. `Messages` and `GameplayOptions` then put
    their text in all nine languages by default; pass `text:` only to change that. An on/off option's DISABLE and
-   ENABLE rows and the last line of its description ("DISABLE: Default value of this option.") never go through
-   your function; that line is added after it, always in English. For the names and descriptions
+   ENABLE rows and the last line of its description never go through
+   your function; that line is added after it, always in English. It reads
+   `<font color="#EDEDED">DISABLE</font>: Default value of this option.` for an option that is off by default and
+   `<font color="#EDEDED">ENABLE</font>: Default value of this option.` for one that is on by default (the font tag
+   is part of the text; a test that compares the line must include it). For the names and descriptions
    of your own records, use `Localized.For(mod, "Text")`: all nine languages on a localized plugin, plain text on
    any other, or your own function with `Localized.For(mod, "Text", text: myFunction)`.
 7. A quest: `var q = Quests.Basic(mod, "MM_Quest", "Name", startGameEnabled: true);`, then
@@ -80,7 +83,7 @@ installed, the line is replaced by the check's own `gap check:` output ending in
    Link stages with `var f = Quests.Fragments(q).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`, write
    `f.Source()` to `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the
    `.pex` ships in `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script
-   missing and the stages do nothing. Call `f.Apply()` before `IdLock.Apply`. README.md, "Quests", has a full
+   missing and the stages do nothing. Run `IdLock.Apply` first, take the quest again from the plugin, then call `Quests.Fragments(q)...Apply()`, so the script name holds the locked FormID. README.md, "Quests", has a full
    example.
 
 ## 6. Inputs, outputs, exit codes, log
