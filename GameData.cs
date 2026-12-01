@@ -159,9 +159,11 @@ public sealed class GameData : IDisposable
             || ext.Equals(".esl", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A name with control characters shown as \xNN, safe to print to a terminal.</summary>
+    /// <summary>A name with control characters shown as \xNN and format characters (such as a right-to-left override)
+    /// as \uNNNN, safe to print to a terminal.</summary>
     public static string Printable(string s) =>
-        string.Concat(s.Select(c => char.IsControl(c) ? $"\\x{(int)c:X2}" : c.ToString()));
+        string.Concat(s.Select(c => char.IsControl(c) ? $"\\x{(int)c:X2}"
+            : char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ? $"\\u{(int)c:X4}" : c.ToString()));
 
     /// <summary>Opens a plugin from the Data folder (read-only overlay). Its own masters are opened first.</summary>
     public IStarfieldModGetter Open(string fileName) =>
@@ -172,8 +174,8 @@ public sealed class GameData : IDisposable
         var where = ExtraDirs.Count == 0 ? DataDir : $"{string.Join(", ", ExtraDirs)} and {DataDir}";
         var missing = FindMissingMaster(fileName, new(StringComparer.OrdinalIgnoreCase));
         if (missing == null || missing.Equals(fileName, StringComparison.OrdinalIgnoreCase))
-            return $"{fileName} is not in {where}";
-        return $"{fileName} needs the master {missing}, which is not in {where}";
+            return $"{Printable(fileName)} is not in {where}";
+        return $"{Printable(fileName)} needs the master {Printable(missing)}, which is not in {where}";
     }
 
     string? FindMissingMaster(string fileName, HashSet<string> seen)
@@ -210,6 +212,7 @@ public sealed class GameData : IDisposable
                 mod = StarfieldMod.CreateFromBinaryOverlay(new ModPath(ModKey.FromFileName(fileName), path),
                     StarfieldRelease.Starfield, ReadParams(StringsUnderRequestedName(path, fileName)));
             }
+            // A plugin cut short after its header gives Mutagen's ModGroupsMalformedException here, which is wrapped.
             catch (Exception e) when (e is not (IOException or OutOfMemoryException or OperationCanceledException))
             {
                 // Mutagen's own messages (such as a plugin flagged both light and medium) don't name the file.

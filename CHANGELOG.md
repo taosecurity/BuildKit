@@ -4,14 +4,15 @@
 
 ### What's new
 
-This release fixes bugs found in review and makes several mistakes stop with a message that names the cause. The API names and signatures are the same, so a builder that compiled against 0.6.2 compiles against 0.6.3.
+This release fixes bugs found in review and makes several mistakes stop with a message that names the cause. The API names and signatures are the same, so a builder that compiled against 0.6.2 compiles against 0.6.3. One behavior changed: `new GameData(dataDir, extraDirs)` now throws `DirectoryNotFoundException` for an extra folder that doesn't exist, where 0.6.2 skipped it quietly. If you pass an optional folder, pass it only when it exists (for example `extraDirs.Where(Directory.Exists)`).
 
 - `IdLock` now removes the original of a moved `WeaponModification` (and any other record that shares its group with a subtype). Before, the original stayed beside its copy, so two records shared an ID.
 - The gap check now gets every extra masters folder, so a build with masters in two extra folders no longer throws after the plugin is written.
 - `FixSubtypeNames` leaves a Subtype that Mutagen doesn't name blank and counts it unmatched, instead of writing a bare number.
 - A missing extra folder now throws with its name. `Open` names a master whose own master is missing, and the folders it searched.
 - `QuestFragments.Apply` checks that the objective and the next stage named by `ShowObjective`, `CompleteObjective` and `SetStage` exist. A `text:` function that returns null for an option or group name now throws.
-- A damaged lock file or plugin now gives a message that names the file.
+- A damaged lock file or plugin now gives a message that names the file. A lock file whose keys differ only in case (a hand-merged file) is refused with both keys named, instead of being merged quietly. Names read from a plugin or a lock file are printed with control and format characters escaped.
+- A `text:` function that returns null for a name no longer leaves a half-made option or group in the plugin.
 - README: run `IdLock.Apply` before `Quests.Fragments`, how `sf-mod-build` compiles a quest's fragment script, and a "Known limits" section. AGENTS.md shows both forms of the default-value line with its font tag.
 - The tests now include the shared test sets for out paths, damaged inputs, damaged plugins and paths and programs.
 

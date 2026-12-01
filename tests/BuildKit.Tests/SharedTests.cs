@@ -53,7 +53,8 @@ static class Shared
         return task.Result;
     }
 
-    public static bool HasRawControl(string s) => s.Any(c => char.IsControl(c) && c != ' ');
+    public static bool HasRawControl(string s) => s.Any(c => (char.IsControl(c) && c != ' ')
+        || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
 
     /// <summary>A small plugin to write or lock.</summary>
     public static StarfieldMod SmallMod(string name = "SharedOut.esm")

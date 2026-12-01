@@ -83,14 +83,21 @@ public static class IdLock
             var topMoves = moves.Where(r => !nested.Contains(r)).ToList();
             // Remove each original from the group its copy goes into. mod.Remove(key, type) found nothing for a
             // subtype that shares a group (a WeaponModification in the OMOD group), so the original stayed (row 18).
-            var copies = topMoves.Select(r => (r, (IMajorRecord)r.Duplicate(remap[r.FormKey]), mod.GetTopLevelGroup(r.Registration.GetterType))).ToList();
-            foreach (var (r, _, group) in copies)
+            // IGroup has no untyped Remove; the group's own Remove(FormKey) (IGroup<T>) is called by reflection. Every
+            // group's Remove is looked up before anything is removed, so a failure leaves the plugin as it was.
+            var copies = topMoves.Select(r =>
             {
-                // IGroup has no untyped Remove; the group's own Remove(FormKey) (IGroup<T>) is called by reflection.
-                group.GetType().GetMethod("Remove", [typeof(FormKey)])?.Invoke(group, [r.FormKey]);
+                var group = mod.GetTopLevelGroup(r.Registration.GetterType);
+                var remove = group.GetType().GetMethod("Remove", [typeof(FormKey)])
+                    ?? throw new Exception($"{r.EditorID}: can't move {r.FormKey} to its locked ID (its group has no Remove)");
+                return (r, Copy: (IMajorRecord)r.Duplicate(remap[r.FormKey]), group, remove);
+            }).ToList();
+            foreach (var (r, _, group, remove) in copies)
+            {
+                remove.Invoke(group, [r.FormKey]);
                 if (group.ContainsKey(r.FormKey)) throw new Exception($"{r.EditorID}: can't move {r.FormKey} to its locked ID (the original stays in its group)");
             }
-            foreach (var (_, copy, group) in copies) group.AddUntyped(copy);
+            foreach (var (_, copy, group, _) in copies) group.AddUntyped(copy);
             mod.RemapLinks(remap);
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
@@ -108,8 +115,12 @@ public static class IdLock
         {
             var raw = JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllText(lockPath))
                 ?? throw new InvalidDataException("it holds null, not an object");
+            // EditorIDs are matched without regard to case, so two keys that differ only in case would be merged.
+            var twin = raw.Keys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (twin != null)
+                throw new InvalidDataException($"the keys {string.Join(" and ", twin.Select(k => $"\"{GameData.Printable(k)}\""))} differ only in case");
             return raw.Select(kv => new KeyValuePair<string, uint>(kv.Key,
-                kv.Value == null ? throw new InvalidDataException($"\"{kv.Key}\" has no ID") : Convert.ToUInt32(kv.Value, 16))).ToList();
+                kv.Value == null ? throw new InvalidDataException($"\"{GameData.Printable(kv.Key)}\" has no ID") : Convert.ToUInt32(kv.Value, 16))).ToList();
         }
         catch (Exception e) when (e is JsonException or FormatException or OverflowException or ArgumentException or InvalidDataException or NotSupportedException)
         {

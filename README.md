@@ -193,7 +193,9 @@ Quests.Scene(mod, q, "MM_Errand_Talk", giver, speaker,
     [new SceneLine(0, "Have you seen a note?"), new SceneLine(1, "Look in the box."), new SceneLine(0, "Thanks.")],
     endStage: 10);                                                              // the scene sets stage 10 when it ends
 
-var f = Quests.Fragments(q)
+IdLock.Apply(mod, "ids.lock.json");                                             // before Fragments (see below)
+var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");                      // the quest again: IdLock may replace it
+var f = Quests.Fragments(q2)
     .SetStage(s0, s10).ShowObjective(s10, find)
     .CompleteObjective(s20, find).CompleteQuest(s20);
 f.Apply();                                                                      // the quest's script fragment entries
@@ -471,8 +473,6 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - A null description passed to `GameplayOptions.Bool` gives an error that blames the `text:` function, and `WithNote`'s null error is a plain one that doesn't name the parameter.
 - The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header.
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
-- The lock file reader refuses a lock file that holds `null` or a bad ID, naming the file. Two keys that differ only in case in a hand-merged lock file are refused or read as two, never merged silently; `IdLock` never writes such a file.
-
 ## Found a mistake?
 
 Open an issue: https://github.com/taosecurity/BuildKit/issues

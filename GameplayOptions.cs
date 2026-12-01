@@ -48,11 +48,14 @@ public static class GameplayOptions
     public static GameplayOption Bool(StarfieldMod mod, string editorId, string name, string description, bool defaultOn,
         FormKey? key = null, Func<string, TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)
     {
+        // The texts come first, so a refused one leaves no half-made option in the plugin.
+        var nameText = NameText(mod, name, text, "the option name");
+        var descriptionText = WithNote(Localized.For(mod, description, text), DefaultNote(defaultOn));
         var o = key is { } k ? new GameplayOption(k, StarfieldRelease.Starfield) : mod.GameplayOptions.AddNew(editorId);
         o.EditorID = editorId;
         if (formVersion is { } fv) o.FormVersion = fv;
-        o.Name = NameText(mod, name, text, "the option name");
-        o.Description = WithNote(Localized.For(mod, description, text), DefaultNote(defaultOn));
+        o.Name = nameText;
+        o.Description = descriptionText;
         o.Data = new BoolGameplayOptionData { Value1 = defaultOn, Value2 = defaultOn };
         o.Rewards.Clear();
         o.Rewards.AddRange(BoolRows(mod));
@@ -86,10 +89,11 @@ public static class GameplayOptions
     public static GameplayOptionsGroup Group(StarfieldMod mod, string editorId, string name, IEnumerable<IGameplayOptionGetter> options,
         FormKey? key = null, Func<string, TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)
     {
+        var nameText = NameText(mod, name, text, "the group name");   // first, so a refusal leaves no half-made group
         var g = key is { } k ? new GameplayOptionsGroup(k, StarfieldRelease.Starfield) : mod.GameplayOptionsGroups.AddNew(editorId);
         g.EditorID = editorId;
         if (formVersion is { } fv) g.FormVersion = fv;
-        g.Name = NameText(mod, name, text, "the group name");
+        g.Name = nameText;
         var leaf = new GameplayOptionsGroupLeaf();
         foreach (var o in options) leaf.GameplayOptions.Add(o.ToLink<IGameplayOptionGetter>());
         g.Options = leaf;

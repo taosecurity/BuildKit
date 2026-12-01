@@ -162,6 +162,9 @@ public class GameplayOptionsTests
         var g = Assert.Throws<ArgumentException>(() =>
             GameplayOptions.Group(mod, "OPT_G", "Group G", [o], text: s => s == "Group G" ? null! : Localized.Text(s)));
         Assert.Contains("group name \"Group G\"", g.Message);
+        // A refused name leaves no half-made option or group in the plugin.
+        Assert.DoesNotContain(mod.GameplayOptions, x => x.EditorID == "OPT_N");
+        Assert.DoesNotContain(mod.GameplayOptionsGroups, x => x.EditorID == "OPT_G");
     }
 }
 
@@ -386,6 +389,17 @@ public class IdLockTests
         noEdid.Globals.AddNew();
         Assert.Throws<Exception>(() => IdLock.Apply(noEdid, lockPath));
         Assert.False(File.Exists(lockPath));
+    }
+
+    [Fact]
+    public void ALockFileWithKeysThatDifferOnlyInCaseIsRefused()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{ \"MM_Item\": \"800\", \"mm_item\": \"801\" }");
+        var e = Assert.Throws<InvalidDataException>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
+        Assert.Contains("ids.lock.json", e.Message);
+        Assert.Contains("\"MM_Item\" and \"mm_item\"", e.Message);
     }
 
     [Fact]
@@ -629,6 +643,28 @@ public class GameDataTests
         using var game = new GameData(t.Path);
         Assert.Throws<InvalidDataException>(() => game.TryOpen("Bad.esm"));
         Assert.Throws<InvalidDataException>(() => game.TryOpen("Bad.esm"));   // not "is its own master"
+    }
+
+    [Fact]
+    public void APluginCutShortAfterItsHeaderGivesAnErrorThatNamesIt()
+    {
+        using var t = new TempDir();
+        Fixtures.WriteBase(t.Path);
+        var path = Path.Combine(t.Path, "Base.esm");
+        var bytes = File.ReadAllBytes(path);
+        var headerEnd = 24 + BitConverter.ToInt32(bytes, 4);   // the TES4 record, header and data
+        Assert.True(bytes.Length > headerEnd + 30, "the fixture has no records after its header");
+        File.WriteAllBytes(path, bytes[..(headerEnd + 30)]);   // cut inside the first group
+        using var game = new GameData(t.Path);
+        var e = Assert.Throws<InvalidDataException>(() => game.TryOpen("Base.esm"));
+        Assert.Contains("Base.esm", e.Message);
+    }
+
+    [Fact]
+    public void PrintableEscapesFormatCharacters()
+    {
+        Assert.Equal("Evil\\u202EMSE.esm", GameData.Printable("Evil‮MSE.esm"));
+        Assert.Equal("A\\x0AB", GameData.Printable("A\nB"));
     }
 
     [Fact]
