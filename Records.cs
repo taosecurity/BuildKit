@@ -31,13 +31,19 @@ public static class DialogTopics
 {
     /// <summary>Sets SubtypeName (SNAM) from Subtype on every dialogue topic in the plugin whose SNAM is blank.
     /// Topics that already have one are left alone. Returns (fixed, unmatched): unmatched counts blank topics whose
-    /// Subtype has no SNAM code of the same name (Mutagen 0.54.4: CustomCommand and ShootBow); they stay blank.</summary>
+    /// Subtype has no SNAM code of the same name (Mutagen 0.54.4: CustomCommand and ShootBow), or is a number
+    /// Mutagen doesn't name; they stay blank.</summary>
     public static (int Fixed, int Unmatched) FixSubtypeNames(StarfieldMod mod)
     {
         int fixedCount = 0, unmatched = 0;
         foreach (var topic in mod.EnumerateMajorRecords<DialogTopic>().Where(t => t.SubtypeName == 0))
         {
-            if (Enum.TryParse<DialogTopic.SubtypeNameEnum>(topic.Subtype.ToString(), out var name))
+            // Only a named Subtype that parses to a named SNAM code counts: Enum.TryParse also accepts a bare number,
+            // and a Subtype Mutagen doesn't name prints as one (12345), which would have been written as a code
+            // that means nothing.
+            if (Enum.IsDefined(topic.Subtype)
+                && Enum.TryParse<DialogTopic.SubtypeNameEnum>(topic.Subtype.ToString(), out var name)
+                && Enum.IsDefined(name))
             {
                 topic.SubtypeName = name;
                 fixedCount++;

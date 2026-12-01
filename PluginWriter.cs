@@ -41,7 +41,9 @@ public sealed class WriteOptions
     public bool GapCheck { get; init; } = true;
     /// <summary>Full path of the sf-mod-check exe, if it isn't on PATH and BUILDKIT_SFMODCHECK isn't set. Blank counts as not set.</summary>
     public string? GapCheckExe { get; init; }
-    /// <summary>Extra folder the gap check looks in for masters before the Data folder (for example the build output).</summary>
+    /// <summary>Extra folder the gap check looks in for masters before the Data folder (for example the build output).
+    /// The gap check also gets every GameData extra folder, after this one, so it needs setting only for a folder
+    /// GameData wasn't given.</summary>
     public string? GapCheckMastersDir { get; init; }
     /// <summary>Throw when the gap check exits nonzero: 1 = it found an ERROR, any other code = it could not check
     /// (a missing master, or an sf-mod-check older than 0.15.0 with no gap command).</summary>
@@ -203,7 +205,7 @@ public static class PluginWriter
                 Console.Error.WriteLine($"  gap check: NOT RUN ({GapCheckExeName} was not found). {InstallHint}, or set {GapCheckExeVariable} or WriteOptions.GapCheckExe to its path.");
             else
             {
-                var exit = GapCheck(outPath, game.DataDir, options.GapCheckMastersDir, exe);
+                var exit = RunGapCheck(outPath, game.DataDir, GapCheckMastersDirs(options.GapCheckMastersDir, game.ExtraDirs), exe);
                 if (exit != 0 && options.FailOnGapErrors)
                     throw new Exception(exit == 1
                         ? $"{GapCheckExeName} gap found errors in {outPath} (see above); fix them before handing the plugin over"
@@ -220,13 +222,33 @@ public static class PluginWriter
     /// 2 could not check). exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
     /// PATH, as <see cref="ResolveSfModCheck"/>; throws when none is found).</summary>
     public static int GapCheck(string pluginPath, string dataDir, string? mastersDir = null, string? exe = null)
+        => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe);
+
+    /// <summary>The folders Write hands the gap check, each as its own --masters-dir: GapCheckMastersDir first (the
+    /// builder named it for the gap check), then every GameData extra folder in GameData's order, so a master
+    /// GameData found in an extra folder is found by the gap check too. A folder named twice goes in once.</summary>
+    internal static List<string> GapCheckMastersDirs(string? gapCheckMastersDir, IEnumerable<string> extraDirs)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var seen = new HashSet<string>(comparer);
+        var dirs = new List<string>();
+        foreach (var dir in new[] { gapCheckMastersDir }.Concat(extraDirs))
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+            if (seen.Add(full)) dirs.Add(full);
+        }
+        return dirs;
+    }
+
+    static int RunGapCheck(string pluginPath, string dataDir, IEnumerable<string> mastersDirs, string? exe)
     {
         exe = ResolveSfModCheck(exe, "exe") ?? throw new FileNotFoundException(
             $"{GapCheckExeName} was not found on PATH. {InstallHint}, or set {GapCheckExeVariable} to its full path");
         Console.WriteLine($"  gap check: running {exe} gap");
         var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in new[] { "gap", Path.GetFullPath(pluginPath), "--data", dataDir }) psi.ArgumentList.Add(a);
-        if (mastersDir != null) { psi.ArgumentList.Add("--masters-dir"); psi.ArgumentList.Add(mastersDir); }
+        foreach (var dir in mastersDirs) { psi.ArgumentList.Add("--masters-dir"); psi.ArgumentList.Add(dir); }
         using var p = Process.Start(psi) ?? throw new Exception($"could not start {exe}");
         var err = p.StandardError.ReadToEndAsync();
         string? line;

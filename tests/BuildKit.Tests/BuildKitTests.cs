@@ -812,6 +812,35 @@ public class GapCheckTests
     }
 
     [Fact]
+    public void EveryExtraFolderGoesToTheGapCheckAfterGapCheckMastersDir()
+    {
+        // 0.6.2 passed only GapCheckMastersDir, so a build whose masters sat in two GameData extra folders was written
+        // and then failed its gap check with a missing master (TRIAGE row 20).
+        using var t = new TempDir();
+        var stub = Stub(t.Sub("stub"), 0);
+        var (a, b, m) = (t.Sub("ExtraA"), t.Sub("ExtraB"), t.Sub("Named"));
+        string Run(string? named)
+        {
+            using var game = new GameData(t.Path, [a, b]);
+            PluginWriter.Write(Plugin.New("Gap.esm", PluginStyle.Light, "test", "gap"), t.Sub("out"), game,
+                new WriteOptions { GapCheckExe = stub, GapCheckMastersDir = named });
+            return File.ReadAllText(Path.Combine(t.Path, "stub", "args.txt"));
+        }
+        static int Count(string s, string part) => s.Split(part).Length - 1;
+
+        var args = Run(m);
+        Assert.Equal(3, Count(args, "--masters-dir"));
+        var (im, ia, ib) = (args.IndexOf(m, StringComparison.Ordinal), args.IndexOf(a, StringComparison.Ordinal), args.IndexOf(b, StringComparison.Ordinal));
+        Assert.True(im >= 0 && ia > im && ib > ia, args);
+
+        args = Run(null);   // the extra folders alone
+        Assert.Equal(2, Count(args, "--masters-dir"));
+
+        args = Run(a + Path.DirectorySeparatorChar);   // a folder named twice goes in once
+        Assert.Equal(2, Count(args, "--masters-dir"));
+    }
+
+    [Fact]
     public void AFailingGapCheckThrowsAndNamesTheExitCode()
     {
         using var t = new TempDir();
@@ -1089,6 +1118,17 @@ public class RecordsTests
         Assert.Equal(DialogTopic.SubtypeNameEnum.Hello, set.SubtypeName);
         Assert.Equal((DialogTopic.SubtypeNameEnum)0, odd.SubtypeName);
         Assert.Equal((0, 1), DialogTopics.FixSubtypeNames(mod));
+    }
+
+    [Fact]
+    public void ASubtypeMutagenDoesNotNameStaysBlankAndCountsUnmatched()
+    {
+        // A Subtype number Mutagen has no name for prints as "12345", and Enum.TryParse accepts a bare number, so
+        // 0.6.2 wrote 12345 as the SNAM code and counted it fixed (TRIAGE row 19).
+        var mod = Plugin.New("Topics.esm", PluginStyle.Light, "test", "test");
+        var unnamed = Topic(mod, "DT_Unnamed", (DialogTopic.SubtypeEnum)12345);
+        Assert.Equal((0, 1), DialogTopics.FixSubtypeNames(mod));
+        Assert.Equal((DialogTopic.SubtypeNameEnum)0, unnamed.SubtypeName);
     }
 
     [Fact]
