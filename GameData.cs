@@ -199,7 +199,7 @@ public sealed class GameData : IDisposable
         if (opened.TryGetValue(fileName, out var m)) return m;
         var path = Locate(fileName);
         if (path == null) return null;
-        if (!opening.Add(fileName)) throw new InvalidOperationException($"{fileName} is its own master");
+        if (!opening.Add(fileName)) throw new InvalidOperationException($"{Printable(fileName)} is its own master");
         IStarfieldModDisposableGetter mod;
         try
         {
@@ -216,7 +216,7 @@ public sealed class GameData : IDisposable
             catch (Exception e) when (e is not (IOException or OutOfMemoryException or OperationCanceledException))
             {
                 // Mutagen's own messages (such as a plugin flagged both light and medium) don't name the file.
-                throw new InvalidDataException($"{path} can't be read: {e.Message}", e);
+                throw new InvalidDataException($"{Printable(path)} can't be read: {e.Message}", e);
             }
         }
         finally { opening.Remove(fileName); }
@@ -321,13 +321,14 @@ public sealed class GameData : IDisposable
             : throw new Exception($"no record {editorId} in {string.Join(" or ", order.Select(m => m.ModKey.FileName))}");
 
     /// <summary>The master file names (MAST) listed in a plugin's header, read directly from the file. Throws
-    /// InvalidDataException when a master name isn't a plain plugin file name (<see cref="IsPlainPluginName"/>).</summary>
+    /// InvalidDataException when the file isn't a plugin, its header is cut short or damaged, or a master name isn't a
+    /// plain plugin file name (<see cref="IsPlainPluginName"/>). InvalidDataException is not an IOException.</summary>
     public static List<string> HeaderMasters(string path)
     {
         var list = HeaderMastersRaw(path);
         foreach (var m in list)
             if (!IsPlainPluginName(m))
-                throw new InvalidDataException($"{path} lists a master \"{Printable(m)}\" that is not a plain plugin file name " +
+                throw new InvalidDataException($"{Printable(path)} lists a master \"{Printable(m)}\" that is not a plain plugin file name " +
                     "(Name.esm, .esp or .esl with no folder, drive or network path). The plugin is damaged or unsafe; don't load it.");
         return list;
     }
@@ -337,7 +338,7 @@ public sealed class GameData : IDisposable
         try { return HeaderMastersCore(path); }
         catch (Exception e) when (e is EndOfStreamException or ArgumentException)
         {
-            throw new InvalidDataException($"{path} is damaged: its header can't be read ({e.Message})", e);
+            throw new InvalidDataException($"{Printable(path)} is damaged: its header can't be read ({e.Message})", e);
         }
     }
 
@@ -345,7 +346,7 @@ public sealed class GameData : IDisposable
     {
         using var s = File.OpenRead(path);
         var br = new BinaryReader(s);
-        if (new string(br.ReadChars(4)) != "TES4") throw new InvalidDataException($"{path} is not a plugin");
+        if (new string(br.ReadChars(4)) != "TES4") throw new InvalidDataException($"{Printable(path)} is not a plugin");
         var size = br.ReadUInt32();
         br.ReadBytes(16);
         var end = s.Position + size;

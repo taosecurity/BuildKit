@@ -25,7 +25,7 @@ public static class IdLock
         var own = mod.EnumerateMajorRecords().Where(r => r.FormKey.ModKey == mod.ModKey).ToList();
         var noEdid = own.Where(r => string.IsNullOrEmpty(r.EditorID)).Select(r => r.FormKey.ToString()).ToList();
         if (noEdid.Count > 0) throw new Exception($"records without EditorID can't be locked: {string.Join(", ", noEdid)}");
-        var dupEdids = own.GroupBy(r => r.EditorID!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        var dupEdids = own.GroupBy(r => r.EditorID!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => P(g.Key)).ToList();
         if (dupEdids.Count > 0) throw new Exception($"duplicate EditorIDs: {string.Join(", ", dupEdids)}");
 
         var locked = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
@@ -33,10 +33,10 @@ public static class IdLock
             foreach (var kv in ReadLock(lockPath))
                 locked[kv.Key] = kv.Value;
         var gone = locked.Keys.Where(k => !own.Any(r => string.Equals(r.EditorID, k, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (gone.Count > 0) throw new Exception($"locked records in {lockPath} are missing from the build: {string.Join(", ", gone)}");
+        if (gone.Count > 0) throw new Exception($"locked records in {lockPath} are missing from the build: {string.Join(", ", gone.Select(P))}");
         var taken = locked.Values.ToHashSet();
         if (taken.Count != locked.Count) throw new Exception($"{lockPath} gives two records the same FormID");
-        var outside = locked.Where(kv => kv.Value < first || kv.Value > last).Select(kv => $"{kv.Key}={kv.Value:X}").ToList();
+        var outside = locked.Where(kv => kv.Value < first || kv.Value > last).Select(kv => $"{P(kv.Key)}={kv.Value:X}").ToList();
         if (outside.Count > 0) throw new Exception($"locked IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", outside)}");
 
         var target = new Dictionary<FormKey, uint>();
@@ -66,7 +66,7 @@ public static class IdLock
         if (!update)
         {
             if (added > 0 || moves.Count > 0)
-                throw new Exception($"{lockPath}: the build would add {added} and move {moves.Count} records ({string.Join(", ", moves.Select(m => m.EditorID).Take(10))})");
+                throw new Exception($"{lockPath}: the build would add {added} and move {moves.Count} records ({string.Join(", ", moves.Select(m => P(m.EditorID!)).Take(10))})");
             return new IdLockResult(locked.Count, 0, 0, lockPath);
         }
         if (moves.Count > 0)
@@ -84,18 +84,19 @@ public static class IdLock
             // Remove each original from the group its copy goes into. mod.Remove(key, type) found nothing for a
             // subtype that shares a group (a WeaponModification in the OMOD group), so the original stayed (row 18).
             // IGroup has no untyped Remove; the group's own Remove(FormKey) (IGroup<T>) is called by reflection. Every
-            // group's Remove is looked up before anything is removed, so a failure leaves the plugin as it was.
+            // group's Remove is looked up before any original is removed, so a missing one stops before that. A throw
+            // here leaves the plugin half moved (nested records are already replaced): don't write it.
             var copies = topMoves.Select(r =>
             {
                 var group = mod.GetTopLevelGroup(r.Registration.GetterType);
                 var remove = group.GetType().GetMethod("Remove", [typeof(FormKey)])
-                    ?? throw new Exception($"{r.EditorID}: can't move {r.FormKey} to its locked ID (its group has no Remove)");
+                    ?? throw new Exception($"{P(r.EditorID!)}: can't move {r.FormKey} to its locked ID (its group has no Remove)");
                 return (r, Copy: (IMajorRecord)r.Duplicate(remap[r.FormKey]), group, remove);
             }).ToList();
             foreach (var (r, _, group, remove) in copies)
             {
                 remove.Invoke(group, [r.FormKey]);
-                if (group.ContainsKey(r.FormKey)) throw new Exception($"{r.EditorID}: can't move {r.FormKey} to its locked ID (the original stays in its group)");
+                if (group.ContainsKey(r.FormKey)) throw new Exception($"{P(r.EditorID!)}: can't move {r.FormKey} to its locked ID (the original stays in its group)");
             }
             foreach (var (_, copy, group, _) in copies) group.AddUntyped(copy);
             mod.RemapLinks(remap);
@@ -109,6 +110,8 @@ public static class IdLock
 
     /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID. A file that is empty, cut short, not an
     /// object or holding a value that isn't a hex number is refused with a message that names the file.</summary>
+    static string P(string s) => GameData.Printable(s);
+
     static List<KeyValuePair<string, uint>> ReadLock(string lockPath)
     {
         try

@@ -473,6 +473,8 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - A null description passed to `GameplayOptions.Bool` gives an error that blames the `text:` function, and `WithNote`'s null error is a plain one that doesn't name the parameter.
 - The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header.
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
+- A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.
+- Error messages escape control characters and format characters such as a right-to-left override, but not format characters outside the Basic Multilingual Plane (Unicode tag characters) or the line and paragraph separators U+2028 and U+2029.
 ## Found a mistake?
 
 Open an issue: https://github.com/taosecurity/BuildKit/issues

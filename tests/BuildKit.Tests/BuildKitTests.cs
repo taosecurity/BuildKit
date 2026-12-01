@@ -403,6 +403,32 @@ public class IdLockTests
     }
 
     [Fact]
+    public void LockFileNamesInErrorsHaveFormatCharactersEscaped()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{ \"MM_Gone\\u202Exyz\": \"800\" }");
+        var gone = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
+        Assert.Contains("MM_Gone\\u202Exyz", gone.Message);
+        Assert.DoesNotContain('‮', gone.Message);
+        File.WriteAllText(lockPath, "{ \"MM_Item\\u202Exyz\": \"1000\" }");
+        var outside = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item‮xyz"), lockPath));
+        Assert.DoesNotContain('‮', outside.Message);
+    }
+
+    [Fact]
+    public void ADamagedMasterWithAFormatCharacterInItsNameIsEscaped()
+    {
+        using var t = new TempDir();
+        const string name = "Evil‮MSE.esm";
+        File.WriteAllBytes(Path.Combine(t.Path, name), "TES4\0"u8.ToArray());   // cut short inside the header
+        using var game = new GameData(t.Path);
+        var e = Assert.Throws<InvalidDataException>(() => game.TryOpen(name));
+        Assert.Contains("Evil\\u202EMSE.esm", e.Message);
+        Assert.DoesNotContain('‮', e.Message);
+    }
+
+    [Fact]
     public void LockedIdOutsideTheRangeIsRefused()
     {
         using var t = new TempDir();

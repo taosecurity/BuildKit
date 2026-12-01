@@ -134,8 +134,11 @@ public class SharedDamagedInputTests(ITestOutputHelper output)
             if (Shared.SkipReason(id) is { } w) { output.WriteLine($"{id}: skipped ({w})"); continue; }
             var path = Path.Combine(t.Path, id + ".json");
             File.WriteAllText(path, make(JsonNode.Parse(sample.ToJsonString())!.AsObject()).ToJsonString());
+            Exception? error = null;
             try { Shared.Limited(() => IdLock.Apply(Shared.SmallMod(), path)); }
-            catch (Exception e) when (id != "m-drop-key") { AssertPlainRefusal(e is AggregateException { InnerException: { } i } ? i : e, path); }
+            catch (Exception e) { error = e is AggregateException { InnerException: { } i } ? i : e; }
+            if (id == "m-drop-key") Assert.Null(error);   // the dropped record gets a new ID
+            else AssertPlainRefusal(error ?? throw new Xunit.Sdk.XunitException($"{id} was accepted, not refused"), path);
         }
     }
 }
@@ -308,17 +311,18 @@ public class SharedLookupTests(ITestOutputHelper output)
     }
 }
 
-/// Set 5's spellings, case twins and policy cases: BuildKit compares no folders of its own and reads no paths from
-/// files, so ADOPTION.json lists them all as not applicable. This keeps the list and the sets in step.
+/// Set 5's spellings, case twins and policy cases: BuildKit only drops a repeated extra folder before the gap check
+/// (a repeat it misses is harmless) and reads no paths from files, so ADOPTION.json lists them all as not applicable.
+/// These fail when a case has no recorded reason, which keeps the list and the sets in step.
 public class SharedAdoptionTests(ITestOutputHelper output)
 {
     [Theory]
     [MemberData(nameof(Shared.SpellingIds), MemberType = typeof(Shared))]
-    public void Spelling(string id) => output.WriteLine($"{id}: {Shared.SkipReason(id) ?? "no skip reason recorded"}");
+    public void Spelling(string id) => output.WriteLine($"{id}: {Shared.SkipReason(id) ?? throw new Xunit.Sdk.XunitException($"{id} has no skip reason in ADOPTION.json")}");
 
     [Theory]
     [MemberData(nameof(Shared.OtherPathIds), MemberType = typeof(Shared))]
-    public void CaseTwinAndPolicy(string id) => output.WriteLine($"{id}: {Shared.SkipReason(id) ?? "no skip reason recorded"}");
+    public void CaseTwinAndPolicy(string id) => output.WriteLine($"{id}: {Shared.SkipReason(id) ?? throw new Xunit.Sdk.XunitException($"{id} has no skip reason in ADOPTION.json")}");
 
     [Fact]
     public void EveryRecordedSkipNamesARealCase()

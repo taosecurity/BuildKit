@@ -80,11 +80,13 @@ installed, the line is replaced by the check's own `gap check:` output ending in
    on the last), aliases with `Quests.ForcedAlias`, `FindAlias`, `CreatedAlias` or `LocationAlias` (records passed as
    `record.ToLink()`), `Quests.Objective(mod, q, 10, "Text", [alias])`, and optionally
    `Quests.Scene(mod, q, "MM_Scene", aliasA, aliasB, [new SceneLine(0, "Hi."), new SceneLine(1, "Hello.")])`.
-   Link stages with `var f = Quests.Fragments(q).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`, write
-   `f.Source()` to `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the
-   `.pex` ships in `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script
-   missing and the stages do nothing. Run `IdLock.Apply` first, take the quest again from the plugin, then call `Quests.Fragments(q)...Apply()`, so the script name holds the locked FormID. README.md, "Quests", has a full
-   example.
+   Link stages after `IdLock.Apply`, because IdLock may replace the quest with a copy at its locked FormID and the
+   script name holds that FormID: run `IdLock.Apply(mod, lockPath)`, take the quest again from the plugin
+   (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Quest");`), then
+   `var f = Quests.Fragments(q2).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`. Write `f.Source()` to
+   `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the `.pex` ships in
+   `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script missing and the stages
+   do nothing. README.md, "Quests", has a full example.
 
 ## 6. Inputs, outputs, exit codes, log
 
