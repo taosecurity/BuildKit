@@ -302,6 +302,45 @@ public class IdLockTests
         Assert.Equal(ids["TopCell"], world.TopCell!.FormKey.ID);
     }
 
+    static StarfieldMod WithWeaponMod(bool extraFirst)
+    {
+        var m = Plugin.New("Lock.esm", PluginStyle.Light, "test", "test");
+        if (extraFirst) m.Globals.AddNew("AddedLater");
+        m.ObjectModifications.Add(new WeaponModification(m) { EditorID = "ExampleScopeMod" });
+        return m;
+    }
+
+    [Fact]
+    public void LockMovesAWeaponModificationWithoutLeavingTheOriginal()
+    {
+        // TRIAGE row 18: a WeaponModification (a subtype in the shared OMOD group) moved to its locked ID was said
+        // to stay in place too, so two records shared an ID.
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        var first = WithWeaponMod(false);
+        IdLock.Apply(first, lockPath);
+        var lockedId = first.ObjectModifications.Single().FormKey.ID;
+
+        var later = WithWeaponMod(true);   // the global takes the OMOD's old ID, so the OMOD must move back
+        Assert.NotEqual(lockedId, later.ObjectModifications.Single().FormKey.ID);
+        Assert.True(IdLock.Apply(later, lockPath).Moved > 0);
+
+        var omod = Assert.Single(later.ObjectModifications);
+        Assert.IsType<WeaponModification>(omod);
+        Assert.Equal(lockedId, omod.FormKey.ID);
+        var own = later.EnumerateMajorRecords().Where(r => r.FormKey.ModKey == later.ModKey).ToList();
+        Assert.Equal(own.Count, own.Select(r => r.FormKey.ID).Distinct().Count());
+        Assert.Single(own, r => r.EditorID == "ExampleScopeMod");
+
+        // The written plugin reads back with one record per ID too.
+        using var game = new GameData(t.Path);
+        var path = PluginWriter.Write(later, t.Sub("out"), game, Fixtures.NoGapCheck);
+        using var back = StarfieldMod.CreateFromBinaryOverlay(path, StarfieldRelease.Starfield);
+        var read = back.EnumerateMajorRecords().ToList();
+        Assert.Equal(read.Count, read.Select(r => r.FormKey).Distinct().Count());
+        Assert.Equal(lockedId, Assert.Single(back.ObjectModifications).FormKey.ID);
+    }
+
     [Fact]
     public void MissingLockedRecordStopsTheBuild()
     {

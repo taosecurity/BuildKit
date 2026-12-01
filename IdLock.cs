@@ -81,9 +81,16 @@ public static class IdLock
             // Every record, overrides too: an own reference can sit in an override of a vanilla cell or worldspace.
             foreach (var r in mod.EnumerateMajorRecords().ToList()) MoveChildren(r, remap, original, nested);
             var topMoves = moves.Where(r => !nested.Contains(r)).ToList();
-            var copies = topMoves.Select(r => ((IMajorRecord)r.Duplicate(remap[r.FormKey]), r.Registration.GetterType)).ToList();
-            foreach (var r in topMoves) mod.Remove(r.FormKey, r.Registration.GetterType);
-            foreach (var (copy, type) in copies) mod.GetTopLevelGroup(type).AddUntyped(copy);
+            // Remove each original from the group its copy goes into. mod.Remove(key, type) found nothing for a
+            // subtype that shares a group (a WeaponModification in the OMOD group), so the original stayed (row 18).
+            var copies = topMoves.Select(r => (r, (IMajorRecord)r.Duplicate(remap[r.FormKey]), mod.GetTopLevelGroup(r.Registration.GetterType))).ToList();
+            foreach (var (r, _, group) in copies)
+            {
+                // IGroup has no untyped Remove; the group's own Remove(FormKey) (IGroup<T>) is called by reflection.
+                group.GetType().GetMethod("Remove", [typeof(FormKey)])?.Invoke(group, [r.FormKey]);
+                if (group.ContainsKey(r.FormKey)) throw new Exception($"{r.EditorID}: can't move {r.FormKey} to its locked ID (the original stays in its group)");
+            }
+            foreach (var (_, copy, group) in copies) group.AddUntyped(copy);
             mod.RemapLinks(remap);
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
