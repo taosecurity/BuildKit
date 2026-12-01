@@ -414,6 +414,20 @@ public class IdLockTests
         Assert.Contains("\"MM_Item\" and \"mm_item\"", e.Message);
     }
 
+    [Theory]
+    [InlineData("8G0")]
+    [InlineData("1FFFFFFFF")]
+    [InlineData("")]
+    public void ALockValueThatIsNotHexNamesItsKey(string value)
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, $"{{ \"MM_Item\": \"800\", \"MM_Other\": \"{value}\" }}");
+        var e = Assert.Throws<InvalidDataException>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
+        Assert.Contains("ids.lock.json", e.Message);
+        Assert.Contains($"\"MM_Other\" has the ID \"{value}\"", e.Message);
+    }
+
     [Fact]
     public void LockFileNamesInErrorsHaveFormatCharactersEscaped()
     {

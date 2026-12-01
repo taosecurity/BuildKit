@@ -122,12 +122,22 @@ public static class IdLock
             var twin = raw.Keys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (twin != null)
                 throw new InvalidDataException($"the keys {string.Join(" and ", twin.Select(k => $"\"{GameData.Printable(k)}\""))} differ only in case");
-            return raw.Select(kv => new KeyValuePair<string, uint>(kv.Key,
-                kv.Value == null ? throw new InvalidDataException($"\"{GameData.Printable(kv.Key)}\" has no ID") : Convert.ToUInt32(kv.Value, 16))).ToList();
+            return raw.Select(kv => new KeyValuePair<string, uint>(kv.Key, ParseId(kv.Key, kv.Value))).ToList();
         }
         catch (Exception e) when (e is JsonException or FormatException or OverflowException or ArgumentException or InvalidDataException or NotSupportedException)
         {
             throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {e.Message}", e);
+        }
+    }
+
+    /// <summary>One lock entry's hex ID; a value that is missing or isn't a hex number is refused with its key.</summary>
+    static uint ParseId(string key, string? value)
+    {
+        if (value == null) throw new InvalidDataException($"\"{P(key)}\" has no ID");
+        try { return Convert.ToUInt32(value, 16); }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException)
+        {
+            throw new InvalidDataException($"\"{P(key)}\" has the ID \"{P(value)}\", which is not a hex number of up to 8 digits", e);
         }
     }
 

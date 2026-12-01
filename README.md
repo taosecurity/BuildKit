@@ -264,7 +264,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `NextFormId` | Mutagen's | `NoCheck` keeps the Next Object ID you set in the header instead of recomputing it. |
 | `GapCheck` | `true` | After writing, run `sf-mod-check gap` on the plugin if sf-mod-check is found (see below). |
 | `GapCheckExe` | none | Path to `sf-mod-check.exe` (or `sf-mod-check` on Linux). |
-| `GapCheckMastersDir` | none | A folder the gap check searches for masters first, before `GameData`'s extra folders (which it always gets). Needed only for a folder `GameData` wasn't given. |
+| `GapCheckMastersDir` | none | A masters folder for the gap check, searched before `GameData`'s extra folders (which it always gets) and after the written plugin's own folder. Needed only for a folder `GameData` wasn't given. |
 | `FailOnGapErrors` | `true` | Throw when the gap check exits nonzero (it found errors, or it could not check the plugin). |
 
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
@@ -304,8 +304,10 @@ prints the exe it uses and relays the output, and any nonzero exit (errors found
 throws unless `FailOnGapErrors` is off. The Data folder you gave `GameData` is passed as `--data`. Each masters
 folder is passed as its own `--masters-dir`: `GapCheckMastersDir` first, if you set it, then every `GameData` extra
 folder in `GameData`'s order (a folder named twice goes in once). A master that `GameData` found in an extra folder is
-therefore found by the gap check too. If two of these folders hold different copies of the same master, keep the one
-the build used out of `GapCheckMastersDir`, since that folder is searched first.
+therefore found by the gap check too. The gap check searches for each master in this order: the folder the plugin was
+written to, then the `--masters-dir` folders in the order above, then the Data folder, and it uses the first copy it
+finds. So keep old copies of masters out of the output folder, and if two of these folders hold different copies of
+the same master, make sure the first one in that order is the copy the build used.
 
 ### Master names
 
@@ -484,6 +486,9 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
 - A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.
 - Error messages escape control characters and format characters such as a right-to-left override, but not format characters outside the Basic Multilingual Plane (Unicode tag characters) or the line and paragraph separators U+2028 and U+2029.
+- A plugin that is its own master, directly or through another master, makes `Open` and `TryOpen` throw `InvalidOperationException` (not `InvalidDataException`), with a message that names the plugin being opened as its own master.
+- If a master's header can't be read a second time while `Open` builds its "not installed" message (the file was replaced or locked mid-run), the message may say the plugin itself is missing.
+
 ## Found a mistake?
 
 Open an issue: https://github.com/taosecurity/BuildKit/issues
