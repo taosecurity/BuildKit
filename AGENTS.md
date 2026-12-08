@@ -93,10 +93,11 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    (Papyrus reads the chosen index 0..n-1) and `GameplayOptions.Number(mod, editorId, name, description, float min, float max, float step, float defaultValue, FormKey? key = null, Func<string,TranslatedString>? text = null, ushort? formVersion = ...)`
    (Papyrus reads the number itself). In Papyrus, `GetValue()` returns a Float, so read a choice with
    `MM_Option_X.GetValue() as Int`. Both throw before adding anything to the plugin, and both refuse a null or blank
-   EditorID: `Choice` for null choices or description, fewer than 2 choices, two choices with the same label (ignoring
+   EditorID: `Choice` for a null name, null choices or description, fewer than 2 choices, two choices with the same label (ignoring
    case), a default out of range, a blank label, or a `text:` function that returns null; `Number` for a null name or description, a `text:` function that returns null, non-finite values, step <= 0, max not above min, a range that is not a whole number of steps or makes fewer than 2 rows, a default
    not on a step, or more than `GameplayOptions.MaxNumberRows` (256) rows. `GameplayOptions.DefaultNote(string label)`
-   gives the default line (`<font color="#EDEDED">label</font>: Default value of this option.`). Put the options
+   gives the end of the description: two line breaks, then `<font color="#EDEDED">label</font>: Default value of this option.`
+   (as a C# string, `"\n\n<font color=\"#EDEDED\">label</font>: Default value of this option."`). Put the options
    in a `Group` last. README.md, "Choice and Number options", has an example.
 
 ## 6. Inputs, outputs, exit codes, log
