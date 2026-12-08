@@ -179,6 +179,18 @@ public class GameplayOptionsTests
         Assert.Contains("group name is null", g.Message);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANullBoolDescriptionIsRefusedOnPlainAndLocalizedPlugins(bool localized)
+    {
+        // On a localized plugin, 0.6.3 wrote an option with an empty description instead of refusing it.
+        var mod = Plugin.New("NullDescription.esm", PluginStyle.Light, "test", "test", localized);
+        var e = Assert.Throws<ArgumentNullException>(() => GameplayOptions.Bool(mod, "OPT_N", "N", null!, false));
+        Assert.Equal("description", e.ParamName);
+        Assert.Empty(mod.GameplayOptions);
+    }
+
     // ---- Choice and Number (0.7.0): Bethesda's slider shape, PEO_GPO_Diff_PlayerDamage and the CK's number rows ----
 
     static readonly (string Label, string Explain)[] Reaction =
@@ -352,7 +364,7 @@ public class GameplayOptionsTests
         Assert.EndsWith(string.Format(Note, "0"), signed.Description!.String);
         Assert.Equal(["-10", "-8", "-2", "2", "10"], new[] { 0, 1, 4, 6, 10 }.Select(i => signed.Rewards[i].Name!.String));
 
-        // The largest whole numbers a float holds exactly: every row distinct and on the slider, labels plain.
+        // Up to 16,777,216 a float holds every whole number exactly: every row distinct and on the slider, labels plain.
         var big = GameplayOptions.Number(mod, "OPT_Option_Big", "Big", "Large.", 16777210, 16777216, 1, 16777213);
         Assert.Equal([16777210f, 16777211f, 16777212f, 16777213f, 16777214f, 16777215f, 16777216f], big.Rewards.Select(r => r.SettingValue));
         Assert.Equal("16777216", big.Rewards[^1].Name!.String);

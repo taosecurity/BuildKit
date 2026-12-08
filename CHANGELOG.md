@@ -8,8 +8,8 @@ BuildKit can now make multi-choice and number options for Settings > Gameplay Op
 
 - `GameplayOptions.Choice` makes a multi-choice option: a slider from 0 to n-1 with one value row per choice. Papyrus reads the chosen index.
 - `GameplayOptions.Number` makes a numeric slider of whole numbers with one value row per step. Papyrus reads the number itself. Fractional steps such as 0.5 are refused in this release, because in a float they leave rounding errors in the rows and labels.
-- `GameplayOptions.DefaultNote(string)` gives the "Default value of this option." line for a label, `GameplayOptions.MaxNumberRows` (256) is the most rows `Number` writes, and `GameplayOptions.MaxNumberValue` (16,777,216, the largest whole number a float holds exactly) is the largest value it takes, either way from 0.
-- Both new options refuse bad input before they add anything to the plugin, including a null or blank EditorID and, for `Choice`, two choices with the same label (ignoring case).
+- `GameplayOptions.DefaultNote(string)` gives the "Default value of this option." line for a label, `GameplayOptions.MaxNumberRows` (256) is the most rows `Number` writes, and `GameplayOptions.MaxNumberValue` (16,777,216; up to it a float holds every whole number exactly) is the largest value it takes, either way from 0.
+- Both new options refuse bad input before they add anything to the plugin, including a null or blank EditorID and, for `Choice`, two choices with the same label (ignoring case and surrounding spaces).
 - The gap check now warns when the sf-mod-check it runs is older than 0.30.0. Those versions give a false ONAM ERROR for a plugin with light or medium masters. The warning is a `gap check: WARNING:` line on standard error that names the version and how to update it, and `PluginWriter.MinGapCheckVersion` holds 0.30.0. The build is not stopped by the warning itself, but when that gap check finds an ERROR and stops the build, the error message also says the sf-mod-check is too old and to update it first.
 
 ### Example
@@ -25,9 +25,13 @@ The option shows OFF, SOMETIMES and ALWAYS on its slider, starts on SOMETIMES, a
 
     gap check: WARNING: sf-mod-check 0.29.0 is older than 0.30.0. Before 0.30.0 its gap check gives a false ONAM ERROR for a plugin with light or medium masters. Update it with `dotnet tool update -g sf-mod-check`, or get 0.30.0 or later from github.com/taosecurity/sf-mod-check/releases.
 
+### Fixes
+
+- `GameplayOptions.Bool` refuses a null description with an `ArgumentNullException` naming `description`, as `Choice` and `Number` do. On a localized plugin, 0.6.3 wrote an option with an empty description instead, and on a plain plugin it gave an `ArgumentException` that blamed the `text:` function.
+
 ### Unchanged
 
-On/off options are untouched, so a plugin that uses only `Bool`, `Debug` and `Group` rebuilds byte for byte the same as with 0.6.3. This was checked with light, medium, full and localized plugins built with both versions, including a localized one with its own `text:` function.
+On/off options are otherwise untouched, so a plugin that uses only `Bool`, `Debug` and `Group` rebuilds byte for byte the same as with 0.6.3. This was checked with light, medium, full and localized plugins built with both versions, including a localized one with its own `text:` function.
 
 ### Docs and tests
 

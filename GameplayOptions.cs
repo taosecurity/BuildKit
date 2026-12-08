@@ -36,7 +36,9 @@ public static class GameplayOptions
     public static GameplayOption Bool(StarfieldMod mod, string editorId, string name, string description, bool defaultOn,
         FormKey? key = null, Func<string, TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)
     {
-        // The texts come first, so a refused one leaves no half-made option in the plugin.
+        // The texts come first, so a refused one leaves no half-made option in the plugin. A null description is refused
+        // as such (since 0.7.0): on a localized plugin it used to write an option with an empty description.
+        if (description == null) throw new ArgumentNullException(nameof(description), "The option description is null.");
         var nameText = NameText(mod, name, text, "the option name");
         var note = DefaultNote(defaultOn);
         var descriptionText = Map(Localized.For(mod, description, text), (_, v) => v + note, "an option description");
@@ -74,7 +76,7 @@ public static class GameplayOptions
     public const int MaxNumberRows = 256;
 
     /// <summary>The largest whole number <see cref="Number"/> takes for min, max, step or the default, either way from 0
-    /// (since 0.7.0): 16,777,216, the largest whole number a float holds exactly, so every row is exact.</summary>
+    /// (since 0.7.0): 16,777,216, up to which a float holds every whole number exactly, so every row is exact.</summary>
     public const int MaxNumberValue = 16_777_216;
 
     /// <summary>A copy of <paramref name="t"/> with <paramref name="f"/>(language, value) in every language it has,
@@ -105,7 +107,7 @@ public static class GameplayOptions
     /// "{i}" line per choice (where the game shows each row's text) and the default line
     /// (<see cref="DefaultNote(string)"/>), both added after the text function, so it sees the description alone.
     /// Labels and explanations are the mod's own words and go through text:. An EditorID, at least 2 choices,
-    /// a default in range and labels that are not blank and not the same as another (ignoring case) are required; a refusal leaves nothing in the plugin. key, text and formVersion
+    /// a default in range and labels that are not blank and not the same as another (ignoring case and surrounding spaces) are required; a refusal leaves nothing in the plugin. key, text and formVersion
     /// work as in <see cref="Bool"/>.</summary>
     public static GameplayOption Choice(StarfieldMod mod, string editorId, string name, string description,
         IReadOnlyList<(string Label, string Explain)> choices, int defaultIndex,
@@ -125,7 +127,7 @@ public static class GameplayOptions
         for (var i = 1; i < choices.Count; i++)
             for (var j = 0; j < i; j++)
                 if (string.Equals(choices[i].Label.Trim(), choices[j].Label.Trim(), StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException($"Option {editorId}: choices {j} and {i} have the same label \"{choices[j].Label.Trim()}\" (ignoring case); each choice needs its own label.", nameof(choices));
+                    throw new ArgumentException($"Option {editorId}: choices {j} and {i} have the same label \"{choices[j].Label.Trim()}\" (ignoring case and surrounding spaces); each choice needs its own label.", nameof(choices));
 
         // The texts come first, so a refused one leaves no half-made option in the plugin.
         var nameText = NameText(mod, name, text, "the option name");
@@ -169,14 +171,14 @@ public static class GameplayOptions
                     $"Option {editorId}: {what} is {v}; a number option takes whole numbers from -{MaxNumberValue} to {MaxNumberValue}."));
         var (lo, hi, by, start) = ((long)min, (long)max, (long)step, (long)defaultValue);
         if (by <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
-        if (hi <= lo) throw new ArgumentException($"Option {editorId}: max ({hi}) must be more than min ({lo}).", nameof(max));
+        if (hi <= lo) throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max ({hi}) must be more than min ({lo})."), nameof(max));
         if ((hi - lo) % by != 0)
-            throw new ArgumentException($"Option {editorId}: max - min ({hi - lo}) is not a whole number of steps of {by}.", nameof(step));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max - min ({hi - lo}) is not a whole number of steps of {by}."), nameof(step));
         var rows = (hi - lo) / by + 1;
         if (rows > MaxNumberRows)
-            throw new ArgumentException($"Option {editorId}: min {lo} to max {hi} by {by} makes {rows} rows; the most is {MaxNumberRows}.", nameof(step));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {lo} to max {hi} by {by} makes {rows} rows; the most is {MaxNumberRows}."), nameof(step));
         if (start < lo || start > hi || (start - lo) % by != 0)
-            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, $"Option {editorId}: the default must be one of the steps from {lo} to {hi} by {by}.");
+            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, FormattableString.Invariant($"Option {editorId}: the default must be one of the steps from {lo} to {hi} by {by}."));
 
         var defaultRow = (int)((start - lo) / by);
         var values = Enumerable.Range(0, (int)rows).Select(i => (float)(lo + i * by)).ToArray();

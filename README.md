@@ -209,9 +209,9 @@ Both refuse bad input before they add anything, so a refusal leaves nothing in t
 
 - **Both** refuse a null name or description, a null or blank EditorID, and a `text:` function that returns null.
 - **`Choice`** also refuses a null choice list, one with fewer than 2 entries, two choices with the same label
-  (ignoring case), a blank label and a default that is not a choice.
+  (ignoring case and surrounding spaces), a blank label and a default that is not a choice.
 - **`Number`** also refuses a min, max, step or default that is not a whole number or is beyond 16,777,216 either
-  way from 0 (`GameplayOptions.MaxNumberValue`, the largest whole number a float holds exactly). It refuses a step
+  way from 0 (`GameplayOptions.MaxNumberValue`; up to it a float holds every whole number exactly). It refuses a step
   of 0 or less, a max that is not above min, a range that is not a whole number of steps or makes more than 256
   rows, and a default that is not on a step.
 
@@ -549,7 +549,7 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - The repeated-scene-name check in `Quests.Scene` is case-sensitive and per quest, and alias names are checked by exact case. With `IdLock`, repeated EditorIDs are refused with a clear error before the plugin is handed over.
 - A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
 - No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
-- A null description passed to `GameplayOptions.Bool` gives an `ArgumentException` that blames the `text:` function and doesn't name the parameter (`Choice` and `Number` give `ArgumentNullException` naming `description`). `Bool` doesn't check its EditorID either (`Choice` and `Number` refuse a null or blank one); `IdLock.Apply` refuses a record with no EditorID.
+- `GameplayOptions.Bool` doesn't check its EditorID (`Choice` and `Number` refuse a null or blank one); `IdLock.Apply` refuses a record with no EditorID.
 - `GameplayOptions.Number` takes whole numbers only (0.7.0). A fractional step such as 0.5 or 0.1 is refused: in a float, such steps leave rounding errors in the rows and their labels (for example 1.49E-08 where 0 should be). A later release may add fractional steps once a slider with one has been checked in game.
 - An sf-mod-check older than 0.30.0 only gets a warning line, not a refusal: its gap check can still report a false ONAM ERROR for a plugin with light or medium masters, and with `FailOnGapErrors` on that stops the build. Update sf-mod-check. An sf-mod-check that prints no version line gets no warning.
 - The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header. A hand-damaged header whose subrecord type holds bytes that aren't plain ASCII can also throw the reader off, so its master list may come back wrong instead of refused.
