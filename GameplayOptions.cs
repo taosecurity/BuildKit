@@ -96,7 +96,7 @@ public static class GameplayOptions
 
     /// <summary>A multi-choice option, the shape of Bethesda's own options (PEO_GPO_Diff_PlayerDamage in SFBGS007):
     /// a slider (TNAM 1) with GPOD min 0, max = choices - 1, step 1, the default index as its value, and one value row per
-    /// choice: VOVS "{0}: Explain" (the game puts the label in {0}; an empty Explain writes "{0}" alone), VORV = the
+    /// choice: VOVS "{0}: Explain" (the game puts the label in {0}; an empty or blank Explain writes "{0}" alone), VORV = the
     /// index, RESN = the label, VORN = 0. The option's value is the chosen index (0, 1, 2 ...). The description gets one
     /// "{i}" line per choice (where the game shows each row's text) and the default line
     /// (<see cref="DefaultNote(string)"/>), both added after the text function, so it sees the description alone.
@@ -126,7 +126,7 @@ public static class GameplayOptions
         // The texts come first, so a refused one leaves no half-made option in the plugin.
         var nameText = NameText(mod, name, text, "the option name");
         var labels = choices.Select((c, i) => NameText(mod, c.Label, text, $"choice {i}'s label")).ToArray();
-        var rows = choices.Select((c, i) => string.IsNullOrEmpty(c.Explain)
+        var rows = choices.Select((c, i) => string.IsNullOrWhiteSpace(c.Explain)
             ? Localized.For(mod, "{0}")   // a fixed value, like the DISABLE/ENABLE rows: never sent to text:
             : Map(Localized.For(mod, c.Explain, text), (_, v) => "{0}: " + v, $"choice {i}'s explanation \"{c.Explain}\"")).ToArray();
         var placeholders = string.Concat(Enumerable.Range(0, choices.Count).Select(i => "\n\n{" + i + "}"));
@@ -163,6 +163,8 @@ public static class GameplayOptions
         var last = Math.Round(spans);
         if (Math.Abs(spans - last) > 1e-4)
             throw new ArgumentException($"Option {editorId}: max - min ({(double)max - min}) is not a whole number of steps of {step}.", nameof(step));
+        if (last < 1)
+            throw new ArgumentException($"Option {editorId}: min {min} to max {max} by {step} makes fewer than 2 rows; a number option needs at least 2.", nameof(step));
         if (last + 1 > MaxNumberRows)
             throw new ArgumentException($"Option {editorId}: min {min} to max {max} by {step} makes {last + 1} rows; the most is {MaxNumberRows}.", nameof(step));
         var at = ((double)defaultValue - min) / step;

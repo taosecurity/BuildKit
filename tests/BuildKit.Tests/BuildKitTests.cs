@@ -213,6 +213,9 @@ public class GameplayOptionsTests
         var o = GameplayOptions.Choice(mod, "OPT_Option_Size", "Size", "Pick one.", [("SMALL", ""), ("LARGE", "Bigger.")], 0);
         Assert.Equal(["{0}", "{0}: Bigger."], o.Rewards.Select(r => r.Description!.String));
         Assert.EndsWith(string.Format(Note, "SMALL"), o.Description!.String);
+        // An explanation of only spaces counts as none (it would show "SMALL:  " with a dangling colon).
+        var blank = GameplayOptions.Choice(mod, "OPT_Option_Blank", "Size", "Pick one.", [("SMALL", "  "), ("LARGE", "Bigger.")], 0);
+        Assert.Equal(["{0}", "{0}: Bigger."], blank.Rewards.Select(r => r.Description!.String));
     }
 
     [Fact]
@@ -407,6 +410,8 @@ public class GameplayOptionsTests
         Assert.Throws<ArgumentNullException>(() => GameplayOptions.Number(mod, "OPT_A", null!, "T.", 0, 10, 1, 0));
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, null!, "A", "T.", 0, 10, 1, 0)).ParamName);
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "", "A", "T.", 0, 10, 1, 0)).ParamName);
+        // max - min far smaller than a step rounds to 0 steps: one row, refused like a typo.
+        Assert.Contains("fewer than 2 rows", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.00005f, 1, 0)).Message);
         Assert.Empty(mod.GameplayOptions);
         // 256 rows is the most allowed.
         Assert.Equal(GameplayOptions.MaxNumberRows, GameplayOptions.Number(mod, "OPT_Max", "M", "T.", 0, 255, 1, 0).Rewards.Count);
@@ -1271,6 +1276,21 @@ public class GapCheckTests
         var stub = Stub(t.Sub("stub"), 1);
         var ex = Assert.Throws<Exception>(() => WriteWith(t, new WriteOptions { GapCheckExe = stub }));
         Assert.Contains("found errors", ex.Message);
+        Assert.DoesNotContain("older than", ex.Message);   // no credit line: nothing is claimed
+    }
+
+    [Theory]
+    [InlineData("0.29.0", true)]
+    [InlineData("0.30.0", false)]
+    public void AFailingOldGapCheckSaysToUpdateItInTheError(string version, bool old)
+    {
+        // The ERROR may be the false ONAM one, so the error itself says to update sf-mod-check, not only the warning.
+        using var t = new TempDir();
+        var stub = Stub(t.Sub("stub"), 1, version);
+        var ex = Assert.Throws<Exception>(() => WriteWith(t, new WriteOptions { GapCheckExe = stub }));
+        Assert.Contains("found errors", ex.Message);
+        if (old) Assert.Contains($"This sf-mod-check is {version}, older than 0.30.0", ex.Message);
+        else Assert.DoesNotContain("older than", ex.Message);
     }
 
     [Fact]

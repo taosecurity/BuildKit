@@ -205,10 +205,13 @@ public static class PluginWriter
                 Console.Error.WriteLine($"  gap check: NOT RUN ({GapCheckExeName} was not found). {InstallHint}, or set {GapCheckExeVariable} or WriteOptions.GapCheckExe to its path.");
             else
             {
-                var exit = RunGapCheck(outPath, game.DataDir, GapCheckMastersDirs(options.GapCheckMastersDir, game.ExtraDirs), exe);
+                var (exit, reported) = RunGapCheck(outPath, game.DataDir, GapCheckMastersDirs(options.GapCheckMastersDir, game.ExtraDirs), exe);
+                var old = OldGapCheckWarning(reported) != null
+                    ? $" This {GapCheckExeName} is {reported}, older than {MinGapCheckVersion}: an ONAM ERROR for a plugin with light or medium masters may be false, so update it first and build again."
+                    : "";
                 if (exit != 0 && options.FailOnGapErrors)
                     throw new Exception(exit == 1
-                        ? $"{GapCheckExeName} gap found errors in {outPath} (see above); fix them before handing the plugin over"
+                        ? $"{GapCheckExeName} gap found errors in {outPath} (see above); fix them before handing the plugin over.{old}"
                         : $"{GapCheckExeName} gap could not check {outPath} (exit {exit}, see above): a missing master, or an {GapCheckExeName} older than 0.15.0 with no gap command?");
             }
         }
@@ -222,7 +225,7 @@ public static class PluginWriter
     /// 2 could not check). exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
     /// PATH, as <see cref="ResolveSfModCheck"/>; throws when none is found).</summary>
     public static int GapCheck(string pluginPath, string dataDir, string? mastersDir = null, string? exe = null)
-        => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe);
+        => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe).Exit;
 
     /// <summary>The folders Write hands the gap check, each as its own --masters-dir: GapCheckMastersDir first (the
     /// builder named it for the gap check), then every GameData extra folder in GameData's order, so a master
@@ -241,7 +244,9 @@ public static class PluginWriter
         return dirs;
     }
 
-    static int RunGapCheck(string pluginPath, string dataDir, IEnumerable<string> mastersDirs, string? exe)
+    /// <summary>Runs the gap check and returns its exit code and the sf-mod-check version its credit line named
+    /// (null when it printed none).</summary>
+    static (int Exit, Version? Reported) RunGapCheck(string pluginPath, string dataDir, IEnumerable<string> mastersDirs, string? exe)
     {
         exe = ResolveSfModCheck(exe, "exe") ?? throw new FileNotFoundException(
             $"{GapCheckExeName} was not found on PATH. {InstallHint}, or set {GapCheckExeVariable} to its full path");
@@ -265,7 +270,7 @@ public static class PluginWriter
             reported ??= ReportedVersion(l.TrimEnd());   // sf-mod-check prints its credit line on standard error
         }
         if (OldGapCheckWarning(reported) is { } warning) Console.Error.WriteLine($"  gap check: {warning}");
-        return p.ExitCode;
+        return (p.ExitCode, reported);
     }
 
     /// <summary>The oldest sf-mod-check whose gap check BuildKit trusts: 0.30.0 fixed a false ONAM ERROR for plugins

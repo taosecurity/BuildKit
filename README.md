@@ -207,9 +207,15 @@ GameplayOptions.Group(mod, "MM_Options", "My Mod", [dbg, reaction, count]);
 Both refuse bad input before they add anything, so a refusal leaves nothing in the plugin. They refuse a null or
 blank EditorID, a choice list with fewer than 2 entries, two choices with the same label (ignoring case), a default
 that is not a choice or a step, a blank label, a `text:` function that returns null, and a range that is not a whole
-number of steps. `DefaultNote(label)` gives the last line of the description
-("<label>: Default value of this option.") if you want to compare it in a test. On a localized plugin the choice labels
-and explanations go through `text:` like other text, and the lines BuildKit adds do not (see the `Localized` row above).
+number of steps or holds fewer than 2 rows.
+
+`DefaultNote(label)` gives the end of the description, so you can compare it in a test. It starts with two line
+breaks and puts the label in a font tag: `GameplayOptions.DefaultNote("SOMETIMES")` returns
+`\n\n<font color="#EDEDED">SOMETIMES</font>: Default value of this option.` (with real line breaks for `\n\n`).
+
+On a localized plugin the choice labels and explanations go through `text:` like other text. The lines BuildKit adds
+(the "{i}" lines, the `{0}: ` prefix and the wording of the default line) do not, but the default line names the
+default choice's label as your `text:` function gave it in each language (see the `Localized` row above).
 
 Known limits of these two: the description uses `\n` where Bethesda's own options use `\r\n` (kept to match the on/off
 option's default line and the mods tested so far). The reward value of every row (VORN) is always 0, because BuildKit
