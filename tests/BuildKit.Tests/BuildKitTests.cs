@@ -344,37 +344,19 @@ public class GameplayOptionsTests
         Assert.Equal(["5", "10", "15"], o.Rewards.Select(r => r.Name!.String));
         Assert.All(o.Rewards, r => Assert.Equal(("", 0f), (r.Description!.String, r.RewardValue)));
 
-        var f = GameplayOptions.Number(mod, "OPT_Option_Scale", "Scale", "How much.", 0, 1, 0.25f, 0.5f);
-        Assert.Equal(["0", "0.25", "0.5", "0.75", "1"], f.Rewards.Select(r => r.Name!.String));
-        Assert.EndsWith(string.Format(Note, "0.5"), f.Description!.String);
-        var tenths = GameplayOptions.Number(mod, "OPT_Option_Tenths", "Tenths", "Fine.", 0, 1, 0.1f, 0.3f);
-        Assert.Equal(11, tenths.Rewards.Count);
-        Assert.Equal("0.3", tenths.Rewards[3].Name!.String);
-        Assert.Equal(1f, tenths.Rewards[^1].SettingValue);
-        Assert.Equal(tenths.Rewards[3].SettingValue, ((FloatGameplayOptionData)tenths.Data!).Value1);
-
-        // A range that crosses zero with a step a float can't hold exactly: the middle row is exactly 0, not 1.49E-08.
-        var signed = GameplayOptions.Number(mod, "OPT_Option_Signed", "Signed", "Balance.", -1, 1, 0.1f, 0);
-        Assert.Equal(21, signed.Rewards.Count);
-        Assert.Equal((0f, "0"), (signed.Rewards[10].SettingValue, signed.Rewards[10].Name!.String));
+        // A range that crosses zero: every row and label is exact (whole numbers only since 0.7.0).
+        var signed = GameplayOptions.Number(mod, "OPT_Option_Signed", "Signed", "Balance.", -10, 10, 2, 0);
+        Assert.Equal(11, signed.Rewards.Count);
+        Assert.Equal((0f, "0"), (signed.Rewards[5].SettingValue, signed.Rewards[5].Name!.String));
         Assert.Equal(0f, ((FloatGameplayOptionData)signed.Data!).Value1);
         Assert.EndsWith(string.Format(Note, "0"), signed.Description!.String);
-        Assert.Equal(["-1", "-0.9", "-0.1", "0.1", "1"],
-            new[] { 0, 1, 9, 11, 20 }.Select(i => signed.Rewards[i].Name!.String));
-        var half = GameplayOptions.Number(mod, "OPT_Option_Half", "Half", "Balance.", -0.5f, 0.5f, 0.1f, 0);
-        Assert.Equal("0", half.Rewards[5].Name!.String);
+        Assert.Equal(["-10", "-8", "-2", "2", "10"], new[] { 0, 1, 4, 6, 10 }.Select(i => signed.Rewards[i].Name!.String));
 
-        // A min or step that isn't a short decimal: every row is the float slider position min + i * step, so rows
-        // stay on the slider and none goes missing (7-digit decimal rounding gave 10000000 for 10000001 and
-        // 0.3333333 for 1/3).
-        var big = GameplayOptions.Number(mod, "OPT_Option_Big", "Big", "Large.", 10000001, 10000004, 1, 10000001);
-        Assert.Equal([10000001f, 10000002f, 10000003f, 10000004f], big.Rewards.Select(r => r.SettingValue));
-        Assert.Equal(10000001f, ((FloatGameplayOptionData)big.Data!).Value1);
-        var third = GameplayOptions.Number(mod, "OPT_Option_Third", "Third", "Thirds.", 0, 1, 1f / 3, 2f / 3);
-        Assert.Equal(Enumerable.Range(0, 4).Select(i => (float?)(i == 3 ? 1f : (float)(i * (double)(1f / 3)))), third.Rewards.Select(r => r.SettingValue));
-        Assert.Equal(third.Rewards[2].SettingValue, ((FloatGameplayOptionData)third.Data!).Value1);
-        var huge = GameplayOptions.Number(mod, "OPT_Option_Huge", "Huge", "Most allowed.", 0, 1e8f, 1e7f, 0);
-        Assert.Equal("100000000", huge.Rewards[^1].Name!.String);   // no exponent form within MaxNumberValue
+        // The largest whole numbers a float holds exactly: every row distinct and on the slider, labels plain.
+        var big = GameplayOptions.Number(mod, "OPT_Option_Big", "Big", "Large.", 16777210, 16777216, 1, 16777213);
+        Assert.Equal([16777210f, 16777211f, 16777212f, 16777213f, 16777214f, 16777215f, 16777216f], big.Rewards.Select(r => r.SettingValue));
+        Assert.Equal("16777216", big.Rewards[^1].Name!.String);
+        Assert.Equal(16777213f, ((FloatGameplayOptionData)big.Data!).Value1);
     }
 
     [Fact]
@@ -433,17 +415,19 @@ public class GameplayOptionsTests
         Assert.Throws<ArgumentNullException>(() => GameplayOptions.Number(mod, "OPT_A", null!, "T.", 0, 10, 1, 0));
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, null!, "A", "T.", 0, 10, 1, 0)).ParamName);
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "", "A", "T.", 0, 10, 1, 0)).ParamName);
-        // max - min far smaller than a step rounds to 0 steps: one row, refused like a typo.
-        Assert.Contains("fewer than 2 rows", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.00005f, 1, 0)).Message);
-        Assert.Contains("between -100000000 and 100000000", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e30f, 1e29f, 0)).Message);
-        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -2e8f, 0, 1e8f, 0));
-        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e9f, 1e8f, 0));   // its label would be 1E+09
-        // Numbers in messages use the invariant culture, like the labels, even on a German Windows.
+        // Whole numbers only, within the float's exact range (fractional steps gave float rounding in rows and labels).
+        Assert.Contains("step is 0.1; a number option takes whole numbers", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -1, 1, 0.1f, 0)).Message);
+        Assert.Contains("min is 0.5", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0.5f, 5, 1, 1)).Message);
+        Assert.Contains("the default is 2.5", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 5, 1, 2.5f)).Message);
+        Assert.Contains("from -16777216 to 16777216", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 99999990, 100000000, 1, 99999990)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e30f, 1e29f, 0));
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, float.PositiveInfinity, 0));
+        // Numbers in messages use the invariant culture, even on a German Windows.
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
         try
         {
-            Assert.Contains("max - min (0.5) is not a whole number of steps of 0.3", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.5f, 0.3f, 0)).Message);
+            Assert.Contains("step is 0.5;", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 5, 0.5f, 0)).Message);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
         Assert.Empty(mod.GameplayOptions);

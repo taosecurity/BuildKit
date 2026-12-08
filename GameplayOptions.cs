@@ -73,9 +73,9 @@ public static class GameplayOptions
     /// 33); a bigger range is almost always a typo in min, max or step.</summary>
     public const int MaxNumberRows = 256;
 
-    /// <summary>The largest min or max <see cref="Number"/> takes, either way from 0 (since 0.7.0). A bigger slider
-    /// value is almost always a typo, and from 1,000,000,000 its label would show in exponent form ("1E+09").</summary>
-    public const float MaxNumberValue = 1e8f;
+    /// <summary>The largest whole number <see cref="Number"/> takes for min, max, step or the default, either way from 0
+    /// (since 0.7.0): 16,777,216, the largest whole number a float holds exactly, so every row is exact.</summary>
+    public const int MaxNumberValue = 16_777_216;
 
     /// <summary>A copy of <paramref name="t"/> with <paramref name="f"/>(language, value) in every language it has,
     /// refusing a null text (a text: function with a missing key) with a message naming <paramref name="what"/>.
@@ -148,10 +148,12 @@ public static class GameplayOptions
 
     /// <summary>A number option, the shape the Creation Kit writes for Ship Vendor Framework's counts: a slider (TNAM 1)
     /// with GPOD min, max, step, the default as its value, and one value row per step from min to max: VOVS empty,
-    /// VORV = the value, RESN = the value as text ("5", "0.5"; a fixed value that never goes through text:),
+    /// VORV = the value, RESN = the value as text ("5"; a fixed value that never goes through text:),
     /// VORN = 0. The option's value is the number itself. The description gets the default line
-    /// (<see cref="DefaultNote(string)"/>) after the text function. An EditorID is required; max - min must be a whole number of steps (2 to
-    /// <see cref="MaxNumberRows"/> rows) and the default must sit on a step; a refusal leaves nothing in the plugin.
+    /// (<see cref="DefaultNote(string)"/>) after the text function. An EditorID is required; min, max, step and the
+    /// default must be whole numbers within <see cref="MaxNumberValue"/> (0.7.0 has no fractional steps); max - min
+    /// must be a whole number of steps (2 to <see cref="MaxNumberRows"/> rows) and the default must sit on a step; a
+    /// refusal leaves nothing in the plugin.
     /// key, text and formVersion work as in <see cref="Bool"/>.</summary>
     public static GameplayOption Number(StarfieldMod mod, string editorId, string name, string description,
         float min, float max, float step, float defaultValue,
@@ -159,44 +161,31 @@ public static class GameplayOptions
     {
         RequireEditorId(editorId);
         if (description == null) throw new ArgumentNullException(nameof(description), "The option description is null.");
-        if (!float.IsFinite(min) || !float.IsFinite(max) || !float.IsFinite(step) || !float.IsFinite(defaultValue))
-            throw new ArgumentException($"Option {editorId}: min, max, step and the default must be ordinary numbers.");
-        if (step <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
-        // Numbers in messages are written like the labels (invariant culture: "0.5", never "0,5").
-        if (Math.Abs(min) > MaxNumberValue || Math.Abs(max) > MaxNumberValue)
-            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min and max must be between -{MaxNumberValue:0} and {MaxNumberValue:0}."));
-        if (max <= min) throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max ({max}) must be more than min ({min})."), nameof(max));
-        var spans = ((double)max - min) / step;
-        var last = Math.Round(spans);
-        if (Math.Abs(spans - last) > 1e-4)
-            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max - min ({(double)max - min}) is not a whole number of steps of {step}."), nameof(step));
-        if (last < 1)
-            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {min} to max {max} by {step} makes fewer than 2 rows; a number option needs at least 2."), nameof(step));
-        if (last + 1 > MaxNumberRows)
-            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {min} to max {max} by {step} makes {last + 1} rows; the most is {MaxNumberRows}."), nameof(step));
-        var at = ((double)defaultValue - min) / step;
-        var defaultRow = (int)Math.Round(at);
-        if (Math.Abs(at - defaultRow) > 1e-4 || defaultRow < 0 || defaultRow > last)
-            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, FormattableString.Invariant($"Option {editorId}: the default must be one of the steps from {min} to {max} by {step}."));
+        // Whole numbers only (0.7.0): every row min + i * step is then exact as a float, as the game's slider positions
+        // are, and its label is the plain number. Fractional steps gave float rounding in rows and labels.
+        foreach (var (what, v) in new[] { ("min", min), ("max", max), ("step", step), ("the default", defaultValue) })
+            if (!float.IsFinite(v) || v != MathF.Round(v) || Math.Abs(v) > MaxNumberValue)
+                throw new ArgumentException(FormattableString.Invariant(
+                    $"Option {editorId}: {what} is {v}; a number option takes whole numbers from -{MaxNumberValue} to {MaxNumberValue}."));
+        var (lo, hi, by, start) = ((long)min, (long)max, (long)step, (long)defaultValue);
+        if (by <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
+        if (hi <= lo) throw new ArgumentException($"Option {editorId}: max ({hi}) must be more than min ({lo}).", nameof(max));
+        if ((hi - lo) % by != 0)
+            throw new ArgumentException($"Option {editorId}: max - min ({hi - lo}) is not a whole number of steps of {by}.", nameof(step));
+        var rows = (hi - lo) / by + 1;
+        if (rows > MaxNumberRows)
+            throw new ArgumentException($"Option {editorId}: min {lo} to max {hi} by {by} makes {rows} rows; the most is {MaxNumberRows}.", nameof(step));
+        if (start < lo || start > hi || (start - lo) % by != 0)
+            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, $"Option {editorId}: the default must be one of the steps from {lo} to {hi} by {by}.");
 
-        // Row i is min + i * step. When min and step are short decimals (0.1, 0.25, 5: each comes back unchanged from
-        // its 7-digit decimal form), it is worked out in decimal, so a range crossing zero gets exactly 0 and -0.1
-        // (float arithmetic gave 1.49E-08 and -0.09999999 for -1 to 1 by 0.1). Any other min or step (1/3, 10000001)
-        // is worked out from the floats themselves, the slider positions the game gets from GPOD. A zero that
-        // decimal keeps negative (-1 + 10 * 0.1) is written as plain 0, so its label isn't "-0".
-        var shortDecimals = (float)(decimal)min == min && (float)(decimal)step == step;
-        var values = Enumerable.Range(0, (int)last + 1).Select(i =>
-        {
-            if (i == last) return max;
-            var v = shortDecimals ? (float)((decimal)min + i * (decimal)step) : (float)(min + (double)i * step);
-            return v == 0 ? 0f : v;
-        }).ToArray();
-        var labels = values.Select(v => v.ToString("G", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        var defaultRow = (int)((start - lo) / by);
+        var values = Enumerable.Range(0, (int)rows).Select(i => (float)(lo + i * by)).ToArray();
+        var labels = Enumerable.Range(0, (int)rows).Select(i => (lo + i * by).ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         var nameText = NameText(mod, name, text, "the option name");
         var descriptionText = Map(Localized.For(mod, description, text), (_, v) => v + DefaultNote(labels[defaultRow]), "the option description");
 
         var o = NewOption(mod, editorId, key, formVersion, nameText, descriptionText);
-        o.Data = new FloatGameplayOptionData { Value1 = values[defaultRow], Value2 = values[defaultRow], Min = min, Max = max, Step = step };
+        o.Data = new FloatGameplayOptionData { Value1 = values[defaultRow], Value2 = values[defaultRow], Min = lo, Max = hi, Step = by };
         o.Rewards.Clear();
         for (var i = 0; i < values.Length; i++)
             o.Rewards.Add(new GameplayOptionReward { Description = Localized.For(mod, ""), SettingValue = values[i], Name = Localized.For(mod, labels[i]), RewardValue = 0f });
