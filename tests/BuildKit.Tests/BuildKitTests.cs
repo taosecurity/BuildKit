@@ -352,6 +352,17 @@ public class GameplayOptionsTests
         Assert.Equal("0.3", tenths.Rewards[3].Name!.String);
         Assert.Equal(1f, tenths.Rewards[^1].SettingValue);
         Assert.Equal(tenths.Rewards[3].SettingValue, ((FloatGameplayOptionData)tenths.Data!).Value1);
+
+        // A range that crosses zero with a step a float can't hold exactly: the middle row is exactly 0, not 1.49E-08.
+        var signed = GameplayOptions.Number(mod, "OPT_Option_Signed", "Signed", "Balance.", -1, 1, 0.1f, 0);
+        Assert.Equal(21, signed.Rewards.Count);
+        Assert.Equal((0f, "0"), (signed.Rewards[10].SettingValue, signed.Rewards[10].Name!.String));
+        Assert.Equal(0f, ((FloatGameplayOptionData)signed.Data!).Value1);
+        Assert.EndsWith(string.Format(Note, "0"), signed.Description!.String);
+        Assert.Equal(["-1", "-0.9", "-0.1", "0.1", "1"],
+            new[] { 0, 1, 9, 11, 20 }.Select(i => signed.Rewards[i].Name!.String));
+        var half = GameplayOptions.Number(mod, "OPT_Option_Half", "Half", "Balance.", -0.5f, 0.5f, 0.1f, 0);
+        Assert.Equal("0", half.Rewards[5].Name!.String);
     }
 
     [Fact]
@@ -412,6 +423,8 @@ public class GameplayOptionsTests
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "", "A", "T.", 0, 10, 1, 0)).ParamName);
         // max - min far smaller than a step rounds to 0 steps: one row, refused like a typo.
         Assert.Contains("fewer than 2 rows", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.00005f, 1, 0)).Message);
+        Assert.Contains("between -1000000000 and 1000000000", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e30f, 1e29f, 0)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -2e9f, 0, 1e9f, 0));
         Assert.Empty(mod.GameplayOptions);
         // 256 rows is the most allowed.
         Assert.Equal(GameplayOptions.MaxNumberRows, GameplayOptions.Number(mod, "OPT_Max", "M", "T.", 0, 255, 1, 0).Rewards.Count);

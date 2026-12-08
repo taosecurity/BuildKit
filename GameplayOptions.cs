@@ -73,6 +73,10 @@ public static class GameplayOptions
     /// 33); a bigger range is almost always a typo in min, max or step.</summary>
     public const int MaxNumberRows = 256;
 
+    /// <summary>The largest min or max <see cref="Number"/> takes, either way from 0 (since 0.7.0). A slider value this
+    /// big is almost always a typo, and its label would show in exponent form.</summary>
+    public const float MaxNumberValue = 1e9f;
+
     /// <summary>A copy of <paramref name="t"/> with <paramref name="f"/>(language, value) in every language it has,
     /// refusing a null text (a text: function with a missing key) with a message naming <paramref name="what"/>.
     /// The options use it to add the lines BuildKit writes (the default-value line, the "{i}" lines, the "{0}: "
@@ -158,6 +162,8 @@ public static class GameplayOptions
         if (!float.IsFinite(min) || !float.IsFinite(max) || !float.IsFinite(step) || !float.IsFinite(defaultValue))
             throw new ArgumentException($"Option {editorId}: min, max, step and the default must be ordinary numbers.");
         if (step <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
+        if (Math.Abs(min) > MaxNumberValue || Math.Abs(max) > MaxNumberValue)
+            throw new ArgumentException($"Option {editorId}: min and max must be between -{MaxNumberValue:0} and {MaxNumberValue:0}.");
         if (max <= min) throw new ArgumentException($"Option {editorId}: max ({max}) must be more than min ({min}).", nameof(max));
         var spans = ((double)max - min) / step;
         var last = Math.Round(spans);
@@ -172,7 +178,16 @@ public static class GameplayOptions
         if (Math.Abs(at - defaultRow) > 1e-4 || defaultRow < 0 || defaultRow > last)
             throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, $"Option {editorId}: the default must be one of the steps from {min} to {max} by {step}.");
 
-        var values = Enumerable.Range(0, (int)last + 1).Select(i => i == last ? max : (float)(min + (double)i * step)).ToArray();
+        // Rows are worked out in decimal, where a step such as 0.1 is exact, and turned into floats once. In float or
+        // double arithmetic a step a float can't hold exactly left rounding errors that show near zero: -1 to 1 by
+        // 0.1 gave 1.49E-08 for 0 and -0.09999999 for -0.1. (decimal)float keeps the 7 digits the builder typed. A zero
+        // that decimal keeps negative (-1 + 10 * 0.1) is written as plain 0, so its label isn't "-0".
+        var values = Enumerable.Range(0, (int)last + 1).Select(i =>
+        {
+            if (i == last) return max;
+            var v = (float)((decimal)min + i * (decimal)step);
+            return v == 0 ? 0f : v;
+        }).ToArray();
         var labels = values.Select(v => v.ToString("G", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         var nameText = NameText(mod, name, text, "the option name");
         var descriptionText = Map(Localized.For(mod, description, text), (_, v) => v + DefaultNote(labels[defaultRow]), "the option description");

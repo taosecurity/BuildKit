@@ -222,7 +222,9 @@ public static class PluginWriter
     const string InstallHint = "Install it with `dotnet tool install -g sf-mod-check`, or get the exe from github.com/taosecurity/sf-mod-check/releases (unzip it and put its folder on PATH)";
 
     /// <summary>Runs `sf-mod-check gap` on a plugin; prints its report and returns its exit code (0 ok, 1 errors,
-    /// 2 could not check). exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
+    /// 2 could not check). Since 0.7.0 it also prints a `gap check: WARNING:` line on standard error when the
+    /// sf-mod-check is older than <see cref="MinGapCheckVersion"/>; unlike Write, it throws nothing for that, so a
+    /// caller that acts on exit 1 should read the warning. exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
     /// PATH, as <see cref="ResolveSfModCheck"/>; throws when none is found).</summary>
     public static int GapCheck(string pluginPath, string dataDir, string? mastersDir = null, string? exe = null)
         => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe).Exit;

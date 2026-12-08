@@ -8,7 +8,7 @@ BuildKit can now make multi-choice and number options for Settings > Gameplay Op
 
 - `GameplayOptions.Choice` makes a multi-choice option: a slider from 0 to n-1 with one value row per choice. Papyrus reads the chosen index.
 - `GameplayOptions.Number` makes a numeric slider with one value row per step. Papyrus reads the number itself.
-- `GameplayOptions.DefaultNote(string)` gives the "Default value of this option." line for a label, and `GameplayOptions.MaxNumberRows` (256) is the most rows `Number` writes.
+- `GameplayOptions.DefaultNote(string)` gives the "Default value of this option." line for a label, `GameplayOptions.MaxNumberRows` (256) is the most rows `Number` writes, and `GameplayOptions.MaxNumberValue` (1,000,000,000) is the largest min or max it takes, either way from 0.
 - Both new options refuse bad input before they add anything to the plugin, including a null or blank EditorID and, for `Choice`, two choices with the same label (ignoring case).
 - The gap check now warns when the sf-mod-check it runs is older than 0.30.0. Those versions give a false ONAM ERROR for a plugin with light or medium masters. The warning is a `gap check: WARNING:` line on standard error that names the version and how to update it, and `PluginWriter.MinGapCheckVersion` holds 0.30.0. The build is not stopped by the warning itself, but when that gap check finds an ERROR and stops the build, the error message also says the sf-mod-check is too old and to update it first.
 
