@@ -204,12 +204,15 @@ var count = GameplayOptions.Number(mod, "MM_Option_Count", "Spawn Count",
 GameplayOptions.Group(mod, "MM_Options", "My Mod", [dbg, reaction, count]);
 ```
 
-Both refuse bad input before they add anything, so a refusal leaves nothing in the plugin. Both refuse a null name or
-description, a null or blank EditorID, and a `text:` function that returns null. `Choice` also refuses a null choice list, one
-with fewer than 2 entries, two choices with the same label (ignoring case), a blank label and a default that is not a
-choice. `Number` also refuses a value that is not an ordinary number (infinity or NaN), a step of 0 or less, a min or
-max beyond 1,000,000,000 either way from 0 (`GameplayOptions.MaxNumberValue`), a max that is not above min, a range that is not a whole number of steps or makes fewer than 2 or more than 256 rows, and a
-default that is not on a step.
+Both refuse bad input before they add anything, so a refusal leaves nothing in the plugin:
+
+- **Both** refuse a null name or description, a null or blank EditorID, and a `text:` function that returns null.
+- **`Choice`** also refuses a null choice list, one with fewer than 2 entries, two choices with the same label
+  (ignoring case), a blank label and a default that is not a choice.
+- **`Number`** also refuses a value that is not an ordinary number (infinity or NaN), a step of 0 or less, a min or
+  max beyond 1,000,000,000 either way from 0 (`GameplayOptions.MaxNumberValue`), and a max that is not above min.
+  It refuses a range that is not a whole number of steps or makes fewer than 2 or more than 256 rows, and a default
+  that is not on a step.
 
 `DefaultNote(label)` gives the end of the description, so you can compare it in a test. It starts with two line
 breaks and puts the label in a font tag: `GameplayOptions.DefaultNote("SOMETIMES")` returns
