@@ -27,7 +27,7 @@ In a new or existing .NET 9 (or later) console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.6.3
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.7.0
 ```
 
 ## 4. Prove the install works
@@ -48,7 +48,9 @@ Then run `dotnet run`. It prints any `BuildKit:` lines, a "gap check: NOT RUN" l
 exists. The "gap check: NOT RUN" line (on standard error) is expected when `sf-mod-check` isn't installed: the gap
 check runs the separate tool `sf-mod-check gap` (found by `WriteOptions.GapCheckExe`, the `BUILDKIT_SFMODCHECK`
 variable, or PATH; install it with `dotnet tool install -g sf-mod-check`, or from github.com/taosecurity/sf-mod-check/releases), and the plugin is written either way. With it
-installed, the line is replaced by the check's own `gap check:` output ending in `RESULT: OK`. No game files are needed for this; a real builder points `GameData` at the game's Data folder.
+installed, the line is replaced by the check's own `gap check:` output with `RESULT: OK` and sf-mod-check's credit
+line. Use sf-mod-check 0.30.0 or later: older versions give a false ONAM ERROR for plugins with light or medium
+masters, and BuildKit then prints a `gap check: WARNING:` line saying to update it. No game files are needed for this; a real builder points `GameData` at the game's Data folder.
 
 ## 5. Common tasks
 
@@ -87,6 +89,15 @@ installed, the line is replaced by the check's own `gap check:` output ending in
    `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the `.pex` ships in
    `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script missing and the stages
    do nothing. README.md, "Quests", has a full example.
+8. A multi-choice or number option: `GameplayOptions.Choice(mod, editorId, name, description, IReadOnlyList<(string Label, string Explain)> choices, int defaultIndex, FormKey? key = null, Func<string,TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)`
+   (Papyrus reads the chosen index 0..n-1) and `GameplayOptions.Number(mod, editorId, name, description, float min, float max, float step, float defaultValue, FormKey? key = null, Func<string,TranslatedString>? text = null, ushort? formVersion = ...)`
+   (Papyrus reads the number itself). In Papyrus, `GetValue()` returns a Float, so read a choice with
+   `MM_Option_X.GetValue() as Int`. Both throw before adding anything to the plugin, and both refuse a null or blank
+   EditorID: `Choice` for null choices or description, fewer than 2 choices, two choices with the same label (ignoring
+   case), a default out of range, a blank label, or a `text:` function that returns null; `Number` for non-finite values, step <= 0, max not above min, a range that is not a whole number of steps, a default
+   not on a step, or more than `GameplayOptions.MaxNumberRows` (256) rows. `GameplayOptions.DefaultNote(string label)`
+   gives the default line (`<font color="#EDEDED">label</font>: Default value of this option.`). Put the options
+   in a `Group` last. README.md, "Choice and Number options", has an example.
 
 ## 6. Inputs, outputs, exit codes, log
 
@@ -108,5 +119,7 @@ installed, the line is replaced by the check's own `gap check:` output ending in
   returns the fragment script's source as text; your builder writes and compiles it.
 - Quest scenes have no voice or lip files and use only dialogue actions. Quests built with the helpers pass
   `sf-mod-check gap` and `check` but have not yet been tested in game.
+- `GameplayOptions.Choice` has been checked in game (2026-12-08); `GameplayOptions.Number` matches a Creation Kit
+  option byte for byte but has not been checked in game yet.
 - Mutagen 0.54.4 only. A newer Mutagen needs a new BuildKit release.
 - Call `PluginWriter.Write` from one thread at a time; don't write several plugins in parallel in one process.

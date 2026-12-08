@@ -178,6 +178,249 @@ public class GameplayOptionsTests
         var g = Assert.Throws<ArgumentNullException>(() => GameplayOptions.Group(mod, "OPT_G", null!, [o]));
         Assert.Contains("group name is null", g.Message);
     }
+
+    // ---- Choice and Number (0.7.0): Bethesda's slider shape, PEO_GPO_Diff_PlayerDamage and the CK's number rows ----
+
+    static readonly (string Label, string Explain)[] Reaction =
+        [("OFF", "Enemies ignore you."), ("SOMETIMES", "Enemies react now and then."), ("ALWAYS", "Enemies always react.")];
+
+    const string Note = "<font color=\"#EDEDED\">{0}</font>: Default value of this option.";
+
+    [Fact]
+    public void ChoiceHasBethesdasSliderFieldsRowsAndPlaceholders()
+    {
+        var mod = Plugin.New("Choice.esm", PluginStyle.Light, "test", "test");
+        var o = GameplayOptions.Choice(mod, "OPT_Option_Reaction", "Enemy Reaction", "How enemies react.", Reaction, 1);
+        Assert.Same(o, mod.GameplayOptions.Single());
+        Assert.Equal("OPT_Option_Reaction", o.EditorID);
+        Assert.Equal(Plugin.CkFormVersion, o.FormVersion);
+        Assert.Equal("Enemy Reaction", o.Name!.String);
+        var d = Assert.IsType<FloatGameplayOptionData>(o.Data);
+        Assert.Equal((1f, 1f, 0f, 2f, 1f), (d.Value1, d.Value2, d.Min, d.Max, d.Step));
+        Assert.Equal("How enemies react.\n\n{0}\n\n{1}\n\n{2}\n\n" + string.Format(Note, "SOMETIMES"), o.Description!.String);
+        Assert.Equal([0f, 1f, 2f], o.Rewards.Select(r => r.SettingValue));
+        Assert.Equal(["OFF", "SOMETIMES", "ALWAYS"], o.Rewards.Select(r => r.Name!.String));
+        Assert.Equal(["{0}: Enemies ignore you.", "{0}: Enemies react now and then.", "{0}: Enemies always react."],
+            o.Rewards.Select(r => r.Description!.String));
+        Assert.All(o.Rewards, r => Assert.Equal(0f, r.RewardValue));
+        Assert.Equal(GameplayOptions.DefaultNote("SOMETIMES"), "\n\n" + string.Format(Note, "SOMETIMES"));
+    }
+
+    [Fact]
+    public void ChoiceWithoutAnExplanationWritesThePlaceholderAlone()
+    {
+        var mod = Plugin.New("Choice.esm", PluginStyle.Light, "test", "test");
+        var o = GameplayOptions.Choice(mod, "OPT_Option_Size", "Size", "Pick one.", [("SMALL", ""), ("LARGE", "Bigger.")], 0);
+        Assert.Equal(["{0}", "{0}: Bigger."], o.Rewards.Select(r => r.Description!.String));
+        Assert.EndsWith(string.Format(Note, "SMALL"), o.Description!.String);
+    }
+
+    [Fact]
+    public void ChoiceWritesTheVanillaSubrecordOrder()
+    {
+        // PEO_GPO_Diff_PlayerDamage (SFBGS007 FE000041): EDID NNAM DNAM TNAM VNAM WNAM GPOD, then VOVS VORV RESN VORN per row.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("ChoiceRows.esm", PluginStyle.Light, "test", "test");
+        GameplayOptions.Choice(mod, "OPT_Option_Reaction", "Enemy Reaction", "How enemies react.", Reaction, 2);
+        var path = PluginWriter.Write(mod, t.Path, game, Fixtures.NoGapCheck);
+        var rec = BethesdaFieldsTests.Records(path).Single(r => r.Sig == "GPOF");
+        var subs = rec.Subs;
+        Assert.Equal("EDID NNAM DNAM TNAM VNAM WNAM GPOD" + string.Concat(Enumerable.Repeat(" VOVS VORV RESN VORN", 3)),
+            string.Join(" ", subs.Select(s => s.Item1)));
+        string Str(int i) => System.Text.Encoding.ASCII.GetString(subs[i].Item2).TrimEnd('\0');
+        float F(int i, int at = 0) => BitConverter.ToSingle(subs[i].Item2, at);
+        Assert.Equal(new byte[] { 1 }, subs[3].Item2);                       // TNAM: slider
+        Assert.Equal((4, 4, 12), (subs[4].Item2.Length, subs[5].Item2.Length, subs[6].Item2.Length));
+        Assert.Equal((2f, 2f), (F(4), F(5)));                                // VNAM, WNAM: the default index
+        Assert.Equal((0f, 2f, 1f), (F(6), F(6, 4), F(6, 8)));                // GPOD: min, max, step
+        for (var i = 0; i < 3; i++)
+        {
+            var at = 7 + 4 * i;
+            Assert.Equal(("{0}: " + Reaction[i].Explain, (float)i, Reaction[i].Label, 0f), (Str(at), F(at + 1), Str(at + 2), F(at + 3)));
+            Assert.Equal((4, 4), (subs[at + 1].Item2.Length, subs[at + 3].Item2.Length));
+        }
+        Assert.Equal(Plugin.CkFormVersion, rec.FormVersion);
+    }
+
+    [Fact]
+    public void ChoiceTextGoesThroughTheTextFunctionInEveryLanguageAndTheAddedLinesDoNot()
+    {
+        var asked = new List<string>();
+        TranslatedString Translate(string s)
+        {
+            asked.Add(s);
+            var t = new TranslatedString(Language.English, s);
+            foreach (var l in Localized.Languages) t.Set(l, l == Language.English ? s : $"[{l}] {s}");
+            return t;
+        }
+        using var tmp = new TempDir();
+        using var game = new GameData(tmp.Path);
+        var mod = Plugin.New("LocChoice.esm", PluginStyle.Light, "test", "test", localized: true);
+        var o = GameplayOptions.Choice(mod, "OPT_Option_Reaction", "Enemy Reaction", "How enemies react.", Reaction, 0, text: Translate);
+        Assert.Equal(["Enemy Reaction", "OFF", "SOMETIMES", "ALWAYS",
+            "Enemies ignore you.", "Enemies react now and then.", "Enemies always react.", "How enemies react."], asked);
+        foreach (var x in new[] { o.Name!, o.Description! }.Concat(o.Rewards.SelectMany(r => new[] { r.Name!, r.Description! })))
+            Assert.Equal(Localized.Languages.Length, x.NumLanguages);
+        Assert.True(o.Description!.TryLookup(Language.German, out var de));
+        Assert.Equal("[German] How enemies react.\n\n{0}\n\n{1}\n\n{2}\n\n" + string.Format(Note, "[German] OFF"), de);
+        Assert.True(o.Rewards[1].Description!.TryLookup(Language.French, out var fr));
+        Assert.Equal("{0}: [French] Enemies react now and then.", fr);
+
+        // Written and read back through the string tables, every language keeps its text.
+        var path = PluginWriter.Write(mod, tmp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        var r = back.GameplayOptions.Single();
+        foreach (var l in Localized.Languages)
+        {
+            var p = l == Language.English ? "" : $"[{l}] ";
+            Assert.True(r.Rewards[2].Name!.TryLookup(l, out var label));
+            Assert.Equal(p + "ALWAYS", label);
+            Assert.True(r.Description!.TryLookup(l, out var d));
+            Assert.EndsWith(string.Format(Note, p + "OFF"), d);
+        }
+    }
+
+    [Fact]
+    public void ChoiceRefusesBadInputAndLeavesNothingBehind()
+    {
+        var mod = Plugin.New("BadChoice.esm", PluginStyle.Light, "test", "test");
+        Assert.Contains("at least 2", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", [("ONLY", "x")], 0)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", [], 0));
+        Assert.Equal("defaultIndex", Assert.Throws<ArgumentOutOfRangeException>(() =>
+            GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", Reaction, 3)).ParamName);
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", Reaction, -1));
+        Assert.Contains("choice 1 has a blank label", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", [("ON", "x"), (" ", "y")], 0)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", [("ON", "x"), (null!, "y")], 0));
+        Assert.Throws<ArgumentNullException>(() => GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", null!, 0));
+        Assert.Equal("description", Assert.Throws<ArgumentNullException>(() =>
+            GameplayOptions.Choice(mod, "OPT_A", "A", null!, Reaction, 0)).ParamName);
+        Assert.Contains("choices 0 and 2 have the same label \"ON\"", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(mod, "OPT_A", "A", "Text.", [("ON", "x"), ("OFF", "y"), (" on ", "z")], 0)).Message);
+        Assert.Equal("editorId", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(mod, null!, "A", "Text.", Reaction, 0)).ParamName);
+        Assert.Equal("editorId", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(mod, " ", "A", "Text.", Reaction, 0)).ParamName);
+        var loc = Plugin.New("BadChoiceLoc.esm", PluginStyle.Light, "test", "test", localized: true);
+        Assert.Contains("choice 2's label \"ALWAYS\"", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(loc, "OPT_A", "A", "Text.", Reaction, 0, text: s => s == "ALWAYS" ? null! : Localized.Text(s))).Message);
+        Assert.Contains("explanation \"Enemies ignore you.\"", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(loc, "OPT_A", "A", "Text.", Reaction, 0, text: s => s.StartsWith("Enemies ignore") ? null! : Localized.Text(s))).Message);
+        Assert.Contains("option description", Assert.Throws<ArgumentException>(() =>
+            GameplayOptions.Choice(loc, "OPT_A", "A", "Text.", Reaction, 0, text: s => s == "Text." ? null! : Localized.Text(s))).Message);
+        Assert.Empty(mod.GameplayOptions);
+        Assert.Empty(loc.GameplayOptions);
+    }
+
+    [Fact]
+    public void ChoiceAndNumberUseAFixedKeyAndOtherwiseTheNextFreeOne()
+    {
+        var mod = Plugin.New("Keys.esm", PluginStyle.Light, "test", "test");
+        var key = new FormKey(mod.ModKey, 0x9AB);
+        var c = GameplayOptions.Choice(mod, "OPT_C", "C", "Text.", Reaction, 0, key);
+        var n = GameplayOptions.Number(mod, "OPT_N", "N", "Text.", 0, 4, 1, 2, new FormKey(mod.ModKey, 0x9AC));
+        var free = GameplayOptions.Choice(mod, "OPT_Free", "F", "Text.", Reaction, 0);
+        Assert.Equal(key, c.FormKey);
+        Assert.Equal(0x9ACu, n.FormKey.ID);
+        Assert.Equal(3, mod.GameplayOptions.Count);
+        Assert.DoesNotContain(free.FormKey.ID, new[] { 0x9ABu, 0x9ACu });
+        Assert.Same(c, mod.GameplayOptions.Single(o => o.EditorID == "OPT_C"));
+    }
+
+    [Fact]
+    public void NumberHasTheCreationKitNumberRows()
+    {
+        var mod = Plugin.New("Number.esm", PluginStyle.Light, "test", "test");
+        var o = GameplayOptions.Number(mod, "OPT_Option_Wait", "Wait Time", "Seconds to wait.", 5, 15, 5, 10);
+        var d = Assert.IsType<FloatGameplayOptionData>(o.Data);
+        Assert.Equal((10f, 10f, 5f, 15f, 5f), (d.Value1, d.Value2, d.Min, d.Max, d.Step));
+        Assert.Equal("Seconds to wait.\n\n" + string.Format(Note, "10"), o.Description!.String);
+        Assert.Equal([5f, 10f, 15f], o.Rewards.Select(r => r.SettingValue));
+        Assert.Equal(["5", "10", "15"], o.Rewards.Select(r => r.Name!.String));
+        Assert.All(o.Rewards, r => Assert.Equal(("", 0f), (r.Description!.String, r.RewardValue)));
+
+        var f = GameplayOptions.Number(mod, "OPT_Option_Scale", "Scale", "How much.", 0, 1, 0.25f, 0.5f);
+        Assert.Equal(["0", "0.25", "0.5", "0.75", "1"], f.Rewards.Select(r => r.Name!.String));
+        Assert.EndsWith(string.Format(Note, "0.5"), f.Description!.String);
+        var tenths = GameplayOptions.Number(mod, "OPT_Option_Tenths", "Tenths", "Fine.", 0, 1, 0.1f, 0.3f);
+        Assert.Equal(11, tenths.Rewards.Count);
+        Assert.Equal("0.3", tenths.Rewards[3].Name!.String);
+        Assert.Equal(1f, tenths.Rewards[^1].SettingValue);
+        Assert.Equal(tenths.Rewards[3].SettingValue, ((FloatGameplayOptionData)tenths.Data!).Value1);
+    }
+
+    [Fact]
+    public void NumberWritesTheCreationKitSubrecordOrder()
+    {
+        // Ship Vendor Framework's CK-made counts: GPOD, then VOVS (empty) VORV (the value) RESN (the value as text) VORN 0.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("NumberRows.esm", PluginStyle.Light, "test", "test");
+        GameplayOptions.Number(mod, "OPT_Option_Count", "Count", "How many.", 0, 3, 1, 2);
+        var path = PluginWriter.Write(mod, t.Path, game, Fixtures.NoGapCheck);
+        var subs = BethesdaFieldsTests.Records(path).Single(r => r.Sig == "GPOF").Subs;
+        Assert.Equal("EDID NNAM DNAM TNAM VNAM WNAM GPOD" + string.Concat(Enumerable.Repeat(" VOVS VORV RESN VORN", 4)),
+            string.Join(" ", subs.Select(s => s.Item1)));
+        float F(int i, int at = 0) => BitConverter.ToSingle(subs[i].Item2, at);
+        Assert.Equal(new byte[] { 1 }, subs[3].Item2);
+        Assert.Equal((2f, 2f, 0f, 3f, 1f), (F(4), F(5), F(6), F(6, 4), F(6, 8)));
+        for (var i = 0; i < 4; i++)
+        {
+            var at = 7 + 4 * i;
+            Assert.Equal(new byte[] { 0 }, subs[at].Item2);                  // VOVS: empty text, as the CK writes it
+            Assert.Equal(((float)i, $"{i}\0", 0f), (F(at + 1), System.Text.Encoding.ASCII.GetString(subs[at + 2].Item2), F(at + 3)));
+        }
+    }
+
+    [Fact]
+    public void NumberTextGoesThroughTheTextFunctionButItsLabelsDoNot()
+    {
+        var asked = new List<string>();
+        TranslatedString Translate(string s) { asked.Add(s); return Localized.Text(s); }
+        var mod = Plugin.New("LocNumber.esm", PluginStyle.Light, "test", "test", localized: true);
+        var o = GameplayOptions.Number(mod, "OPT_Option_Count", "Count", "How many.", 1, 3, 1, 1, text: Translate);
+        Assert.Equal(["Count", "How many."], asked);
+        Assert.All(o.Rewards, r => Assert.Equal(Localized.Languages.Length, r.Name!.NumLanguages));
+        foreach (var l in Localized.Languages)
+        {
+            Assert.True(o.Description!.TryLookup(l, out var d));
+            Assert.Equal("How many.\n\n" + string.Format(Note, "1"), d);
+        }
+    }
+
+    [Fact]
+    public void NumberRefusesBadRangesAndLeavesNothingBehind()
+    {
+        var mod = Plugin.New("BadNumber.esm", PluginStyle.Light, "test", "test");
+        Assert.Equal("step", Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, 0, 5)).ParamName);
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, -1, 5));
+        Assert.Contains("must be more than min", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 5, 5, 1, 5)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 10, 0, 1, 5));
+        Assert.Contains("whole number of steps", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, 3, 3)).Message);
+        Assert.Equal("defaultValue", Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, 2, 5)).ParamName);
+        Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, 2, 12));
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, float.NaN, 1, 0));
+        Assert.Contains("the most is 256", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1000, 1, 0)).Message);
+        Assert.Throws<ArgumentNullException>(() => GameplayOptions.Number(mod, "OPT_A", "A", null!, 0, 10, 1, 0));
+        Assert.Throws<ArgumentNullException>(() => GameplayOptions.Number(mod, "OPT_A", null!, "T.", 0, 10, 1, 0));
+        Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, null!, "A", "T.", 0, 10, 1, 0)).ParamName);
+        Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "", "A", "T.", 0, 10, 1, 0)).ParamName);
+        Assert.Empty(mod.GameplayOptions);
+        // 256 rows is the most allowed.
+        Assert.Equal(GameplayOptions.MaxNumberRows, GameplayOptions.Number(mod, "OPT_Max", "M", "T.", 0, 255, 1, 0).Rewards.Count);
+    }
+
+    [Fact]
+    public void BoolIsUnchangedByTheNewOptions()
+    {
+        // The on/off shape every released builder depends on: still no GPOD, the bool data and the DISABLE/ENABLE rows.
+        var mod = Plugin.New("Same.esm", PluginStyle.Light, "test", "test");
+        var o = GameplayOptions.Bool(mod, "OPT_B", "B", "Does B.", false);
+        Assert.IsType<BoolGameplayOptionData>(o.Data);
+        Assert.Equal("Does B." + GameplayOptions.DefaultNote(false), o.Description!.String);
+    }
 }
 
 public class PluginTests
@@ -436,26 +679,26 @@ public class IdLockTests
         File.WriteAllText(lockPath, "{ \"MM_Gone\\u202Exyz\": \"800\" }");
         var gone = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
         Assert.Contains("MM_Gone\\u202Exyz", gone.Message);
-        Assert.DoesNotContain('‮', gone.Message);
+        Assert.DoesNotContain('\u202E', gone.Message);
         File.WriteAllText(lockPath, "{ \"MM_Item\\u202Exyz\": \"1000\" }");
-        var outside = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item‮xyz"), lockPath));
-        Assert.DoesNotContain('‮', outside.Message);
+        var outside = Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item\u202Exyz"), lockPath));
+        Assert.DoesNotContain('\u202E', outside.Message);
         File.WriteAllText(lockPath, "{ \"MM_Item\\u202Exyz\": 5 }");   // a number, not a string: the JSON reader's message names the key
         var number = Assert.Throws<InvalidDataException>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "MM_Item"), lockPath));
         Assert.Contains("ids.lock.json", number.Message);
-        Assert.DoesNotContain('‮', number.Message);
+        Assert.DoesNotContain('\u202E', number.Message);
     }
 
     [Fact]
     public void ADamagedMasterWithAFormatCharacterInItsNameIsEscaped()
     {
         using var t = new TempDir();
-        const string name = "Evil‮MSE.esm";
+        const string name = "Evil\u202EMSE.esm";
         File.WriteAllBytes(Path.Combine(t.Path, name), "TES4\0"u8.ToArray());   // cut short inside the header
         using var game = new GameData(t.Path);
         var e = Assert.Throws<InvalidDataException>(() => game.TryOpen(name));
         Assert.Contains("Evil\\u202EMSE.esm", e.Message);
-        Assert.DoesNotContain('‮', e.Message);
+        Assert.DoesNotContain('\u202E', e.Message);
     }
 
     [Fact]
@@ -734,19 +977,19 @@ public class GameDataTests
     {
         using var t = new TempDir();
         Fixtures.WriteBase(t.Path);
-        const string name = "Evil‮Base.esm";
+        const string name = "Evil\u202EBase.esm";
         var bytes = File.ReadAllBytes(Path.Combine(t.Path, "Base.esm"));
         var headerEnd = 24 + BitConverter.ToInt32(bytes, 4);
         File.WriteAllBytes(Path.Combine(t.Path, name), bytes[..(headerEnd + 30)]);   // cut inside the first group
         using var game = new GameData(t.Path);
         var e = Assert.Throws<InvalidDataException>(() => game.TryOpen(name));
-        Assert.DoesNotContain('‮', e.Message);
+        Assert.DoesNotContain('\u202E', e.Message);
     }
 
     [Fact]
     public void PrintableEscapesFormatCharacters()
     {
-        Assert.Equal("Evil\\u202EMSE.esm", GameData.Printable("Evil‮MSE.esm"));
+        Assert.Equal("Evil\\u202EMSE.esm", GameData.Printable("Evil\u202EMSE.esm"));
         Assert.Equal("A\\x0AB", GameData.Printable("A\nB"));
     }
 
@@ -926,18 +1169,23 @@ public class PluginWriterTests
 [Collection("GapCheckEnv")]
 public class GapCheckTests
 {
-    /// A stub "sf-mod-check" that records its arguments next to itself, prints one line and exits with exitCode.
-    static string Stub(string dir, int exitCode)
+    /// A stub "sf-mod-check" that records its arguments next to itself, prints one line (and, when version is given,
+    /// the credit line "sf-mod-check {version} by ..." on standard error, where sf-mod-check prints it) and exits
+    /// with exitCode.
+    static string Stub(string dir, int exitCode, string? version = null)
     {
         Directory.CreateDirectory(dir);
+        var credit = version == null ? "" : $"sf-mod-check {version} by Test - GPL-3.0";
         if (OperatingSystem.IsWindows())
         {
             var cmd = Path.Combine(dir, "sf-mod-check.cmd");
-            File.WriteAllText(cmd, $"@echo off\r\necho %* > \"%~dp0args.txt\"\r\necho stub report\r\nexit /b {exitCode}\r\n");
+            File.WriteAllText(cmd, $"@echo off\r\necho %* > \"%~dp0args.txt\"\r\necho stub report\r\n" +
+                (version == null ? "" : $"echo {credit} 1>&2\r\n") + $"exit /b {exitCode}\r\n");
             return cmd;
         }
         var sh = Path.Combine(dir, "sf-mod-check");
-        File.WriteAllText(sh, $"#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/args.txt\"\necho stub report\nexit {exitCode}\n");
+        File.WriteAllText(sh, $"#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/args.txt\"\necho stub report\n" +
+            (version == null ? "" : $"echo \"{credit}\" 1>&2\n") + $"exit {exitCode}\n");
         File.SetUnixFileMode(sh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return sh;
     }
@@ -989,6 +1237,31 @@ public class GapCheckTests
 
         args = Run(a + Path.DirectorySeparatorChar);   // a folder named twice goes in once
         Assert.Equal(2, Count(args, "--masters-dir"));
+    }
+
+    [Theory]
+    [InlineData("0.29.0", true)]
+    [InlineData("0.15.2", true)]
+    [InlineData("0.30.0", false)]
+    [InlineData("1.0.0", false)]
+    [InlineData(null, false)]   // no credit line: nothing is known, so nothing is claimed
+    public void AnSfModCheckOlderThan030GetsAWarningAboutTheFalseOnamError(string? version, bool warned)
+    {
+        // sf-mod-check before 0.30.0 gives a false ONAM ERROR for plugins with light or medium masters.
+        using var t = new TempDir();
+        var stub = Stub(t.Sub("stub"), 0, version);
+        var err = new StringWriter();
+        var old = Console.Error;
+        Console.SetError(err);
+        try { WriteWith(t, new WriteOptions { GapCheckExe = stub }); }
+        finally { Console.SetError(old); }
+        var text = err.ToString();
+        if (warned)
+        {
+            Assert.Contains($"WARNING: sf-mod-check {version} is older than 0.30.0", text);
+            Assert.Contains("false ONAM ERROR", text);
+        }
+        else Assert.DoesNotContain("WARNING", text);
     }
 
     [Fact]

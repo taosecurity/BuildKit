@@ -44,7 +44,8 @@ Console.WriteLine(IdLock.Apply(mod, "ids.lock.json"));   // commit ids.lock.json
 PluginWriter.Write(mod, "out", game);                    // writes out\MyMod.esm
 ```
 
-`dotnet run` printed this with BuildKit 0.5.0 and sf-mod-check 0.15.0 installed as a .NET global tool (so it is on the PATH), and wrote an 883-byte `out\MyMod.esm`:
+`dotnet run` printed this with BuildKit 0.7.0 and sf-mod-check 0.30.0 on the PATH, and wrote an 893-byte
+`out\MyMod.esm`:
 
 ```
 > dotnet run
@@ -53,17 +54,18 @@ ID lock: 4 records, 4 new, 0 moved back to their locked IDs (ids.lock.json)
   BuildKit: form version 582 set on 1 own records left at Mutagen's 576
   BuildKit: header interior cell count (INCC) set to 0 (was unset)
   BuildKit: own records written in Bethesda's FE FormID form (light plugin)
-  gap check: running C:\Users\Me\.dotnet\tools\sf-mod-check.exe gap
+  gap check: running C:\Tools\sf-mod-check\sf-mod-check.exe gap
   gap check: MyMod.esm: 4 own records, 0 overrides, 0 compared with their master's copy
   gap check:   0 error(s), 0 warning(s)
   gap check: RESULT: OK (0 errors, 0 warnings)
-  gap check: sf-mod-check 0.15.0 by Richard Bejtlich - GPL-3.0 - https://github.com/taosecurity/sf-mod-check
+  gap check: sf-mod-check 0.30.0 by Richard Bejtlich - GPL-3.0 - https://github.com/taosecurity/sf-mod-check
 ```
 
 Each `BuildKit:` line is one thing it changed to match Bethesda's own plugins. The first line is the ID lock's
 summary, which your builder prints. The `gap check:` lines are the output of `sf-mod-check gap` (see "The gap
 check" below). Without sf-mod-check, the build still succeeds and prints one line instead:
-`gap check: NOT RUN (sf-mod-check was not found). Install it ...`. Use `game.Get<IKeywordGetter>("SomeEditorID")` to look
+`gap check: NOT RUN (sf-mod-check was not found). Install it ...`. With an sf-mod-check older than 0.30.0, it also
+prints a `gap check: WARNING:` line (see "The gap check"). Use `game.Get<IKeywordGetter>("SomeEditorID")` to look
 up a record in the open masters by its EditorID.
 
 ## What it does for you
@@ -121,8 +123,8 @@ Mutagen version to the same project.
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
 | `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
-| `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
-| `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). |
+| `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
+| `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
 | `Messages` | `Hud(mod, editorId, text, seconds)` makes a top-left HUD line, and `Box(mod, editorId, text, title, buttons, ownerQuest)` makes a message box. Both copy the shape of vanilla messages. Show them in Papyrus with `Message.Show()`, which works on Xbox and PlayStation. `Debug.Notification` and `Debug.MessageBox` do nothing on consoles (see below). |
 
 ### On-screen text that works on Xbox and PlayStation
@@ -167,6 +169,53 @@ kw.Name = Localized.For(mod, "Shiny");                                 // nine l
 var weapon = mod.Weapons.AddNew("MM_Weapon");
 weapon.Name = Localized.For(mod, "Laser", text: s => s.ToUpperInvariant());   // your own function wins
 ```
+
+### Choice and Number options
+
+`GameplayOptions.Choice` makes a slider with a few named positions, the way Bethesda's own options work. Papyrus reads
+the chosen index, 0 for the first choice up to n-1 for the last. Each choice has a label (what the slider shows) and an
+explanation (what the description shows for that position). `defaultIndex` picks the position the option starts on.
+
+```csharp
+var reaction = GameplayOptions.Choice(mod, "MM_Option_EnemyReaction", "Enemy Reaction",
+    "How often enemies react when you get close.",
+    [("OFF", "Enemies never react."), ("SOMETIMES", "Enemies react some of the time."), ("ALWAYS", "Enemies always react.")],
+    defaultIndex: 1);
+```
+
+In Papyrus, `GetValue()` on a `GameplayOption` always returns a Float, so convert a choice to an Int before you
+compare it:
+
+```papyrus
+GameplayOption Property MM_Option_EnemyReaction Auto Const Mandatory
+
+Bool Function ReactsAlways()
+  Int reaction = MM_Option_EnemyReaction.GetValue() as Int   ; 0 = OFF, 1 = SOMETIMES, 2 = ALWAYS
+  Return reaction == 2
+EndFunction
+```
+
+`GameplayOptions.Number` makes a numeric slider. Papyrus reads the number itself. The range must be a whole number of
+steps (at most `GameplayOptions.MaxNumberRows`, 256 rows), and the default must sit on a step.
+
+```csharp
+var count = GameplayOptions.Number(mod, "MM_Option_Count", "Spawn Count",
+    "How many spawns to allow at once.", min: 5, max: 15, step: 5, defaultValue: 10);
+GameplayOptions.Group(mod, "MM_Options", "My Mod", [dbg, reaction, count]);
+```
+
+Both refuse bad input before they add anything, so a refusal leaves nothing in the plugin. They refuse a null or
+blank EditorID, a choice list with fewer than 2 entries, two choices with the same label (ignoring case), a default
+that is not a choice or a step, a blank label, a `text:` function that returns null, and a range that is not a whole
+number of steps. `DefaultNote(label)` gives the last line of the description
+("<label>: Default value of this option.") if you want to compare it in a test. On a localized plugin the choice labels
+and explanations go through `text:` like other text, and the lines BuildKit adds do not (see the `Localized` row above).
+
+Known limits of these two: the description uses `\n` where Bethesda's own options use `\r\n` (kept to match the on/off
+option's default line and the mods tested so far). The reward value of every row (VORN) is always 0, because BuildKit
+writes no difficulty reward values. The shapes match the Creation Kit's and Bethesda's byte for byte except for those
+points. `Choice` has been checked in game (a three-choice option read by a Papyrus script, 2026-12-08); `Number` has
+not been checked in game yet.
 
 ### Quests
 
@@ -225,12 +274,13 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   sf-mod-build compiles only the folders and files that `sfmod.json` names, so add the folder to its namespaces:
   `"scripts": { "source": "Scripts/Source", "namespaces": ["MYM", "Fragments/Quests"] }`. Then `sf-mod-build compile`
   compiles the script into `<stage>\Scripts\Fragments\Quests\` and `sf-mod-build pack` puts the `.pex` in the archive;
-  no hand-run compiler is needed. Two things to know: sf-mod-build refuses a namespace folder that holds no `.psc`,
-  and `sf-mod-build build` compiles before it runs your builder. So run `sf-mod-build plugin` once before you add
-  `"Fragments/Quests"` (it runs your builder, which writes the script), and keep the `.psc` in your mod's folder.
-  After you change the quest's stages or fragment lines, run `sf-mod-build plugin` and then `sf-mod-build build`, so
-  the compiled script matches the plugin. Delete an old `QF_` file if the quest's FormID changed (`IdLock` keeps it
-  from changing between builds).
+  no hand-run compiler is needed.
+
+  Two things to know: sf-mod-build refuses a namespace folder that holds no `.psc`, and `sf-mod-build build`
+  compiles before it runs your builder. So run `sf-mod-build plugin` once before you add `"Fragments/Quests"` (it
+  runs your builder, which writes the script), and keep the `.psc` in your mod's folder. After you change the quest's
+  stages or fragment lines, run `sf-mod-build plugin` and then `sf-mod-build build`, so the compiled script matches
+  the plugin. Delete an old `QF_` file if the quest's FormID changed (`IdLock` keeps it from changing between builds).
 - **Aliases** get the Creation Kit's numbering (one more than the highest alias ID). Pass records as
   `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled.
 - **Scenes** give each line its own phase, dialogue action and scene topic with one response. Actor 0 is the first
@@ -284,7 +334,10 @@ fields the builder set itself, are left alone.
 
 The gap check compares a written plugin with its masters. It reports data Mutagen 0.54.4 is known to lose on write,
 plus missing ONAM entries. BuildKit doesn't contain it: it runs `sf-mod-check gap`, the gap command of the separate
-tool [sf-mod-check](https://github.com/taosecurity/sf-mod-check) (version 0.15.0 or later).
+tool [sf-mod-check](https://github.com/taosecurity/sf-mod-check). Use version 0.30.0 or later: older versions
+give a false ONAM ERROR for a plugin with light or medium masters. When the gap check runs an older one, BuildKit
+prints a `gap check: WARNING:` line on standard error naming the version and how to update it (since 0.7.0). Versions
+before 0.15.0 have no gap command at all.
 
 BuildKit looks for sf-mod-check in this order:
 
@@ -301,10 +354,13 @@ A path named by the option or the variable must be a full path to an existing pr
 If it finds none, it prints one line on standard error naming the fix (`gap check: NOT RUN (sf-mod-check was not
 found). Install it ...`) and the build still succeeds, so a missing check is never silent. When it runs, BuildKit
 prints the exe it uses and relays the output, and any nonzero exit (errors found, or the plugin couldn't be checked)
-throws unless `FailOnGapErrors` is off. The Data folder you gave `GameData` is passed as `--data`. Each masters
-folder is passed as its own `--masters-dir`: `GapCheckMastersDir` first, if you set it, then every `GameData` extra
-folder in `GameData`'s order (a folder named twice goes in once). A master that `GameData` found in an extra folder is
-therefore found by the gap check too. The gap check searches for each master in this order: the folder the plugin was
+throws unless `FailOnGapErrors` is off.
+
+The Data folder you gave `GameData` is passed as `--data`. Each masters folder is passed as its own `--masters-dir`:
+`GapCheckMastersDir` first, if you set it, then every `GameData` extra folder in `GameData`'s order (a folder named
+twice goes in once). A master that `GameData` found in an extra folder is therefore found by the gap check too.
+
+The gap check searches for each master in this order: the folder the plugin was
 written to, then the `--masters-dir` folders in the order above, then the Data folder, and it uses the first copy it
 finds. So keep old copies of masters out of the output folder, and if two of these folders hold different copies of
 the same master, make sure the first one in that order is the copy the build used.
@@ -481,7 +537,8 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - The repeated-scene-name check in `Quests.Scene` is case-sensitive and per quest, and alias names are checked by exact case. With `IdLock`, repeated EditorIDs are refused with a clear error before the plugin is handed over.
 - A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
 - No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
-- A null description passed to `GameplayOptions.Bool` gives an error that blames the `text:` function, and `WithNote`'s null error is a plain one that doesn't name the parameter.
+- A null description passed to `GameplayOptions.Bool` gives an `ArgumentException` that blames the `text:` function and doesn't name the parameter (`Choice` and `Number` give `ArgumentNullException` naming `description`). `Bool` doesn't check its EditorID either (`Choice` and `Number` refuse a null or blank one); `IdLock.Apply` refuses a record with no EditorID.
+- An sf-mod-check older than 0.30.0 only gets a warning line, not a refusal: its gap check can still report a false ONAM ERROR for a plugin with light or medium masters, and with `FailOnGapErrors` on that stops the build. Update sf-mod-check. An sf-mod-check that prints no version line gets no warning.
 - The plugin header reader doesn't follow the `XXXX` large-subrecord marker, so a hand-made plugin with one in its header (the shared test plugin `SharedTest-Oversize.esm`) isn't read right. The Creation Kit writes the master list before any large subrecord, and none of 156 real plugins has `XXXX` in its header. A hand-damaged header whose subrecord type holds bytes that aren't plain ASCII can also throw the reader off, so its master list may come back wrong instead of refused.
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
 - A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.

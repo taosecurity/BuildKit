@@ -198,7 +198,7 @@ public class QuestHelpersTests
             Assert.Equal(BitConverter.GetBytes(infos[i].FormId)[..3], Low(d.Single(f => f.Sig == "TIFL").Data));
             Assert.Equal(U32(1), d.Single(f => f.Sig == "TIFC").Data);
         }
-        Assert.Equal(3, s.Actions.Count);
+        Assert.Equal(3, s.Actions!.Count);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class QuestHelpersTests
         Assert.Equal(new uint[] { 0, 1 }, s.Actors.Select(a => a.ID));
         Assert.Equal(3, s.Phases.Count);
         Assert.Equal((short)100, s.SetParentQuestStage!.OnEnd);
-        var actions = s.Actions.Cast<IDialogueSceneActionGetter>().ToList();
+        var actions = s.Actions!.Cast<IDialogueSceneActionGetter>().ToList();
         Assert.Equal(new[] { 0, 1, 0 }, actions.Select(a => a.AliasID!.Value));
         Assert.Equal(3, q.DialogTopics.Count);
         string[] said = ["Morning. Need anything?", "Just a box.", "Third shelf."];
@@ -556,7 +556,7 @@ public class QuestHelpersTests
         var (mod, _, loc, placed, kw, misc) = AliasSample();
         using var back = game.OpenPlugin(Write(mod, t, game));
         var q = back.Quests.Single();
-        Assert.Equal(4, q.Aliases.Count);
+        Assert.Equal(4, q.Aliases!.Count);
         var where = Assert.IsAssignableFrom<IQuestLocationAliasGetter>(q.Aliases[0]);
         Assert.Equal(loc, where.SpecificLocation.FormKey);
         var box = Assert.IsAssignableFrom<IQuestReferenceAliasGetter>(q.Aliases[1]);

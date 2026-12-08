@@ -252,11 +252,41 @@ public static class PluginWriter
         using var p = Process.Start(psi) ?? throw new Exception($"could not start {exe}");
         var err = p.StandardError.ReadToEndAsync();
         string? line;
-        while ((line = p.StandardOutput.ReadLine()) != null) Console.WriteLine($"  gap check: {line}");
+        Version? reported = null;
+        while ((line = p.StandardOutput.ReadLine()) != null)
+        {
+            Console.WriteLine($"  gap check: {line}");
+            reported ??= ReportedVersion(line);
+        }
         p.WaitForExit();
-        foreach (var l in err.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Console.Error.WriteLine($"  gap check: {l.TrimEnd()}");
+        foreach (var l in err.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Console.Error.WriteLine($"  gap check: {l.TrimEnd()}");
+            reported ??= ReportedVersion(l.TrimEnd());   // sf-mod-check prints its credit line on standard error
+        }
+        if (OldGapCheckWarning(reported) is { } warning) Console.Error.WriteLine($"  gap check: {warning}");
         return p.ExitCode;
     }
+
+    /// <summary>The oldest sf-mod-check whose gap check BuildKit trusts: 0.30.0 fixed a false ONAM ERROR for plugins
+    /// with light or medium masters (older ones number those masters' records as if they were full masters).</summary>
+    public static readonly Version MinGapCheckVersion = new(0, 30, 0);
+
+    /// <summary>The version in sf-mod-check's credit line ("sf-mod-check 0.30.0 by ..."), or null for any other line.</summary>
+    internal static Version? ReportedVersion(string line)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(line, @"^sf-mod-check (\d{1,6})\.(\d{1,6})\.(\d{1,6}) by ");
+        return m.Success ? new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null;
+    }
+
+    /// <summary>The warning for an sf-mod-check older than <see cref="MinGapCheckVersion"/>, or null when it is new
+    /// enough or printed no version (then nothing is known, so nothing is claimed).</summary>
+    internal static string? OldGapCheckWarning(Version? reported) =>
+        reported != null && reported < MinGapCheckVersion
+            ? $"WARNING: {GapCheckExeName} {reported} is older than {MinGapCheckVersion}. Before {MinGapCheckVersion} its gap check " +
+              "gives a false ONAM ERROR for a plugin with light or medium masters. Update it with " +
+              $"`dotnet tool update -g {GapCheckExeName}`, or get {MinGapCheckVersion} or later from github.com/taosecurity/sf-mod-check/releases."
+            : null;
 
     /// <summary>The sf-mod-check program the gap check runs: exe if given, else the BUILDKIT_SFMODCHECK variable, else
     /// <see cref="FindSfModCheck"/> (null when PATH has none). A named path must be a full path to an existing program

@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0 (2026-12-08)
+
+### What's new
+
+BuildKit can now make multi-choice and number options for Settings > Gameplay Options, in the shapes Bethesda and the Creation Kit use. The Mutagen version is the same (0.54.4).
+
+- `GameplayOptions.Choice` makes a multi-choice option: a slider from 0 to n-1 with one value row per choice. Papyrus reads the chosen index.
+- `GameplayOptions.Number` makes a numeric slider with one value row per step. Papyrus reads the number itself.
+- `GameplayOptions.DefaultNote(string)` gives the "Default value of this option." line for a label, and `GameplayOptions.MaxNumberRows` (256) is the most rows `Number` writes.
+- Both new options refuse bad input before they add anything to the plugin, including a null or blank EditorID and, for `Choice`, two choices with the same label (ignoring case).
+- The gap check now warns when the sf-mod-check it runs is older than 0.30.0. Those versions give a false ONAM ERROR for a plugin with light or medium masters. The warning is a `gap check: WARNING:` line on standard error that names the version and how to update it, and `PluginWriter.MinGapCheckVersion` holds 0.30.0. The build is not stopped by the warning itself.
+
+### Example
+
+```csharp
+var reaction = GameplayOptions.Choice(mod, "MM_Option_EnemyReaction", "Enemy Reaction",
+    "How often enemies react when you get close.",
+    [("OFF", "Enemies never react."), ("SOMETIMES", "Enemies react some of the time."), ("ALWAYS", "Enemies always react.")],
+    defaultIndex: 1);
+```
+
+The option shows OFF, SOMETIMES and ALWAYS on its slider, starts on SOMETIMES, and Papyrus reads 0, 1 or 2. With an sf-mod-check older than 0.30.0, the build also prints:
+
+    gap check: WARNING: sf-mod-check 0.29.0 is older than 0.30.0. Before 0.30.0 its gap check gives a false ONAM ERROR for a plugin with light or medium masters. Update it with `dotnet tool update -g sf-mod-check`, or get 0.30.0 or later from github.com/taosecurity/sf-mod-check/releases.
+
+### Unchanged
+
+On/off options are untouched, so a plugin that uses only `Bool`, `Debug` and `Group` rebuilds byte for byte the same as with 0.6.3. This was checked with light, medium, full and localized plugins built with both versions, including a localized one with its own `text:` function.
+
+### Docs and tests
+
+- The README has a Papyrus example for reading a choice (`GetValue() as Int`), the gap check section says to use sf-mod-check 0.30.0 or later, and the sample output at the top is from a 0.7.0 run with sf-mod-check 0.30.0. Two long paragraphs are split.
+- The tests write the right-to-left override character as a `\u202E` escape instead of the invisible character itself, and three nullable warnings in the quest tests are fixed. The NuGet package's README no longer holds the stray right-to-left override character that 0.6.3's had.
+
+### Testing
+
+`GameplayOptions.Choice` has been checked in game: a mod's three-choice option was shown in Settings > Gameplay Options and read by its Papyrus script on 2026-12-08. `GameplayOptions.Number` has not been checked in game yet. It matches a Creation Kit number option byte for byte, and the tests cover its rows, but no plugin using it has been played.
+
 ## 0.6.3 (2026-12-01)
 
 ### What's new
