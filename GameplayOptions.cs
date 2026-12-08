@@ -73,9 +73,9 @@ public static class GameplayOptions
     /// 33); a bigger range is almost always a typo in min, max or step.</summary>
     public const int MaxNumberRows = 256;
 
-    /// <summary>The largest min or max <see cref="Number"/> takes, either way from 0 (since 0.7.0). A slider value this
-    /// big is almost always a typo, and its label would show in exponent form.</summary>
-    public const float MaxNumberValue = 1e9f;
+    /// <summary>The largest min or max <see cref="Number"/> takes, either way from 0 (since 0.7.0). A bigger slider
+    /// value is almost always a typo, and from 1,000,000,000 its label would show in exponent form ("1E+09").</summary>
+    public const float MaxNumberValue = 1e8f;
 
     /// <summary>A copy of <paramref name="t"/> with <paramref name="f"/>(language, value) in every language it has,
     /// refusing a null text (a text: function with a missing key) with a message naming <paramref name="what"/>.
@@ -162,30 +162,33 @@ public static class GameplayOptions
         if (!float.IsFinite(min) || !float.IsFinite(max) || !float.IsFinite(step) || !float.IsFinite(defaultValue))
             throw new ArgumentException($"Option {editorId}: min, max, step and the default must be ordinary numbers.");
         if (step <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
+        // Numbers in messages are written like the labels (invariant culture: "0.5", never "0,5").
         if (Math.Abs(min) > MaxNumberValue || Math.Abs(max) > MaxNumberValue)
-            throw new ArgumentException($"Option {editorId}: min and max must be between -{MaxNumberValue:0} and {MaxNumberValue:0}.");
-        if (max <= min) throw new ArgumentException($"Option {editorId}: max ({max}) must be more than min ({min}).", nameof(max));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min and max must be between -{MaxNumberValue:0} and {MaxNumberValue:0}."));
+        if (max <= min) throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max ({max}) must be more than min ({min})."), nameof(max));
         var spans = ((double)max - min) / step;
         var last = Math.Round(spans);
         if (Math.Abs(spans - last) > 1e-4)
-            throw new ArgumentException($"Option {editorId}: max - min ({(double)max - min}) is not a whole number of steps of {step}.", nameof(step));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max - min ({(double)max - min}) is not a whole number of steps of {step}."), nameof(step));
         if (last < 1)
-            throw new ArgumentException($"Option {editorId}: min {min} to max {max} by {step} makes fewer than 2 rows; a number option needs at least 2.", nameof(step));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {min} to max {max} by {step} makes fewer than 2 rows; a number option needs at least 2."), nameof(step));
         if (last + 1 > MaxNumberRows)
-            throw new ArgumentException($"Option {editorId}: min {min} to max {max} by {step} makes {last + 1} rows; the most is {MaxNumberRows}.", nameof(step));
+            throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {min} to max {max} by {step} makes {last + 1} rows; the most is {MaxNumberRows}."), nameof(step));
         var at = ((double)defaultValue - min) / step;
         var defaultRow = (int)Math.Round(at);
         if (Math.Abs(at - defaultRow) > 1e-4 || defaultRow < 0 || defaultRow > last)
-            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, $"Option {editorId}: the default must be one of the steps from {min} to {max} by {step}.");
+            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, FormattableString.Invariant($"Option {editorId}: the default must be one of the steps from {min} to {max} by {step}."));
 
-        // Rows are worked out in decimal, where a step such as 0.1 is exact, and turned into floats once. In float or
-        // double arithmetic a step a float can't hold exactly left rounding errors that show near zero: -1 to 1 by
-        // 0.1 gave 1.49E-08 for 0 and -0.09999999 for -0.1. (decimal)float keeps the 7 digits the builder typed. A zero
-        // that decimal keeps negative (-1 + 10 * 0.1) is written as plain 0, so its label isn't "-0".
+        // Row i is min + i * step. When min and step are short decimals (0.1, 0.25, 5: each comes back unchanged from
+        // its 7-digit decimal form), it is worked out in decimal, so a range crossing zero gets exactly 0 and -0.1
+        // (float arithmetic gave 1.49E-08 and -0.09999999 for -1 to 1 by 0.1). Any other min or step (1/3, 10000001)
+        // is worked out from the floats themselves, the slider positions the game gets from GPOD. A zero that
+        // decimal keeps negative (-1 + 10 * 0.1) is written as plain 0, so its label isn't "-0".
+        var shortDecimals = (float)(decimal)min == min && (float)(decimal)step == step;
         var values = Enumerable.Range(0, (int)last + 1).Select(i =>
         {
             if (i == last) return max;
-            var v = (float)((decimal)min + i * (decimal)step);
+            var v = shortDecimals ? (float)((decimal)min + i * (decimal)step) : (float)(min + (double)i * step);
             return v == 0 ? 0f : v;
         }).ToArray();
         var labels = values.Select(v => v.ToString("G", System.Globalization.CultureInfo.InvariantCulture)).ToArray();

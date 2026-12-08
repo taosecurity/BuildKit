@@ -363,6 +363,18 @@ public class GameplayOptionsTests
             new[] { 0, 1, 9, 11, 20 }.Select(i => signed.Rewards[i].Name!.String));
         var half = GameplayOptions.Number(mod, "OPT_Option_Half", "Half", "Balance.", -0.5f, 0.5f, 0.1f, 0);
         Assert.Equal("0", half.Rewards[5].Name!.String);
+
+        // A min or step that isn't a short decimal: every row is the float slider position min + i * step, so rows
+        // stay on the slider and none goes missing (7-digit decimal rounding gave 10000000 for 10000001 and
+        // 0.3333333 for 1/3).
+        var big = GameplayOptions.Number(mod, "OPT_Option_Big", "Big", "Large.", 10000001, 10000004, 1, 10000001);
+        Assert.Equal([10000001f, 10000002f, 10000003f, 10000004f], big.Rewards.Select(r => r.SettingValue));
+        Assert.Equal(10000001f, ((FloatGameplayOptionData)big.Data!).Value1);
+        var third = GameplayOptions.Number(mod, "OPT_Option_Third", "Third", "Thirds.", 0, 1, 1f / 3, 2f / 3);
+        Assert.Equal(Enumerable.Range(0, 4).Select(i => (float?)(i == 3 ? 1f : (float)(i * (double)(1f / 3)))), third.Rewards.Select(r => r.SettingValue));
+        Assert.Equal(third.Rewards[2].SettingValue, ((FloatGameplayOptionData)third.Data!).Value1);
+        var huge = GameplayOptions.Number(mod, "OPT_Option_Huge", "Huge", "Most allowed.", 0, 1e8f, 1e7f, 0);
+        Assert.Equal("100000000", huge.Rewards[^1].Name!.String);   // no exponent form within MaxNumberValue
     }
 
     [Fact]
@@ -423,8 +435,17 @@ public class GameplayOptionsTests
         Assert.Equal("editorId", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "", "A", "T.", 0, 10, 1, 0)).ParamName);
         // max - min far smaller than a step rounds to 0 steps: one row, refused like a typo.
         Assert.Contains("fewer than 2 rows", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.00005f, 1, 0)).Message);
-        Assert.Contains("between -1000000000 and 1000000000", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e30f, 1e29f, 0)).Message);
-        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -2e9f, 0, 1e9f, 0));
+        Assert.Contains("between -100000000 and 100000000", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e30f, 1e29f, 0)).Message);
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -2e8f, 0, 1e8f, 0));
+        Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 1e9f, 1e8f, 0));   // its label would be 1E+09
+        // Numbers in messages use the invariant culture, like the labels, even on a German Windows.
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+        try
+        {
+            Assert.Contains("max - min (0.5) is not a whole number of steps of 0.3", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 0.5f, 0.3f, 0)).Message);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
         Assert.Empty(mod.GameplayOptions);
         // 256 rows is the most allowed.
         Assert.Equal(GameplayOptions.MaxNumberRows, GameplayOptions.Number(mod, "OPT_Max", "M", "T.", 0, 255, 1, 0).Rewards.Count);
