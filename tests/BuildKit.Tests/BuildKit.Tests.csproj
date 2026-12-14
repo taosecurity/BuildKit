@@ -3,7 +3,7 @@
   <!-- BuildKit tests. Every plugin they use is made by the tests in a temp folder: no game files needed.
        dotnet test tests\BuildKit.Tests -->
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>

@@ -4,7 +4,7 @@
        Taosecurity.Starfield.BuildKit, or reference this project with
        <ProjectReference Include="..\BuildKit\BuildKit.csproj" />. -->
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>BuildKit</RootNamespace>
@@ -43,8 +43,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Exact pin: BuildKit's fixes target Mutagen 0.54.4's known gaps. A new Mutagen release gets a new BuildKit. -->
-    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.54.4]" />
+    <!-- Exact pin: Mutagen 0.55.0 (tag 0.55.0 = commit 3a19f92bd, nuget.org package checked against the GitHub release), the house version since 2026-12-14 (MutagenGapCheck\NOTES.md). -->
+    <PackageReference Include="Mutagen.Bethesda.Starfield" Version="[0.55.0]" />
   </ItemGroup>
 
   <ItemGroup>
