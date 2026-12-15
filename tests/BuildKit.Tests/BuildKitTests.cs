@@ -1594,6 +1594,35 @@ public class RecordsTests
         OverrideMasks.KeepQuestDialogConditions();   // a second call is harmless
     }
 
+    // A builder can make a quest override before it touches any BuildKit type. Mutagen's mask then caches its
+    // translation crystal with DialogConditions off, and turning them on later must still reach that cache
+    // (0.8.0 code-review round 1).
+    [Fact]
+    public void QuestOverrideKeepsDialogueConditionsWhenMutagenCachedTheMaskFirst()
+    {
+        var mask = (Quest.TranslationMask)typeof(Quest).Assembly.GetType("Mutagen.Bethesda.Starfield.ModContextExt")!
+            .GetField("QuestCopyMask", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var kept = typeof(OverrideMasks).GetProperty(nameof(OverrideMasks.QuestDialogConditionsKept))!;
+        try
+        {
+            mask.DialogConditions = new Condition.TranslationMask(false, false);   // the mask as Mutagen 0.55.0 ships it
+            kept.SetValue(null, false);
+            mask.GetCrystal();                       // what a quest override made before BuildKit loads does
+            OverrideMasks.KeepQuestDialogConditions();
+            var master = Plugin.New("Master.esm", PluginStyle.Full, "test", "test");
+            var q = Quests.New(master, "QT_Quest");
+            q.DialogConditions.Add(new ConditionFloat { CompareOperator = CompareOperator.EqualTo, Data = new GetValueConditionData(), ComparisonValue = 3 });
+            var mod = Plugin.New("Mod.esm", PluginStyle.Light, "test", "test");
+            var o = mod.Quests.GetOrAddAsOverride((IQuestGetter)q);
+            Assert.Equal(new[] { 3f }, o.DialogConditions.Cast<IConditionFloatGetter>().Select(c => c.ComparisonValue));
+        }
+        finally
+        {
+            kept.SetValue(null, false);
+            OverrideMasks.KeepQuestDialogConditions();   // leave the process as BuildKit sets it up
+        }
+    }
+
     [Fact]
     public void PlainAddNewQuestLacksNextAndAnam()  // the Mutagen behaviour (0.54.4 and 0.55.0) Quests.New works around
     {
