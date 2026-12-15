@@ -8,7 +8,7 @@
 //   objective QOBJ, FNAM 0, NNAM, one QSTA (alias ID, 0, keyword 0) per target and none without targets
 //   alias  ALST (reference) or ALLS (location) ID = max + 1, ALID, FNAM flags, ALFG 0, the fill (ALFR; CTDA HasKeyword;
 //          ALCO + ALCA alias ID | 0x8000 for "in" + ALCL 0; ALFL), VTCK 0 on reference aliases only, ALED.
-//          ANAM (next free alias ID) is computed by Mutagen 0.54.4 itself as max ID + 1 (checked by test).
+//          ANAM (next free alias ID) is computed by Mutagen (0.54.4 and 0.55.0) itself as max ID + 1 (checked by test).
 //          Vanilla samples: FC_EvidenceSlateHolderQuest, SQ_TemplateRadiantPlanetQT, BE_SC04_Misc.
 //   scene  SCEN in the quest's children: FNAM flags, per line a phase (NAM0 empty, WNAM 500), two actors (LNAM 8,
 //          DNAM 0x11A), per line a dialogue action in its own phase (DMAX 10, DMIN 1), PNAM, INAM last action, VNAM
@@ -225,7 +225,7 @@ public static partial class Quests
         if (formVersion is { } fv) scene.FormVersion = fv;
         scene.Flags = (beginOnQuestStart ? Mutagen.Bethesda.Starfield.Scene.Flag.BeginOnQuestStart : 0)
             | Mutagen.Bethesda.Starfield.Scene.Flag.StopOnQuestEnd;
-        scene.Actions = new ExtendedList<ASceneAction>();   // null in a new Scene (Mutagen 0.54.4)
+        scene.Actions = new ExtendedList<ASceneAction>();   // null in a new Scene (Mutagen 0.54.4 and 0.55.0)
         uint[] actorIds = [first.ID, second.ID];
         foreach (var id in actorIds)
             scene.Actors.Add(new SceneActor { ID = id, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = SceneActorBehavior });

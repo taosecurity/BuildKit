@@ -440,8 +440,17 @@ public class GameplayOptionsTests
         try
         {
             Assert.Contains("step is 0.5;", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 5, 0.5f, 0)).Message);
+            // Swedish writes a minus sign (U+2212), not "-": the "Actual value" text is invariant too (0.8.0).
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("sv-SE");
+            Assert.Contains("Actual value was -1.", Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, -1, 5)).Message);
+            Assert.Contains("Actual value was -2.", Assert.Throws<ArgumentOutOfRangeException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 10, 2, -2)).Message);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+        // The whole-number refusal names the parameter (0.8.0).
+        Assert.Equal("min", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0.5f, 5, 1, 1)).ParamName);
+        Assert.Equal("max", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, float.NaN, 1, 0)).ParamName);
+        Assert.Equal("step", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", -1, 1, 0.1f, 0)).ParamName);
+        Assert.Equal("defaultValue", Assert.Throws<ArgumentException>(() => GameplayOptions.Number(mod, "OPT_A", "A", "T.", 0, 5, 1, 2.5f)).ParamName);
         Assert.Empty(mod.GameplayOptions);
         // 256 rows is the most allowed.
         Assert.Equal(GameplayOptions.MaxNumberRows, GameplayOptions.Number(mod, "OPT_Max", "M", "T.", 0, 255, 1, 0).Rewards.Count);
@@ -1277,7 +1286,9 @@ public class GapCheckTests
     [Theory]
     [InlineData("0.29.0", true)]
     [InlineData("0.15.2", true)]
+    [InlineData("0.29.1-beta.2", true)]   // a prerelease is read as its base version (0.8.0)
     [InlineData("0.30.0", false)]
+    [InlineData("0.31.0-rc1", false)]
     [InlineData("1.0.0", false)]
     [InlineData(null, false)]   // no credit line: nothing is known, so nothing is claimed
     public void AnSfModCheckOlderThan030GetsAWarningAboutTheFalseOnamError(string? version, bool warned)
@@ -1293,7 +1304,7 @@ public class GapCheckTests
         var text = err.ToString();
         if (warned)
         {
-            Assert.Contains($"WARNING: sf-mod-check {version} is older than 0.30.0", text);
+            Assert.Contains($"WARNING: sf-mod-check {version!.Split('-')[0]} is older than 0.30.0", text);
             Assert.Contains("false ONAM ERROR", text);
         }
         else Assert.DoesNotContain("WARNING", text);
@@ -1564,8 +1575,27 @@ public class RecordsTests
         Assert.True(Has(bytes, "ANAM"));
     }
 
+    // Mutagen 0.55.0's quest override mask leaves out DialogConditions; OverrideMasks turns them back on when BuildKit loads.
     [Fact]
-    public void PlainAddNewQuestLacksNextAndAnam()  // the Mutagen 0.54.4 behaviour Quests.New works around
+    public void QuestOverrideKeepsDialogueConditions()
+    {
+        Assert.True(OverrideMasks.QuestDialogConditionsKept);
+        var master = Plugin.New("Master.esm", PluginStyle.Full, "test", "test");
+        var q = Quests.New(master, "QT_Quest");
+        q.Name = "Quest";
+        q.DialogConditions.Add(new ConditionFloat { CompareOperator = CompareOperator.EqualTo, Flags = Condition.Flag.OR, Data = new GetValueConditionData(), ComparisonValue = 1 });
+        q.DialogConditions.Add(new ConditionFloat { CompareOperator = CompareOperator.EqualTo, Data = new GetValueConditionData(), ComparisonValue = 2 });
+        q.Scenes.Add(new Scene(master) { EditorID = "QT_Scene" });
+        var mod = Plugin.New("Mod.esm", PluginStyle.Light, "test", "test");
+        var o = mod.Quests.GetOrAddAsOverride((IQuestGetter)q);
+        Assert.Equal(new[] { 1f, 2f }, o.DialogConditions.Cast<IConditionFloatGetter>().Select(c => c.ComparisonValue));
+        Assert.Equal("Quest", o.Name?.String);
+        Assert.Empty(o.Scenes);   // child-group records stay out of the override, as Mutagen intends
+        OverrideMasks.KeepQuestDialogConditions();   // a second call is harmless
+    }
+
+    [Fact]
+    public void PlainAddNewQuestLacksNextAndAnam()  // the Mutagen behaviour (0.54.4 and 0.55.0) Quests.New works around
     {
         using var tmp = new TempDir();
         var mod = Plugin.New("Quests.esm", PluginStyle.Light, "test", "test");

@@ -1,5 +1,5 @@
 // Writes a plugin the way a Starfield builder should: EFIF/MUID filled on every effect, SNAM on every dialogue topic, ONAM filled like the Creation
-// Kit (OverriddenFormsOption.Iterate; Mutagen 0.54.4 defaults to none, and the game then ignores edits of vanilla
+// Kit (OverriddenFormsOption.Iterate; Mutagen 0.54.4 and 0.55.0 default to none, and the game then ignores edits of vanilla
 // temporary references), master flags from the open masters, masters listed in load order, one-thread writing,
 // light and medium plugins' own records in Bethesda's FE/FD FormID form, and then (when the script is present) the
 // Mutagen gap check on the written file.
@@ -50,7 +50,7 @@ public sealed class WriteOptions
     public bool FailOnGapErrors { get; init; } = true;
     /// <summary>Write the plugin's own new records the way Bethesda's own Starfield plugins store them: a light
     /// plugin's as FE + its index among light masters (FE000800 when it has no light masters), a medium plugin's as
-    /// FD + its index among medium masters. Off = Mutagen 0.54.4's form for non-Bethesda plugins (the count of full
+    /// FD + its index among medium masters. Off = Mutagen's form for non-Bethesda plugins (the count of full
     /// masters, e.g. 01000800), which xEdit 4.1.5r reports as a HITME. Full plugins are written the same either way,
     /// and the game loads both forms, so in-game FormIDs and saves don't change.</summary>
     public bool BethesdaFormIds { get; init; } = true;
@@ -71,7 +71,7 @@ public sealed class WriteOptions
 }
 
 /// <summary>Turns on Bethesda's own-record FormID form for one plugin (see WriteOptions.BethesdaFormIds).
-/// Mutagen 0.54.4 does this only for a fixed list of Bethesda's plugins (SeparatedMasterPackage._starfieldMasters,
+/// Mutagen (0.54.4 and 0.55.0) does this only for a fixed list of Bethesda's plugins (SeparatedMasterPackage._starfieldMasters,
 /// marked "Hack until this is better understood"); every other plugin gets the full-master form. Adding the plugin
 /// to that list makes Mutagen use the plugin's own light or medium style for its new records and for references
 /// to them. It is a private field, so a Mutagen version that moves it stops here with a clear message.</summary>
@@ -106,7 +106,7 @@ public static class BethesdaFormIds
         if (field?.GetValue(null) is HashSet<ModKey> set) return set;
         throw new InvalidOperationException(
             $"BuildKit: Mutagen's SeparatedMasterPackage.{FieldName} was not found, so Bethesda-form FormIDs can't be " +
-            "turned on with this Mutagen version (BuildKit is built for Mutagen 0.54.4). Use the Mutagen version BuildKit " +
+            "turned on with this Mutagen version (BuildKit is built for Mutagen 0.55.0). Use the Mutagen version BuildKit " +
             "pins, or set WriteOptions.BethesdaFormIds = false.");
     }
 }
@@ -193,7 +193,7 @@ public static class PluginWriter
             MastersListOrdering = new MastersListOrderingByLoadOrder(masterOrder ?? game.LoadOrder.Select(m => m.ModKey)),
             NextFormID = options.NextFormId ?? defaults.NextFormID,
             OverriddenFormsOption = options.OverriddenForms,
-            // One thread: Mutagen 0.54.4 writes groups in parallel and numbers localized strings as threads reach
+            // One thread: Mutagen writes groups in parallel and numbers localized strings as threads reach
             // them, so the same builder gave different string IDs and string-table layouts from run to run (a
             // localized plugin: 2 plugin and 4 string-table variants in 6 runs). One thread = the same bytes every time.
             Parallel = options.Deterministic ? new ParallelWriteParameters { MaxDegreeOfParallelism = 1 } : new ParallelWriteParameters(),
@@ -223,8 +223,9 @@ public static class PluginWriter
 
     /// <summary>Runs `sf-mod-check gap` on a plugin; prints its report and returns its exit code (0 ok, 1 errors,
     /// 2 could not check). Since 0.7.0 it also prints a `gap check: WARNING:` line on standard error when the
-    /// sf-mod-check is older than <see cref="MinGapCheckVersion"/>; unlike Write, it throws nothing for that, so a
-    /// caller that acts on exit 1 should read the warning. exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
+    /// sf-mod-check is older than <see cref="MinGapCheckVersion"/>. Neither this nor Write fails for an old
+    /// sf-mod-check alone, but when the gap check finds errors Write's error says the sf-mod-check is too old and
+    /// this returns only the exit code, so a caller that acts on exit 1 should read the warning. exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
     /// PATH, as <see cref="ResolveSfModCheck"/>; throws when none is found).</summary>
     public static int GapCheck(string pluginPath, string dataDir, string? mastersDir = null, string? exe = null)
         => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe).Exit;
@@ -279,10 +280,11 @@ public static class PluginWriter
     /// with light or medium masters (older ones number those masters' records as if they were full masters).</summary>
     public static readonly Version MinGapCheckVersion = new(0, 30, 0);
 
-    /// <summary>The version in sf-mod-check's credit line ("sf-mod-check 0.30.0 by ..."), or null for any other line.</summary>
+    /// <summary>The version in sf-mod-check's credit line ("sf-mod-check 0.30.0 by ..."), or null for any other line.
+    /// A prerelease ("0.31.0-rc1") is read as its base version (since 0.8.0).</summary>
     internal static Version? ReportedVersion(string line)
     {
-        var m = System.Text.RegularExpressions.Regex.Match(line, @"^sf-mod-check (\d{1,6})\.(\d{1,6})\.(\d{1,6}) by ");
+        var m = System.Text.RegularExpressions.Regex.Match(line, @"^sf-mod-check (\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-[0-9A-Za-z.-]{1,64})? by ");
         return m.Success ? new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null;
     }
 

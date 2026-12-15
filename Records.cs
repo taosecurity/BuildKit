@@ -1,4 +1,4 @@
-// Two record fixes every Creation Kit plugin has and a plain Mutagen 0.54.4 record lacks:
+// Two record fixes every Creation Kit plugin has and a plain Mutagen record lacks (0.54.4 and 0.55.0):
 // - a quest made with AddNew has null condition and alias lists, so Mutagen writes no NEXT and no ANAM (the Creation
 //   Kit always writes both). Quests.New gives empty lists instead.
 // - a dialogue topic whose SubtypeName (SNAM) was never set is written with a blank SNAM; vanilla topics carry the
@@ -31,7 +31,7 @@ public static class DialogTopics
 {
     /// <summary>Sets SubtypeName (SNAM) from Subtype on every dialogue topic in the plugin whose SNAM is blank.
     /// Topics that already have one are left alone. Returns (fixed, unmatched): unmatched counts blank topics whose
-    /// Subtype has no SNAM code of the same name (Mutagen 0.54.4: CustomCommand and ShootBow), or is a number
+    /// Subtype has no SNAM code of the same name (Mutagen 0.54.4 and 0.55.0: CustomCommand and ShootBow), or is a number
     /// Mutagen doesn't name; they stay blank.</summary>
     public static (int Fixed, int Unmatched) FixSubtypeNames(StarfieldMod mod)
     {

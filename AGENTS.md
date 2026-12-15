@@ -12,17 +12,17 @@ records for on-screen text that also works on Xbox and PlayStation, and builds q
 a simple scene and the stage fragment script) in the Creation Kit's layout.
 
 Don't use it for: editing a plugin by hand (use xEdit or the Creation Kit), other games, or any Mutagen version other
-than 0.54.4.
+than 0.55.0.
 
 ## 2. Prerequisites
 
-1. .NET SDK 9 or later (`dotnet --version` prints 9.x or higher; checked with 10.0.404).
-2. Mutagen.Bethesda.Starfield 0.54.4 exactly. The package brings it in; don't add another version.
+1. .NET SDK 10 or later (`dotnet --version` prints 10.x or higher; checked with 10.0.405).
+2. Mutagen.Bethesda.Starfield 0.55.0 exactly. The package brings it in; don't add another version.
 3. A Starfield install, only for builders that read the game's masters. The tests need no game files.
 
 ## 3. Install
 
-In a new or existing .NET 9 (or later) console project:
+In a new or existing .NET 10 (or later) console project:
 
 ```
 dotnet new console -n MyBuilder
@@ -124,5 +124,5 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
   `sf-mod-check gap` and `check` but have not yet been tested in game.
 - `GameplayOptions.Choice` has been checked in game (2026-12-08); `GameplayOptions.Number` matches a Creation Kit
   option byte for byte but has not been checked in game yet.
-- Mutagen 0.54.4 only. A newer Mutagen needs a new BuildKit release.
+- Mutagen 0.55.0 only. A newer Mutagen needs a new BuildKit release.
 - Call `PluginWriter.Write` from one thread at a time; don't write several plugins in parallel in one process.

@@ -1,4 +1,4 @@
-// Fields Bethesda's own Starfield plugins always write and Mutagen 0.54.4 leaves out unless the builder sets them
+// Fields Bethesda's own Starfield plugins always write and Mutagen (0.54.4 and 0.55.0) leaves out unless the builder sets them
 // (tools\format-compare\FINDINGS.md, group A, 2026-11-15). Each fix touches only the plugin's own new records
 // (overrides keep their master's data) and only fields that are empty, with the value Bethesda uses almost always.
 using Mutagen.Bethesda;
@@ -10,7 +10,7 @@ namespace BuildKit;
 
 public static class BethesdaFields
 {
-    /// <summary>Mutagen 0.54.4's form version for a new Starfield record (GameConstants.Starfield.DefaultFormVersion).</summary>
+    /// <summary>Mutagen's form version for a new Starfield record (576 in 0.54.4 and 0.55.0) (GameConstants.Starfield.DefaultFormVersion).</summary>
     public const ushort MutagenDefaultFormVersion = 576;
 
     /// <summary>What <see cref="Fill"/> changed, by kind.</summary>

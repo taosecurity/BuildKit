@@ -6,12 +6,12 @@ project to project, and it writes your plugin the way Bethesda's Creation Kit do
 mod's own records.
 
 Get it from [NuGet](https://www.nuget.org/packages/Taosecurity.Starfield.BuildKit). It targets
-**Mutagen.Bethesda.Starfield 0.54.4** exactly; each BuildKit release says which Mutagen version it was tested with,
+**Mutagen.Bethesda.Starfield 0.55.0** exactly; each BuildKit release says which Mutagen version it was tested with,
 and a new Mutagen release gets a new BuildKit release.
 
 ## First command
 
-In a .NET 9 (or later) console project:
+In a .NET 10 (or later) console project:
 
 ```
 dotnet add package Taosecurity.Starfield.BuildKit
@@ -109,7 +109,7 @@ up a record in the open masters by its EditorID.
 dotnet add package Taosecurity.Starfield.BuildKit
 ```
 
-BuildKit needs the .NET 9 SDK (or later) and brings Mutagen.Bethesda.Starfield 0.54.4 with it. Don't add another
+BuildKit needs the .NET 10 SDK (or later) and brings Mutagen.Bethesda.Starfield 0.55.0 with it. Don't add another
 Mutagen version to the same project.
 
 ## What's in it
@@ -202,6 +202,7 @@ steps (at most `GameplayOptions.MaxNumberRows`, 256 rows), and the default must 
 ```csharp
 var count = GameplayOptions.Number(mod, "MM_Option_Count", "Spawn Count",
     "How many spawns to allow at once.", min: 5, max: 15, step: 5, defaultValue: 10);
+// This Group call takes the place of the quick start's: one group with all three options.
 GameplayOptions.Group(mod, "MM_Options", "My Mod", [dbg, reaction, count]);
 ```
 
@@ -213,7 +214,8 @@ Both refuse bad input before they add anything, so a refusal leaves nothing in t
 - **`Number`** also refuses a min, max, step or default that is not a whole number or is beyond 16,777,216 either
   way from 0 (`GameplayOptions.MaxNumberValue`; up to it a float holds every whole number exactly). It refuses a step
   of 0 or less, a max that is not above min, a range that is not a whole number of steps or makes more than 256
-  rows, and a default that is not on a step.
+  rows, and a default that is not on a step. The four values are floats, so C# rounds a whole number beyond
+  16,777,216 (an `int` such as 16,777,217) to the nearest float before `Number` sees it; it then checks that float.
 
 `DefaultNote(label)` gives the end of the description, so you can compare it in a test. It starts with two line
 breaks and puts the label in a font tag: `GameplayOptions.DefaultNote("SOMETIMES")` returns
@@ -230,6 +232,8 @@ points. `Choice` has been checked in game (a three-choice option read by a Papyr
 not been checked in game yet.
 
 ### Quests
+
+Mutagen 0.55.0's `GetOrAddAsOverride` leaves a quest's dialogue conditions (its own CTDA list) out of the override, which Mutagen 0.54.4 copied. BuildKit turns them back on as soon as any BuildKit type is used (`OverrideMasks.KeepQuestDialogConditions`, since 0.8.0), so an override of a vanilla quest keeps them. The quest's scenes and dialogue branches stay out of the override, as Mutagen intends; they are separate records.
 
 The `Quests` helpers (since 0.6.0) make a quest with stages, objectives, aliases and a simple two-actor scene,
 with the field order and fixed values the Creation Kit writes on vanilla quests. This made-up errand starts with the
@@ -310,14 +314,14 @@ records were compared by bytes with vanilla quests, but none has been played yet
 
 | Option | Default | Meaning |
 |---|---|---|
-| `OverriddenForms` | `Iterate` | Fill the header's ONAM list like the Creation Kit. Mutagen 0.54.4's own default writes none, and the game then ignores a plugin's edits of temporary references in its masters' cells. |
-| `Deterministic` | `true` | Write on one thread. With parallel writing, Mutagen 0.54.4 can number a localized plugin's strings differently on every run. |
+| `OverriddenForms` | `Iterate` | Fill the header's ONAM list like the Creation Kit. Mutagen's own default (0.54.4 and 0.55.0) writes none, and the game then ignores a plugin's edits of temporary references in its masters' cells. |
+| `Deterministic` | `true` | Write on one thread. With parallel writing, Mutagen can number a localized plugin's strings differently on every run. |
 | `FixEffects` | `true` | Run `Effects.FixAll` before writing. |
 | `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM are left alone. |
 | `BethesdaFormIds` | `true` | Store a light or medium plugin's own new records in Bethesda's `FE` / `FD` form (see below). |
 | `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
 | `FillBethesdaFields` | `true` | Fill empty fields that Bethesda always writes, on the plugin's own records only (see below). |
-| `CkFormVersion` | `true` | Own records still at Mutagen 0.54.4's default form version (576) get the Creation Kit's 582. |
+| `CkFormVersion` | `true` | Own records still at Mutagen's default form version (576) get the Creation Kit's 582. |
 | `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. |
 | `ZeroGroupStamps` | `true` | `BethesdaFields.ZeroGroupStamps`: the two version-control words in every group header are written as zero, as in all of Bethesda's own plugins. A Creation Kit save stamps them, and Mutagen keeps those stamps when a builder copies records or groups from such a plugin. The game doesn't use them. |
 | `MasterOrder` | open order | The order masters are listed in the header. |
@@ -331,7 +335,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
 among light masters (`FE000800` with no light masters), and medium plugins as `FD` plus their place among medium
-masters. Mutagen 0.54.4 does this only for Bethesda's plugins and gives every other one the full-master form
+masters. Mutagen (0.54.4 and 0.55.0) does this only for Bethesda's plugins and gives every other one the full-master form
 (`01000800`), which xEdit's Check for Errors reports as a HITME.
 
 The game loads both forms, and in-game FormIDs don't change, so saves are unaffected. Full plugins are written the
@@ -344,7 +348,7 @@ fields the builder set itself, are left alone.
 
 ### The gap check
 
-The gap check compares a written plugin with its masters. It reports data Mutagen 0.54.4 is known to lose on write,
+The gap check compares a written plugin with its masters. It reports data Mutagen is known to lose on write (0.55.0 still loses the same fields as 0.54.4),
 plus missing ONAM entries. BuildKit doesn't contain it: it runs `sf-mod-check gap`, the gap command of the separate
 tool [sf-mod-check](https://github.com/taosecurity/sf-mod-check). Use version 0.30.0 or later: older versions
 give a false ONAM ERROR for a plugin with light or medium masters. When the gap check runs an older one, BuildKit

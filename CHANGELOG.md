@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+### What's new
+
+BuildKit moves to Mutagen 0.55.0, which targets .NET 10 and .NET 11 only, so BuildKit now targets .NET 10 (`net10.0`); Mutagen dropped .NET 9. To update a builder, install the .NET 10 SDK, set `<TargetFramework>net10.0</TargetFramework>` in its project, and update the BuildKit package to 0.8.0, which brings Mutagen.Bethesda.Starfield 0.55.0 with it (remove any other Mutagen version the project names).
+
+- Mutagen 0.55.0 started leaving a quest's dialogue conditions (its own CTDA list) out of `GetOrAddAsOverride`, which Mutagen 0.54.4 copied. BuildKit turns them back on as soon as any BuildKit type is used (`OverrideMasks.KeepQuestDialogConditions`), so an override of a vanilla quest keeps them. Scenes and dialogue branches stay out of quest overrides, and responses out of topic overrides, as Mutagen 0.55.0 intends.
+- Plugins come out the same as with 0.7.0 on Mutagen 0.54.4: Visit the Scaled Citadel rebuilt byte for byte the same. Of 136 of our plugins read and written back by both versions (10 more need other authors' masters that weren't installed), 128 came out the same and 8 differ only in the header's record count (Mutagen #724).
+
+### Example
+
+A builder's project file before and after the update:
+
+```xml
+<TargetFramework>net9.0</TargetFramework>                                       <!-- before -->
+<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="0.7.0" />
+
+<TargetFramework>net10.0</TargetFramework>                                      <!-- after -->
+<PackageReference Include="Taosecurity.Starfield.BuildKit" Version="0.8.0" />
+```
+
+An override of a vanilla quest now keeps its dialogue conditions with no extra call:
+
+```csharp
+var quest = mod.Quests.GetOrAddAsOverride(game.Get<IQuestGetter>("MyVanillaQuest"));
+// quest.DialogConditions has the vanilla quest's conditions, as with Mutagen 0.54.4.
+```
+
+### Fixes
+
+- The gap check reads a prerelease sf-mod-check version (such as `0.31.0-rc1`) as its base version, so the warning for an sf-mod-check older than 0.30.0 also covers prereleases. Before, a prerelease gave no version and no warning.
+- `GameplayOptions.Number` names the parameter (`min`, `max`, `step` or `defaultValue`) when it refuses a value that is not a whole number, and the "Actual value" part of its range errors uses the invariant culture like the rest of the message.
+- The README says that a `Group` call in the Number example takes the place of the quick start's, and that C# rounds a whole number beyond 16,777,216 to a float before `Number` checks it. The `PluginWriter.GapCheck` doc comment now says correctly what Write does for an old sf-mod-check.
+
 ## 0.7.0 (2026-12-08)
 
 ### What's new

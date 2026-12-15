@@ -79,6 +79,8 @@ public static class GameplayOptions
     /// (since 0.7.0): 16,777,216, up to which a float holds every whole number exactly, so every row is exact.</summary>
     public const int MaxNumberValue = 16_777_216;
 
+    static string Invariant(float v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>A copy of <paramref name="t"/> with <paramref name="f"/>(language, value) in every language it has,
     /// refusing a null text (a text: function with a missing key) with a message naming <paramref name="what"/>.
     /// The options use it to add the lines BuildKit writes (the default-value line, the "{i}" lines, the "{0}: "
@@ -165,12 +167,14 @@ public static class GameplayOptions
         if (description == null) throw new ArgumentNullException(nameof(description), "The option description is null.");
         // Whole numbers only (0.7.0): every row min + i * step is then exact as a float, as the game's slider positions
         // are, and its label is the plain number. Fractional steps gave float rounding in rows and labels.
-        foreach (var (what, v) in new[] { ("min", min), ("max", max), ("step", step), ("the default", defaultValue) })
+        foreach (var (what, param, v) in new[] { ("min", nameof(min), min), ("max", nameof(max), max), ("step", nameof(step), step),
+                     ("the default", nameof(defaultValue), defaultValue) })
             if (!float.IsFinite(v) || v != MathF.Round(v) || Math.Abs(v) > MaxNumberValue)
                 throw new ArgumentException(FormattableString.Invariant(
-                    $"Option {editorId}: {what} is {v}; a number option takes whole numbers from -{MaxNumberValue} to {MaxNumberValue}."));
+                    $"Option {editorId}: {what} is {v}; a number option takes whole numbers from -{MaxNumberValue} to {MaxNumberValue}."), param);
         var (lo, hi, by, start) = ((long)min, (long)max, (long)step, (long)defaultValue);
-        if (by <= 0) throw new ArgumentOutOfRangeException(nameof(step), step, $"Option {editorId}: the step must be more than 0.");
+        // The "Actual value" text gets the invariant number too (a float boxed as itself prints in the current culture).
+        if (by <= 0) throw new ArgumentOutOfRangeException(nameof(step), Invariant(step), $"Option {editorId}: the step must be more than 0.");
         if (hi <= lo) throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max ({hi}) must be more than min ({lo})."), nameof(max));
         if ((hi - lo) % by != 0)
             throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: max - min ({hi - lo}) is not a whole number of steps of {by}."), nameof(step));
@@ -178,7 +182,7 @@ public static class GameplayOptions
         if (rows > MaxNumberRows)
             throw new ArgumentException(FormattableString.Invariant($"Option {editorId}: min {lo} to max {hi} by {by} makes {rows} rows; the most is {MaxNumberRows}."), nameof(step));
         if (start < lo || start > hi || (start - lo) % by != 0)
-            throw new ArgumentOutOfRangeException(nameof(defaultValue), defaultValue, FormattableString.Invariant($"Option {editorId}: the default must be one of the steps from {lo} to {hi} by {by}."));
+            throw new ArgumentOutOfRangeException(nameof(defaultValue), Invariant(defaultValue), FormattableString.Invariant($"Option {editorId}: the default must be one of the steps from {lo} to {hi} by {by}."));
 
         var defaultRow = (int)((start - lo) / by);
         var values = Enumerable.Range(0, (int)rows).Select(i => (float)(lo + i * by)).ToArray();
