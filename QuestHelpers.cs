@@ -195,7 +195,7 @@ public static partial class Quests
         return Add(quest, a);
     }
 
-    /// <summary>A simple scene of <paramref name="quest"/>: two actors (reference aliases of the quest) take turns
+    /// <summary>A simple scene of <paramref name="quest"/>, a quest this plugin makes (a master's quest is refused): two actors (reference aliases of the quest) take turns
     /// saying <paramref name="lines"/>, one line per phase, in the given order (Actor 0 = first, 1 = second). Each line
     /// gets its own scene topic (DIAL, category Scene, subtype CustomScene) with one response (INFO) holding the text.
     /// beginOnQuestStart = the scene starts when the quest does (otherwise start it from a fragment with
@@ -208,6 +208,13 @@ public static partial class Quests
         FormKey? key = null, Func<string, TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)
     {
         if (string.IsNullOrWhiteSpace(editorId)) throw new ArgumentException("A scene needs an EditorID.", nameof(editorId));
+        // Since Mutagen 0.55.0 an override of a master's quest holds none of its scenes, so the scene number (XNAM)
+        // and the name check below can't see the master's scenes.
+        if (quest.FormKey.ModKey != mod.ModKey)
+            throw new ArgumentException(
+                $"Quests.Scene adds scenes only to quests this plugin makes; {quest.EditorID} comes from " +
+                $"{quest.FormKey.ModKey.FileName}, and its override holds none of that quest's scenes, so the new " +
+                "scene's number could clash with one of them.", nameof(quest));
         foreach (var (a, n) in new[] { (first, nameof(first)), (second, nameof(second)) })
             if (!HasAlias(quest, a))
                 throw new ArgumentException($"Alias \"{a.Name}\" is not on {quest.EditorID}: add it first.", n);

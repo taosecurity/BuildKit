@@ -7,6 +7,7 @@
 BuildKit moves to Mutagen 0.55.0, which targets .NET 10 and .NET 11 only, so BuildKit now targets .NET 10 (`net10.0`); Mutagen dropped .NET 9. To update a builder, install the .NET 10 SDK, set `<TargetFramework>net10.0</TargetFramework>` in its project, and update the BuildKit package to 0.8.0, which brings Mutagen.Bethesda.Starfield 0.55.0 with it (remove any other Mutagen version the project names).
 
 - Mutagen 0.55.0 started leaving a quest's dialogue conditions (its own CTDA list) out of `GetOrAddAsOverride`, which Mutagen 0.54.4 copied. BuildKit turns them back on as soon as any BuildKit type is used (`OverrideMasks.KeepQuestDialogConditions`), so an override of a vanilla quest keeps them, even when the builder made another quest override before its first BuildKit call. Scenes and dialogue branches stay out of quest overrides, and responses out of topic overrides, as Mutagen 0.55.0 intends.
+- Because a quest override no longer holds its master's scenes, `Quests.Scene` now refuses a quest from a master and adds scenes only to quests your plugin makes. On an override, the new scene's number could clash with one of the master's scenes.
 - Plugins come out the same as with 0.7.0 on Mutagen 0.54.4: Visit the Scaled Citadel rebuilt byte for byte the same. Of 136 of our plugins read and written back by both versions (10 more need other authors' masters that weren't installed), 128 came out the same and 8 differ only in the header's record count (Mutagen #724).
 
 ### Example

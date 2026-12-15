@@ -233,7 +233,7 @@ not been checked in game yet.
 
 ### Quests
 
-Mutagen 0.55.0's `GetOrAddAsOverride` leaves a quest's dialogue conditions (its own CTDA list) out of the override, which Mutagen 0.54.4 copied. BuildKit turns them back on as soon as any BuildKit type is used (`OverrideMasks.KeepQuestDialogConditions`, since 0.8.0), so an override of a vanilla quest keeps them. The quest's scenes and dialogue branches stay out of the override, as Mutagen intends; they are separate records.
+Mutagen 0.55.0's `GetOrAddAsOverride` leaves a quest's dialogue conditions (its own CTDA list) out of the override, which Mutagen 0.54.4 copied. BuildKit turns them back on as soon as any BuildKit type is used (`OverrideMasks.KeepQuestDialogConditions`, since 0.8.0), so an override of a vanilla quest keeps them. The quest's scenes and dialogue branches stay out of the override, as Mutagen intends; they are separate records. For that reason `Quests.Scene` adds scenes only to quests your plugin makes and refuses a master's quest (since 0.8.0): the override can't see the master's scenes, so a new scene's number could clash with one of them.
 
 The `Quests` helpers (since 0.6.0) make a quest with stages, objectives, aliases and a simple two-actor scene,
 with the field order and fixed values the Creation Kit writes on vanilla quests. This made-up errand starts with the

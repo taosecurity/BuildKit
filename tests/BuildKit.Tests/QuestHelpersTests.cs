@@ -260,6 +260,26 @@ public class QuestHelpersTests
         Assert.Equal(2, q.Scenes.Count);                                                              // scenes live under the quest
     }
 
+    // Mutagen 0.55.0 leaves a quest's scenes out of GetOrAddAsOverride, so an override can't tell the master's scene
+    // numbers or names: Scene refuses a quest this plugin didn't make (0.8.0 code-review round 2).
+    [Fact]
+    public void SceneRefusesAQuestFromAMaster()
+    {
+        var master = Plugin.New("Master.esm", PluginStyle.Full, "test", "quests");
+        var kw = master.Keywords.AddNew("QT_Kw").ToLink();
+        var vq = Quests.Basic(master, "QT_Vanilla");
+        Quests.FindAlias(vq, "A", kw);
+        Quests.FindAlias(vq, "B", kw);
+        Quests.Scene(master, vq, "QT_Vanilla_Scene", vq.Aliases.OfType<QuestReferenceAlias>().First(), vq.Aliases.OfType<QuestReferenceAlias>().Last(), [new(0, "Hi.")]);
+        var mod = Plugin.New("Mod.esm", PluginStyle.Light, "test", "quests");
+        var o = mod.Quests.GetOrAddAsOverride((IQuestGetter)vq);
+        var a = o.Aliases.OfType<QuestReferenceAlias>().First();
+        var b = o.Aliases.OfType<QuestReferenceAlias>().Last();
+        var e = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, o, "QT_New_Scene", a, b, [new(0, "Hello.")]));
+        Assert.Contains("Master.esm", e.Message);
+        Assert.Empty(o.Scenes);
+    }
+
     /// <summary>The made-up quest of the step 2 test: a start stage with a log entry, a middle stage, an end stage
     /// that completes the quest, and one objective.</summary>
     static (StarfieldMod Mod, Quest Quest, QuestFragments Fragments) Sample(IEnumerable<int>? targets = null)
