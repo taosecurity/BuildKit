@@ -68,6 +68,11 @@ public sealed class WriteOptions
     /// <summary>Zero the version-control words in every group header, as in Bethesda's own plugins
     /// (BethesdaFields.ZeroGroupStamps). Matters for rebuilds that copy another author's Creation Kit groups.</summary>
     public bool ZeroGroupStamps { get; init; } = true;
+    /// <summary>Write the header's record count (HEDR) as xEdit writes it: the records plus groups after the header,
+    /// counted in the written file. Off = Mutagen 0.55.0's own count, which also counts the empty child group of a
+    /// quest with no dialogue (a group it doesn't write), so xEdit and `sf-mod-check clean` see a count 1 too high
+    /// per such quest. The game ignores the count, so only the header's 4 bytes change.</summary>
+    public bool XEditRecordCount { get; init; } = true;
 }
 
 /// <summary>Turns on Bethesda's own-record FormID form for one plugin (see WriteOptions.BethesdaFormIds).
@@ -198,6 +203,12 @@ public static class PluginWriter
             // localized plugin: 2 plugin and 4 string-table variants in 6 runs). One thread = the same bytes every time.
             Parallel = options.Deterministic ? new ParallelWriteParameters { MaxDegreeOfParallelism = 1 } : new ParallelWriteParameters(),
         });
+        if (options.XEditRecordCount && SetHeaderRecordCount(outPath) is (var countBefore, var countAfter))
+        {
+            mod.ModHeader.Stats.NumRecords = countAfter;
+            if (countBefore != countAfter)
+                Console.WriteLine($"  BuildKit: header record count set to {countAfter} (records + groups, as xEdit writes it; Mutagen wrote {countBefore})");
+        }
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");
@@ -216,6 +227,62 @@ public static class PluginWriter
             }
         }
         return outPath;
+    }
+
+    /// <summary>Sets the written plugin's HEDR record count to the records plus groups after its header (a compressed
+    /// record counts once; a group's own records are counted inside it), in place. Returns the count before and after,
+    /// or null (nothing changed) when the file doesn't start with an uncompressed TES4 header holding a 12-byte HEDR.</summary>
+    static (uint Before, uint After)? SetHeaderRecordCount(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Span<byte> head = stackalloc byte[24];
+        if (fs.Length < 24) return null;
+        fs.ReadExactly(head);
+        var headerSize = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[4..]);
+        var flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[8..]);
+        if (!head[..4].SequenceEqual("TES4"u8) || (flags & 0x40000) != 0 || 24L + headerSize > fs.Length) return null;
+        var fields = new byte[headerSize];
+        fs.ReadExactly(fields);
+        long countAt = -1;
+        uint bigSize = 0;   // an XXXX field gives the next field's real size
+        for (var i = 0; i + 6 <= fields.Length;)
+        {
+            var size = bigSize != 0 ? bigSize : System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(fields.AsSpan(i + 4));
+            var type = fields.AsSpan(i, 4);
+            bigSize = 0;
+            if (type.SequenceEqual("XXXX"u8) && size == 4 && i + 10 <= fields.Length)
+                bigSize = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(fields.AsSpan(i + 6));
+            else if (type.SequenceEqual("HEDR"u8))
+            {
+                if (size == 12 && i + 18 <= fields.Length) countAt = 24 + i + 6 + 4;
+                break;
+            }
+            if (size > fields.Length - i - 6) break;   // a field that runs past the header: leave the count alone
+            i += 6 + (int)size;
+        }
+        if (countAt < 0) return null;
+        // Walk the records and groups after the header: step into a group (its size includes its 24-byte header),
+        // step over a record (24 + its data size).
+        uint count = 0;
+        long pos = 24L + headerSize;
+        while (pos + 24 <= fs.Length)
+        {
+            fs.Position = pos;
+            fs.ReadExactly(head);
+            count++;
+            pos += head[..4].SequenceEqual("GRUP"u8) ? 24 : 24L + System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[4..]);
+        }
+        Span<byte> old = stackalloc byte[4];
+        fs.Position = countAt;
+        fs.ReadExactly(old);
+        var before = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(old);
+        if (before != count)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(old, count);
+            fs.Position = countAt;
+            fs.Write(old);
+        }
+        return (before, count);
     }
 
     // sf-mod-check is on nuget.org since 0.18.0; its GitHub releases page is the second way.

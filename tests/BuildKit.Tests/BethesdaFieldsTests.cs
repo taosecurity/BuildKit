@@ -201,4 +201,59 @@ public class BethesdaFieldsTests
         Assert.True((recs.Single(r => r.Sig == "NPC_").Flags & 0x40000) == 0);
         Assert.Contains(recs, r => r.FormVersion == BethesdaFields.MutagenDefaultFormVersion);
     }
+
+    /// <summary>HEDR's record count (bytes 4 to 7 of the header's HEDR field).</summary>
+    static uint HeaderCount(string path) =>
+        BinaryPrimitives.ReadUInt32LittleEndian(Sub(Records(path, header: true).First().Subs, "HEDR")!.AsSpan(4));
+
+    /// <summary>The records plus groups after the header, counted from the raw file (a compressed record is one).</summary>
+    static uint RecordsPlusGroups(string path)
+    {
+        var b = File.ReadAllBytes(path);
+        long pos = 24 + BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(4));
+        uint n = 0;
+        while (pos + 24 <= b.Length)
+        {
+            n++;
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan((int)pos + 4));
+            pos += System.Text.Encoding.ASCII.GetString(b, (int)pos, 4) == "GRUP" ? 24 : 24 + size;
+        }
+        return n;
+    }
+
+    [Fact]
+    public void HeaderRecordCountIsRecordsPlusGroupsAsXEditWritesIt()
+    {
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        // 3 globals, 2 keywords and a quest with no dialogue: 6 records in 3 top groups = 9. Mutagen 0.55.0 alone
+        // writes 10: it also counts the quest's empty child group, which it doesn't write.
+        var mod = Plugin.New("Counted.esm", PluginStyle.Light, "test", "header count");
+        for (var i = 0; i < 3; i++) mod.Globals.AddNew($"G{i}");
+        for (var i = 0; i < 2; i++) mod.Keywords.AddNew($"K{i}");
+        mod.Quests.AddNew("Q");
+        var path = PluginWriter.Write(mod, t.Path, game, Fixtures.NoGapCheck);
+        Assert.Equal(9u, RecordsPlusGroups(path));
+        Assert.Equal(9u, HeaderCount(path));
+        Assert.Equal(9u, mod.ModHeader.Stats.NumRecords);   // the mod in memory says what the file says
+
+        // Nested groups and a compressed record: a cell (block, sub-block, children groups) and an NPC
+        var sample = PluginWriter.Write(Sample("CountedCells.esm"), t.Sub("cells"), game, Fixtures.NoGapCheck);
+        Assert.Equal(RecordsPlusGroups(sample), HeaderCount(sample));
+
+        using var back = game.OpenPlugin(path);   // Mutagen reads the count back
+        Assert.Equal(9u, back.ModHeader.Stats.NumRecords);
+    }
+
+    [Fact]
+    public void HeaderRecordCountOffKeepsMutagensCount()
+    {
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("CountedOff.esm", PluginStyle.Light, "test", "header count off");
+        mod.Quests.AddNew("Q");
+        var path = PluginWriter.Write(mod, t.Path, game, new WriteOptions { GapCheck = false, XEditRecordCount = false });
+        Assert.Equal(2u, RecordsPlusGroups(path));
+        Assert.Equal(3u, HeaderCount(path));   // Mutagen 0.55.0's own count: the quest's unwritten child group too
+    }
 }
