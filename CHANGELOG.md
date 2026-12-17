@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.1 (unreleased)
+
+### What's new
+
+The header record count of every plugin a BuildKit builder writes changes: it is now the number of records plus groups after the header, as xEdit writes it (`WriteOptions.XEditRecordCount`, on by default). Mutagen 0.55.0 wrote a count that was 1 too high for each quest with no dialogue, because it counts that quest's empty child group, which it never writes. The game ignores the count; xEdit's Check for Errors and `sf-mod-check clean` look at it. A plugin built with 0.8.0 and one built with 0.8.1 from the same builder differ only in those four bytes of the header (a plugin with no such quest is byte for byte the same). Set `XEditRecordCount = false` to keep Mutagen's count. BuildKit prints a `BuildKit: header record count set to ...` line when the count changes.
+
+- New `MutagenNames.Describe` prints Mutagen's own field and enum names for a record layout as text, so a builder that copies a vanilla layout needs no one-off probe: `Describe<ISceneGetter>()`, `Describe(typeof(...))` or `Describe("Scene.Flag")`, with a depth from 1 to 10 (default 3). It opens no game file.
+- The CI actions are pinned by commit and the test packages are updated (Microsoft.NET.Test.Sdk 18.13.0, xunit 2.9.3, xunit.runner 4.0.2). Nothing changes for a builder.
+- README and AGENTS.md now name the .NET 10 SDK, with no "or later".
+
+### Example
+
+```csharp
+Console.Write(MutagenNames.Describe<ISceneGetter>());   // Phases: IReadOnlyList<IScenePhaseGetter> and the rest
+Console.Write(MutagenNames.Describe("Scene.Flag"));     // the Scene.Flag values, in hex
+```
+
+To update a builder, change the BuildKit package version to 0.8.1 and rebuild. Expect the header record count to differ in a byte compare with a 0.8.0 build.
+
+### Fixes
+
+- The header record count matches what xEdit writes (see above); before, a plugin with a quest that had no dialogue had a count too high by one for each such quest.
+- The gap-check prerelease, `GameplayOptions.Number` parameter name and invariant-culture, README `Group` and `GapCheck` doc-comment fixes that the 0.8.0 notes list were already in 0.8.0; none of them is open.
+
 ## 0.8.0 (2026-12-14)
 
 ### What's new

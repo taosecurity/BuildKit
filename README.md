@@ -11,7 +11,7 @@ and a new Mutagen release gets a new BuildKit release.
 
 ## First command
 
-In a .NET 10 (or later) console project:
+In a .NET 10 console project:
 
 ```
 dotnet add package Taosecurity.Starfield.BuildKit
@@ -109,7 +109,7 @@ up a record in the open masters by its EditorID.
 dotnet add package Taosecurity.Starfield.BuildKit
 ```
 
-BuildKit needs the .NET 10 SDK (or later) and brings Mutagen.Bethesda.Starfield 0.55.0 with it. Don't add another
+BuildKit needs the .NET 10 SDK and brings Mutagen.Bethesda.Starfield 0.55.0 with it. Don't add another
 Mutagen version to the same project.
 
 ## What's in it
@@ -125,6 +125,7 @@ Mutagen version to the same project.
 | `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
+| `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
 | `Messages` | `Hud(mod, editorId, text, seconds)` makes a top-left HUD line, and `Box(mod, editorId, text, title, buttons, ownerQuest)` makes a message box. Both copy the shape of vanilla messages. Show them in Papyrus with `Message.Show()`, which works on Xbox and PlayStation. `Debug.Notification` and `Debug.MessageBox` do nothing on consoles (see below). |
 
 ### On-screen text that works on Xbox and PlayStation
@@ -324,6 +325,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `CkFormVersion` | `true` | Own records still at Mutagen's default form version (576) get the Creation Kit's 582. |
 | `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. |
 | `ZeroGroupStamps` | `true` | `BethesdaFields.ZeroGroupStamps`: the two version-control words in every group header are written as zero, as in all of Bethesda's own plugins. A Creation Kit save stamps them, and Mutagen keeps those stamps when a builder copies records or groups from such a plugin. The game doesn't use them. |
+| `XEditRecordCount` | `true` | Set the header's record count to the number of records plus groups after the header, as xEdit counts and writes it (since 0.8.1). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count; xEdit's Check for Errors and `sf-mod-check clean` look at it. |
 | `MasterOrder` | open order | The order masters are listed in the header. |
 | `Masters` | none | An explicit master list, written exactly as given, even masters no record points into (for patches that list a master only to load after it). |
 | `MastersListContent` | Mutagen's | Lower-level form of `Masters`: `NoCheck` writes the header's `MasterReferences` as you filled them. |
@@ -380,6 +382,27 @@ The gap check searches for each master in this order: the folder the plugin was
 written to, then the `--masters-dir` folders in the order above, then the Data folder, and it uses the first copy it
 finds. So keep old copies of masters out of the output folder, and if two of these folders hold different copies of
 the same master, make sure the first one in that order is the copy the build used.
+
+### Mutagen's names
+
+When a builder copies a vanilla layout, it needs Mutagen's exact names for the fields and enum values. `MutagenNames.Describe`
+(since 0.8.1) returns them as text, one member per line, so you print them instead of guessing from a dump. It opens no
+game file and writes nothing.
+
+```csharp
+Console.Write(MutagenNames.Describe<ISceneGetter>());   // a scene's members, three levels deep
+Console.Write(MutagenNames.Describe("Scene.Flag"));     // an enum's values
+Console.Write(MutagenNames.Describe("Quest", 1));       // a quest's own members only
+```
+
+The first call prints lines like `Phases: IReadOnlyList<IScenePhaseGetter>`, then the members of a phase one level
+in, with each enum's values below it (in hex for flag enums) and a `kinds:` line for a getter that has kinds, such as
+`IASceneActionGetter`, which lists the types `OfType<...>()` finds. A name is a Starfield type as Mutagen spells it:
+`Scene` means `ISceneGetter`, and a nested enum is `Scene.Flag`. The second argument is how many levels to open, 1 to
+10 (`MutagenNames.MaxDepth`), default 3. Form links and records are never opened: describe the linked type on its own.
+An enum with more than 40 values (such as `Condition.Function`) is named under a member, not listed; describe it on its
+own to list every value. An unknown name throws `ArgumentException` with up to five near names, and a depth outside 1 to
+10 throws `ArgumentOutOfRangeException`.
 
 ### Master names
 
@@ -535,7 +558,7 @@ don't call `PluginWriter.Write` from several threads at once.
 ## Same bytes every build
 
 A builder on BuildKit gives byte-identical output for the same inputs: one-thread writing fixes string numbering, and
-the ID lock fixes FormIDs. That makes it easy to prove a refactor changed nothing: build before and after, then compare
+the ID lock fixes FormIDs. (0.8.1 changed one thing: the header's record count, records plus groups as xEdit writes it, so a byte compare of a 0.8.0 build and a 0.8.1 build differs only there.) That makes it easy to prove a refactor changed nothing: build before and after, then compare
 the files.
 
 ## Tests

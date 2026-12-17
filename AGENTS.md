@@ -7,7 +7,7 @@ Plain steps for a model helping someone build a Starfield plugin with BuildKit. 
 BuildKit is a C# library (NuGet package `Taosecurity.Starfield.BuildKit`) for programs that write Starfield plugins
 (`.esm`) with Mutagen. Use it when you write or maintain a Mutagen builder for Starfield: it opens masters with the
 right flags, writes the plugin the way Bethesda and the Creation Kit do (ONAM, EFIF/MUID, SNAM, Bethesda-style FE/FD
-FormIDs and fields), keeps FormIDs fixed between builds, adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
+FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
 records for on-screen text that also works on Xbox and PlayStation, and builds quests (stages, objectives, aliases,
 a simple scene and the stage fragment script) in the Creation Kit's layout.
 
@@ -16,18 +16,18 @@ than 0.55.0.
 
 ## 2. Prerequisites
 
-1. .NET SDK 10 or later (`dotnet --version` prints 10.x or higher; checked with 10.0.405).
+1. .NET 10 SDK (`dotnet --version` prints 10.x; checked with 10.0.405).
 2. Mutagen.Bethesda.Starfield 0.55.0 exactly. The package brings it in; don't add another version.
 3. A Starfield install, only for builders that read the game's masters. The tests need no game files.
 
 ## 3. Install
 
-In a new or existing .NET 10 (or later) console project:
+In a new or existing .NET 10 console project:
 
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.7.0
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.8.1
 ```
 
 ## 4. Prove the install works
@@ -101,6 +101,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    gives the end of the description: two line breaks, then `<font color="#EDEDED">label</font>: Default value of this option.`
    (as a C# string, `"\n\n<font color=\"#EDEDED\">label</font>: Default value of this option."`). Put the options
    in a `Group` last. README.md, "Choice and Number options", has an example.
+9. Look up Mutagen's names for a layout instead of guessing: `Console.Write(MutagenNames.Describe<ISceneGetter>());`, or by name `MutagenNames.Describe("Scene.Flag")`; the optional second argument is the depth, 1 to 10 (default 3). It returns text and reads no game file; form links and records are not opened (describe the linked type itself).
 
 ## 6. Inputs, outputs, exit codes, log
 
