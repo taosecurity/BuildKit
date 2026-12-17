@@ -3,7 +3,7 @@ using Xunit;
 
 namespace BuildKit.Tests;
 
-// MutagenNames (next step 13): checked against Mutagen 0.55.0 types whose members are known.
+// MutagenNames (since 0.8.1): checked against Mutagen 0.55.0 types whose members are known.
 public class MutagenNamesTests
 {
     static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
