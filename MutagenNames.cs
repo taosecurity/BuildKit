@@ -115,15 +115,16 @@ public static class MutagenNames
 
     static void AppendEnum(StringBuilder sb, Type e, string indent, HashSet<Type> seenEnums, int most)
     {
-        if (!seenEnums.Add(e))
-        {
-            sb.Append(indent).Append("(values above)\n");
-            return;
-        }
+        // A long enum is never listed here, so every sighting names it by reference.
         var count = Enum.GetNames(e).Length;
         if (count > most)
         {
             sb.Append(indent).Append($"({count} values: Describe(\"{TypeName(e)}\") lists them)\n");
+            return;
+        }
+        if (!seenEnums.Add(e))
+        {
+            sb.Append(indent).Append("(values above)\n");
             return;
         }
         var flags = e.IsDefined(typeof(FlagsAttribute), false);

@@ -117,6 +117,18 @@ public class MutagenNamesTests
     }
 
     [Fact]
+    public void ALongEnumShownTwiceIsNamedByReferenceEachTime()
+    {
+        // A long enum is never listed, so a second sighting must not point at a list "above".
+        var count = Enum.GetNames<Condition.Function>().Length;
+        var lines = Lines(MutagenNames.Describe<IScenePhaseGetter>(depth: 3));
+        var at = Enumerable.Range(0, lines.Length).Where(i => lines[i].TrimStart() == "Function: Condition.Function").ToList();
+        Assert.True(at.Count > 1);
+        foreach (var i in at)
+            Assert.Equal($"({count} values: Describe(\"Condition.Function\") lists them)", lines[i + 1].Trim());
+    }
+
+    [Fact]
     public void AnUnknownNameSaysSoAndOffersNearNames()
     {
         var e = Assert.Throws<ArgumentException>(() => MutagenNames.Describe("ScenePhas"));
