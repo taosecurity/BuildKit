@@ -16,7 +16,7 @@ than 0.55.0.
 
 ## 2. Prerequisites
 
-1. .NET 10 SDK (`dotnet --version` prints 10.x; checked with 10.0.405).
+1. .NET 10 SDK (`dotnet --list-sdks` shows a line starting `10.`; checked with 10.0.405).
 2. Mutagen.Bethesda.Starfield 0.55.0 exactly. The package brings it in; don't add another version.
 3. A Starfield install, only for builders that read the game's masters. The tests need no game files.
 
