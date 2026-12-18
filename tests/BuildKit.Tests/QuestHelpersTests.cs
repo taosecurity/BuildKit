@@ -298,6 +298,10 @@ public class QuestHelpersTests
         Assert.Contains("Master.esm", e.Message);
         Assert.Contains("your own quest", e.Message);
         Assert.Equal([10, 20], o.VirtualMachineAdapter!.Fragments.Select(f => (int)f.Stage));
+        vq.EditorID = "MQ_\u202EEvil";                                                                 // names from a plugin are escaped
+        var mod2 = Plugin.New("Mod2.esm", PluginStyle.Light, "test", "quests");
+        var e2 = Assert.Throws<ArgumentException>(() => Quests.Fragments(mod2, mod2.Quests.GetOrAddAsOverride((IQuestGetter)vq)));
+        Assert.Contains("MQ_\\u202EEvil", e2.Message);
     }
 
     // Scene names and the topic and response names a scene makes are new in the whole plugin, ignoring case
@@ -325,6 +329,10 @@ public class QuestHelpersTests
         Assert.Equal(before, Count());                                                                // nothing added
         Assert.Single(qa.Scenes);
         Assert.Empty(qb.Scenes);
+        mod.Keywords.AddNew("Evil\u202E_Line01");                                                   // names in the message are escaped
+        var evil = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, qb, "evil\u202E", b1, b2, [new(0, "Hi.")]));
+        Assert.Contains("named Evil\\u202E_Line01", evil.Message);
+        Assert.Contains("\"evil\\u202E\"", evil.Message);
     }
 
     /// <summary>The made-up quest of the step 2 test: a start stage with a log entry, a middle stage, an end stage

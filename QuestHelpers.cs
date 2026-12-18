@@ -134,8 +134,8 @@ public static partial class Quests
         // would be the master's own fragment script, so the built .pex would replace the vanilla one (Round 7 K1).
         if (quest.FormKey.ModKey != mod.ModKey)
             throw new ArgumentException(
-                $"Quests.Fragments links stages only on quests this plugin makes; {quest.EditorID} comes from " +
-                $"{quest.FormKey.ModKey.FileName}, and its fragments would replace that quest's own stage fragments " +
+                $"Quests.Fragments links stages only on quests this plugin makes; {GameData.Printable(quest.EditorID ?? "")} comes from " +
+                $"{GameData.Printable(quest.FormKey.ModKey.FileName)}, and its fragments would replace that quest's own stage fragments " +
                 "and fragment script. Write your stage code in your own quest or your own script.", nameof(quest));
         return new(quest);
     }
@@ -247,8 +247,8 @@ public static partial class Quests
         for (var i = 1; i <= list.Count; i++) names.UnionWith([$"{editorId}_Line{i:D2}", $"{editorId}_Line{i:D2}_Info"]);
         if (mod.EnumerateMajorRecords().FirstOrDefault(r => r.EditorID != null && names.Contains(r.EditorID)) is { } taken)
             throw new ArgumentException(
-                $"{mod.ModKey.FileName} already has a record named {taken.EditorID} ({taken.GetType().Name}), a name " +
-                $"Quests.Scene \"{editorId}\" would give its scene or one of its lines (EditorIDs must differ even in " +
+                $"{mod.ModKey.FileName} already has a record named {GameData.Printable(taken.EditorID!)} ({taken.GetType().Name}), a name " +
+                $"Quests.Scene \"{GameData.Printable(editorId)}\" would give its scene or one of its lines (EditorIDs must differ even in " +
                 "case): pick another scene EditorID.", nameof(editorId));
 
         var scene = new Scene(key ?? mod.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = editorId };
