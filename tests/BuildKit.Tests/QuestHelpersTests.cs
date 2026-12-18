@@ -280,6 +280,53 @@ public class QuestHelpersTests
         Assert.Empty(o.Scenes);
     }
 
+    // An override keeps its master's fragment entries, and the script name would be the master's own fragment
+    // script, so Fragments on it would silently stop the master's stages (Round 7 K1). 0.8.1 accepted it and left
+    // only the builder's stage 30.
+    [Fact]
+    public void FragmentsRefusesAQuestFromAMaster()
+    {
+        var master = Plugin.New("Master.esm", PluginStyle.Full, "test", "quests");
+        var vq = Quests.Basic(master, "MQ_Vanilla", "Vanilla");
+        Quests.Stage(master, vq, 10, startUp: true);
+        Quests.Stage(master, vq, 20);
+        Quests.Fragments(master, vq).Line(10, "Debug.Trace(\"vanilla 10\")").Line(20, "Debug.Trace(\"vanilla 20\")").Apply();
+        var mod = Plugin.New("Mod.esm", PluginStyle.Light, "test", "quests");
+        var o = mod.Quests.GetOrAddAsOverride((IQuestGetter)vq);
+        Quests.Stage(mod, o, 30);
+        var e = Assert.Throws<ArgumentException>(() => Quests.Fragments(mod, o).Line(30, "Debug.Trace(\"mine 30\")").Apply());
+        Assert.Contains("Master.esm", e.Message);
+        Assert.Contains("your own quest", e.Message);
+        Assert.Equal([10, 20], o.VirtualMachineAdapter!.Fragments.Select(f => (int)f.Stage));
+    }
+
+    // Scene names and the topic and response names a scene makes are new in the whole plugin, ignoring case
+    // (Round 7 K2; 0.8.1 checked only the scene name, per quest and by exact case).
+    [Fact]
+    public void SceneRefusesANameThePluginAlreadyHas()
+    {
+        var mod = Plugin.New("QuestTest.esm", PluginStyle.Light, "test", "quests");
+        var kw = mod.Keywords.AddNew("QT_Kw").ToLink();
+        var qa = Quests.Basic(mod, "QT_A");
+        var qb = Quests.Basic(mod, "QT_B");
+        var (a1, a2) = (Quests.FindAlias(qa, "A", kw), Quests.FindAlias(qa, "B", kw));
+        var (b1, b2) = (Quests.FindAlias(qb, "A", kw), Quests.FindAlias(qb, "B", kw));
+        Quests.Scene(mod, qa, "Intro", a1, a2, [new(0, "Hi.")]);
+        var other = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, qb, "Intro", b1, b2, [new(0, "Hello.")]));
+        Assert.Contains("already has a record named Intro", other.Message);                             // same name, other quest
+        Assert.Throws<ArgumentException>(() => Quests.Scene(mod, qa, "intro", a1, a2, [new(0, "Hey.")]));   // other case
+        var line = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, qb, "intro_line01", b1, b2, [new(0, "Yo.")]));
+        Assert.Contains("Intro_Line01 (DialogTopic)", line.Message);                                  // a topic's name
+        mod.Keywords.AddNew("Outro_Line02_Info");
+        int Count() => mod.EnumerateMajorRecords().Count();
+        var before = Count();
+        var info = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, qb, "Outro", b1, b2, [new(0, "One."), new(1, "Two.")]));
+        Assert.Contains("Outro_Line02_Info", info.Message);                                           // a made name, any record
+        Assert.Equal(before, Count());                                                                // nothing added
+        Assert.Single(qa.Scenes);
+        Assert.Empty(qb.Scenes);
+    }
+
     /// <summary>The made-up quest of the step 2 test: a start stage with a log entry, a middle stage, an end stage
     /// that completes the quest, and one objective.</summary>
     static (StarfieldMod Mod, Quest Quest, QuestFragments Fragments) Sample(IEnumerable<int>? targets = null)
@@ -290,7 +337,7 @@ public class QuestHelpersTests
         var end = Quests.Stage(mod, q, 100, "I found the box.", end: StageEnd.CompleteQuest);
         var mid = Quests.Stage(mod, q, 50);                       // added out of order on purpose
         var obj = Quests.Objective(mod, q, 10, "Find the box", targets ?? []);
-        var f = Quests.Fragments(q).ShowObjective(start, obj).SetStage(mid, end).CompleteObjective(end, obj).CompleteQuest(end);
+        var f = Quests.Fragments(mod, q).ShowObjective(start, obj).SetStage(mid, end).CompleteObjective(end, obj).CompleteQuest(end);
         f.Apply();
         return (mod, q, f);
     }
@@ -302,16 +349,16 @@ public class QuestHelpersTests
         var q = Quests.Basic(mod, "QT_Refs", "Refs");
         Quests.Stage(mod, q, 10, "Start.", startUp: true);
         Quests.Objective(mod, q, 10, "Find it", Array.Empty<int>());
-        var badObjective = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).ShowObjective(10, 20).Apply());
+        var badObjective = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(mod, q).ShowObjective(10, 20).Apply());
         Assert.Contains("no objective 20", badObjective.Message);
-        var badStage = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).SetStage(10, 99).Apply());
+        var badStage = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(mod, q).SetStage(10, 99).Apply());
         Assert.Contains("no stage 99", badStage.Message);
         Quests.Stage(mod, q, 20, "Next.");
-        var twoObjectives = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).ShowObjective(10, 5).CompleteObjective(20, 7).Apply());
+        var twoObjectives = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(mod, q).ShowObjective(10, 5).CompleteObjective(20, 7).Apply());
         Assert.Contains("objective 5 (named in the fragment of stage 10), 7 (named in the fragment of stage 20)", twoObjectives.Message);
-        var twoStages = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(q).SetStage(10, 98).SetStage(20, 99).Apply());
+        var twoStages = Assert.Throws<InvalidOperationException>(() => Quests.Fragments(mod, q).SetStage(10, 98).SetStage(20, 99).Apply());
         Assert.Contains("stage 98 (set by the fragment of stage 10), 99 (set by the fragment of stage 20)", twoStages.Message);
-        Quests.Fragments(q).ShowObjective(10, 10).SetStage(10, 10).Apply();
+        Quests.Fragments(mod, q).ShowObjective(10, 10).SetStage(10, 10).Apply();
     }
 
     static string Write(StarfieldMod mod, TempDir t, GameData game) => PluginWriter.Write(mod, t.Sub("out"), game, Fixtures.NoGapCheck);
@@ -451,9 +498,9 @@ public class QuestHelpersTests
         Assert.Throws<ArgumentException>(() => Quests.Stage(mod, q, 10));
         Quests.Objective(mod, q, 10, "Do it");
         Assert.Throws<ArgumentException>(() => Quests.Objective(mod, q, 10, "Again"));
-        var f = Quests.Fragments(q).ShowObjective(20, 10);
+        var f = Quests.Fragments(mod, q).ShowObjective(20, 10);
         Assert.Throws<InvalidOperationException>(() => f.Apply());
-        Assert.Throws<ArgumentException>(() => Quests.Fragments(Quests.New(mod, "QT Bad Name")));
+        Assert.Throws<ArgumentException>(() => Quests.Fragments(mod, Quests.New(mod, "QT Bad Name")));
     }
 
     [Fact]
@@ -477,7 +524,7 @@ public class QuestHelpersTests
         Quests.Stage(mod, q, 10);
         q.VirtualMachineAdapter = new QuestAdapter();
         q.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "MyQuestScript" });
-        Quests.Fragments(q).Line(10, "Debug.Trace(\"QT: stage 10\")").Apply();
+        Quests.Fragments(mod, q).Line(10, "Debug.Trace(\"QT: stage 10\")").Apply();
         Assert.Equal("MyQuestScript", q.VirtualMachineAdapter.Scripts.Single().Name);
         Assert.Single(q.VirtualMachineAdapter.Fragments);
     }

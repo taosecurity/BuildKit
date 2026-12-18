@@ -27,7 +27,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.8.1
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.8.2
 ```
 
 ## 4. Prove the install works
@@ -85,7 +85,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    Link stages after `IdLock.Apply`, because IdLock may replace the quest with a copy at its locked FormID and the
    script name holds that FormID: run `IdLock.Apply(mod, lockPath)`, take the quest again from the plugin
    (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Quest");`), then
-   `var f = Quests.Fragments(q2).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`. Write `f.Source()` to
+   `var f = Quests.Fragments(mod, q2).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`. Write `f.Source()` to
    `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the `.pex` ships in
    `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script missing and the stages
    do nothing. README.md, "Quests", has a full example.
@@ -121,6 +121,8 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
 - Makes no network calls and uploads nothing (PRIVACY.md).
 - Writes only the plugin you ask for. It doesn't pack BA2 archives, compile Papyrus or make zips. `Quests.Fragments`
   returns the fragment script's source as text; your builder writes and compiles it.
+- `Quests.Fragments` and `Quests.Scene` work on the plugin's own quests only: an override of a master's quest is
+  refused with a message that names the master. Write stage code in your own quest or script.
 - Quest scenes have no voice or lip files and use only dialogue actions. Quests built with the helpers pass
   `sf-mod-check gap` and `check` but have not yet been tested in game.
 - `GameplayOptions.Choice` has been checked in game (2026-12-08); `GameplayOptions.Number` matches a Creation Kit

@@ -38,7 +38,7 @@ public static partial class Quests
 
     /// <summary>A new quest (<see cref="New"/>) with a name (FULL) and DNAM: <paramref name="priority"/>, RunOnce
     /// (the usual vanilla value) and StartGameEnabled if asked. Add stages with <see cref="Stage"/>, objectives with
-    /// Objective and the stage links with <see cref="Fragments"/>. key = a fixed FormID (otherwise the
+    /// Objective and the stage links with <see cref="Fragments(StarfieldMod, Quest)"/>. key = a fixed FormID (otherwise the
     /// next free one); text = how to make the text (default: <see cref="Localized.For"/>); formVersion null = leave
     /// as is.</summary>
     public static Quest Basic(StarfieldMod mod, string editorId, string? name = null, byte priority = 50,
@@ -94,7 +94,7 @@ public static partial class Quests
 
     /// <summary>Adds objective <paramref name="index"/> with its display text and one target per alias in
     /// <paramref name="targets"/> (the quest marker points at the alias). Vanilla objectives use the index of the
-    /// stage that shows them. Show and complete it from a stage with <see cref="Fragments"/>. A repeated index
+    /// stage that shows them. Show and complete it from a stage with <see cref="Fragments(StarfieldMod, Quest)"/>. A repeated index
     /// throws.</summary>
     public static QuestObjective Objective(StarfieldMod mod, Quest quest, ushort index, string displayText,
         IEnumerable<AQuestAlias>? targets = null, Func<string, TranslatedString>? text = null)
@@ -124,10 +124,25 @@ public static partial class Quests
         return o;
     }
 
-    /// <summary>The stage links of <paramref name="quest"/>: what each stage does when it is set. Add them, then call
-    /// <see cref="QuestFragments.Apply"/> to write the fragment entries and compile <see cref="QuestFragments.Source"/>
-    /// with your own Papyrus scripts (to <see cref="QuestFragments.SourcePath"/>).</summary>
-    public static QuestFragments Fragments(Quest quest) => new(quest);
+    /// <summary>The stage links of <paramref name="quest"/>, a quest this plugin makes (a master's quest is refused):
+    /// what each stage does when it is set. Add them, then call <see cref="QuestFragments.Apply"/> to write the fragment
+    /// entries and compile <see cref="QuestFragments.Source"/> with your own Papyrus scripts (to
+    /// <see cref="QuestFragments.SourcePath"/>).</summary>
+    public static QuestFragments Fragments(StarfieldMod mod, Quest quest)
+    {
+        // An override still holds its master's fragment entries, which Apply() would replace, and the script name
+        // would be the master's own fragment script, so the built .pex would replace the vanilla one (Round 7 K1).
+        if (quest.FormKey.ModKey != mod.ModKey)
+            throw new ArgumentException(
+                $"Quests.Fragments links stages only on quests this plugin makes; {quest.EditorID} comes from " +
+                $"{quest.FormKey.ModKey.FileName}, and its fragments would replace that quest's own stage fragments " +
+                "and fragment script. Write your stage code in your own quest or your own script.", nameof(quest));
+        return new(quest);
+    }
+
+    /// <summary>Replaced in 0.8.2 by <see cref="Fragments(StarfieldMod, Quest)"/>, which refuses a master's quest.</summary>
+    [Obsolete("Use Quests.Fragments(mod, quest): since BuildKit 0.8.2 it takes the plugin, so it can refuse a quest from a master.", error: true)]
+    public static QuestFragments Fragments(Quest quest) => throw new NotSupportedException("Use Quests.Fragments(mod, quest).");
 
     /// <summary>The next free alias ID of <paramref name="quest"/>: one more than the highest ID over all its aliases
     /// (0 for none), as the Creation Kit numbers them. Mutagen writes it as ANAM.</summary>
@@ -202,7 +217,8 @@ public static partial class Quests
     /// <c>Scene.Start()</c>); it always stops when the quest stops. endStage = the quest stage set when the scene ends
     /// (it must exist on the quest). key = a fixed FormID for the scene (the topics and responses get the next free
     /// ones, with the EditorIDs <c>&lt;editorId&gt;_Line01</c> and <c>&lt;editorId&gt;_Line01_Info</c> and so on, so
-    /// <see cref="IdLock"/> can lock them); text = how to make the text (default: <see cref="Localized.For"/>).</summary>
+    /// <see cref="IdLock"/> can lock them; a name already in the plugin, in any case, is refused); text = how to make
+    /// the text (default: <see cref="Localized.For"/>).</summary>
     public static Scene Scene(StarfieldMod mod, Quest quest, string editorId, QuestReferenceAlias first, QuestReferenceAlias second,
         IEnumerable<SceneLine> lines, ushort? endStage = null, bool beginOnQuestStart = true,
         FormKey? key = null, Func<string, TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)
@@ -225,8 +241,15 @@ public static partial class Quests
             throw new ArgumentException($"Line \"{bad.Text}\" has actor {bad.Actor}: use 0 (first) or 1 (second).", nameof(lines));
         if (endStage is { } es && !quest.Stages.Any(s => s.Index == es))
             throw new ArgumentException($"{quest.EditorID} has no stage {es}: add it with Quests.Stage first.", nameof(endStage));
-        if (quest.Scenes.Any(s => s.EditorID == editorId))
-            throw new ArgumentException($"{quest.EditorID} already has a scene named {editorId}.", nameof(editorId));
+        // The scene's name and the topic and response names made below are new in the whole plugin, ignoring case,
+        // as IdLock checks them (Round 7 K2).
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { editorId };
+        for (var i = 1; i <= list.Count; i++) names.UnionWith([$"{editorId}_Line{i:D2}", $"{editorId}_Line{i:D2}_Info"]);
+        if (mod.EnumerateMajorRecords().FirstOrDefault(r => r.EditorID != null && names.Contains(r.EditorID)) is { } taken)
+            throw new ArgumentException(
+                $"{mod.ModKey.FileName} already has a record named {taken.EditorID} ({taken.GetType().Name}), a name " +
+                $"Quests.Scene \"{editorId}\" would give its scene or one of its lines (EditorIDs must differ even in " +
+                "case): pick another scene EditorID.", nameof(editorId));
 
         var scene = new Scene(key ?? mod.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = editorId };
         if (formVersion is { } fv) scene.FormVersion = fv;
@@ -351,7 +374,7 @@ public static partial class Quests
 }
 
 /// <summary>A quest's stage fragment script, built from one Papyrus line per call. Made by
-/// <see cref="Quests.Fragments"/>.</summary>
+/// <see cref="Quests.Fragments(StarfieldMod, Quest)"/>.</summary>
 public sealed class QuestFragments
 {
     readonly Quest quest;

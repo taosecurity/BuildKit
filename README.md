@@ -261,7 +261,7 @@ Quests.Scene(mod, q, "MM_Errand_Talk", giver, speaker,
 
 IdLock.Apply(mod, "ids.lock.json");                                             // before Fragments (see below)
 var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");                      // the quest again: IdLock may replace it
-var f = Quests.Fragments(q2)
+var f = Quests.Fragments(mod, q2)
     .SetStage(s0, s10).ShowObjective(s10, find)
     .CompleteObjective(s20, find).CompleteQuest(s20);
 f.Apply();                                                                      // the quest's script fragment entries
@@ -278,13 +278,18 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   with `Line(stage, "...")`), `Apply()` writes the fragment entries into the quest, and `Source()` gives the script.
   Compile it with your own scripts (`Starfield_Papyrus_Flags.flg`, the game's sources as imports) and ship the
   `.pex` in `Scripts\Fragments\Quests\` (loose or in your archive).
+- **`Fragments` and `Scene` work on your own quests only.** On an override of a master's quest (such as a vanilla
+  quest taken with `GetOrAddAsOverride`) they refuse with a message that names the master, because the new fragment
+  script would replace that quest's own stage fragments and fragment script. Write your stage code in your own quest or
+  your own script. `Scene` also refuses a scene name, or one of its `_LineNN` and `_LineNN_Info` names, that the plugin
+  already has, in any case.
 - **Run `IdLock.Apply` before `Quests.Fragments`.** The script name holds the quest's FormID (`QF_<EditorID>_<8 hex
   digits>`), and the quest record must agree with the compiled script. If `Fragments` runs first, the name holds the
   ID the quest had before the lock, and a build that moves the quest to its locked ID leaves the script name
   pointing at a file that no longer matches (the name changes between builds that shift IDs). `IdLock` also replaces a
-  moved quest with a copy, so a `Fragments(q)` or `Apply()` made earlier would go to the old object. So build the
+  moved quest with a copy, so a `Fragments(mod, q)` or `Apply()` made earlier would go to the old object. So build the
   quest and its stages, run `IdLock.Apply(mod, "ids.lock.json")`, take the quest again from the plugin
-  (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");`), then call `Quests.Fragments(q2)...Apply()` and write
+  (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");`), then call `Quests.Fragments(mod, q2)...Apply()` and write
   the source. Delete old `QF_` files if a build did shift the ID.
 - **Compiling the fragment script with sf-mod-build.** Write `f.Source()` to `Scripts\Source\<f.SourcePath>` inside
   your mod's folder, as in the example above (the path is `Scripts\Source\Fragments\Quests\QF_<EditorID>_<8 hex digits>.psc`).
@@ -573,7 +578,7 @@ The tests make every plugin they need in a temp folder. No game files are needed
 
 These are known and left as they are, because each is rare or needs a hand-made input:
 
-- The repeated-scene-name check in `Quests.Scene` is case-sensitive and per quest, and alias names are checked by exact case. With `IdLock`, repeated EditorIDs are refused with a clear error before the plugin is handed over.
+- Alias names are checked by exact case.
 - A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
 - No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
 - `GameplayOptions.Bool` doesn't check its EditorID (`Choice` and `Number` refuse a null or blank one); `IdLock.Apply` refuses a record with no EditorID.

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.8.2 (2026-12-17)
+
+### What's new
+
+This is a fix release for the quest helpers. `Quests.Fragments` now takes your plugin, `Quests.Fragments(mod, quest)`, and refuses a quest that comes from a master. Before, it accepted an override of a vanilla quest without a word, and the vanilla quest's own stage scripts stopped running in game.
+
+- `Quests.Fragments(mod, quest)` replaces `Quests.Fragments(quest)`. The old call no longer compiles, and the compiler's message names the new one.
+- `Quests.Scene` checks the scene's EditorID, and the `<scene>_LineNN` and `<scene>_LineNN_Info` names it gives each line's topic and response, against every EditorID in the plugin, ignoring case. Before, it checked only the scene name, within one quest and by exact case.
+
+### Example
+
+On an override of a vanilla quest, `Fragments` now stops the build:
+
+```csharp
+var quest = mod.Quests.GetOrAddAsOverride(game.Get<IQuestGetter>("SomeVanillaQuest"));
+Quests.Fragments(mod, quest);
+// ArgumentException: Quests.Fragments links stages only on quests this plugin makes; SomeVanillaQuest comes from
+// Starfield.esm, and its fragments would replace that quest's own stage fragments and fragment script. Write your
+// stage code in your own quest or your own script. (Parameter 'quest')
+```
+
+To update a builder, change the BuildKit package version to 0.8.2, change each `Quests.Fragments(q)` to `Quests.Fragments(mod, q)`, and rebuild. A builder that only uses its own quests builds the same plugin as with 0.8.1.
+
+### Fixes
+
+- `Quests.Fragments` on an override of a master's quest replaced that quest's stage fragments with yours and gave its script the master's own fragment script name, so your `.pex` replaced the vanilla script and the vanilla stages did nothing in game. It is now refused with a message that names the master and the fix.
+- `Quests.Scene` accepted a scene name already used by a scene of another quest, or used in another case, and never checked its topic and response names. `IdLock` caught these later; `Scene` now refuses them at once. The matching README known limit is gone.
+
 ## 0.8.1 (2026-12-17)
 
 ### What's new
