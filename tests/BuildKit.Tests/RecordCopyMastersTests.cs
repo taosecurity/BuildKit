@@ -1,0 +1,164 @@
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Starfield;
+using Noggog;
+using Xunit;
+
+namespace BuildKit.Tests;
+
+// RecordCopy with light and medium masters, a link to the donor's own record, the donor's order of child records, and
+// BuildKit's own pre-write fixes (0.9.0 code review round 1). All plugins are made up by the fixture (no game files).
+public sealed class RecordCopyMastersFixture : IDisposable
+{
+    readonly TempDir temp = new();
+    public string Dir => temp.Path;
+    public string DonorPath => Path.Combine(Dir, "Donor.esm");
+    public FormKey BaseList, BaseList2, Quest, Topic, Topic2, Line1, Line2, Alch, ExtraGlobal, LightGlobal, Light2Global, MedList, DonorOwn;
+
+    // Base.esm's effects and topics are written without BuildKit's fixes, as a plugin made by another tool may be.
+    static readonly WriteOptions Raw = new() { GapCheck = false, FixEffects = false, FixDialogSubtypes = false };
+
+    public RecordCopyMastersFixture()
+    {
+        // Base.esm (full): two form lists, a quest with two topics (the first with two lines), an Aid item with one effect.
+        var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base");
+        var bl = b.FormLists.AddNew("BaseList");
+        var bl2 = b.FormLists.AddNew("BaseList2");
+        var q = b.Quests.AddNew("BaseQuest");
+        var t = new DialogTopic(b) { EditorID = "BaseTopic" }; q.DialogTopics.Add(t);
+        var t2 = new DialogTopic(b) { EditorID = "BaseTopic2" }; q.DialogTopics.Add(t2);
+        var i1 = new DialogResponses(b) { EditorID = "BaseLine1" }; t.Responses.Add(i1);
+        var i2 = new DialogResponses(b) { EditorID = "BaseLine2" }; t.Responses.Add(i2);
+        var mgef = b.MagicEffects.AddNew("BaseEffect");
+        var alch = b.Ingestibles.AddNew("BaseAlch");
+        alch.Effects.Add(new Effect { BaseEffect = mgef.ToNullableLink() });
+        using (var game = new GameData(Dir)) PluginWriter.Write(b, Dir, game, Raw);
+        (BaseList, BaseList2, Quest, Topic, Topic2, Line1, Line2, Alch) = (bl.FormKey, bl2.FormKey, q.FormKey, t.FormKey, t2.FormKey, i1.FormKey, i2.FormKey, alch.FormKey);
+
+        ExtraGlobal = Master("Extra.esm", PluginStyle.Full).Globals.Single().FormKey;
+        LightGlobal = Master("Light.esm", PluginStyle.Light).Globals.Single().FormKey;
+        Light2Global = Master("Light2.esm", PluginStyle.Light).Globals.Single().FormKey;
+        var med = Plugin.New("Medium.esm", PluginStyle.Medium, "test", "medium");
+        MedList = med.FormLists.AddNew("MedList").FormKey;
+        using (var game = new GameData(Dir)) PluginWriter.Write(med, Dir, game, Raw);
+
+        // Donor.esm (masters Base, Extra, Light, Light2, Medium): Light2.esm is its second light master (FE001xxx) and
+        // its own records are 02xxxxxx (two full masters). Overrides: both lists (one links to Light2's global, one to
+        // the donor's own global), Medium's list (links to Light2's global), the quest with all its topics and lines,
+        // the Aid item, and Extra's and Light's globals.
+        using (var game = new GameData(Dir))
+        {
+            var bm = game.Open("Base.esm");
+            foreach (var m in new[] { "Extra.esm", "Light.esm", "Light2.esm", "Medium.esm" }) game.Open(m);
+            var donor = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var own = donor.Globals.AddNew("DonorOwn");
+            DonorOwn = own.FormKey;
+            var l = bm.FormLists.First(r => r.EditorID == "BaseList").DeepCopy();
+            l.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(Light2Global)); donor.FormLists.Add(l);
+            var l2 = bm.FormLists.First(r => r.EditorID == "BaseList2").DeepCopy();
+            l2.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(own.FormKey)); donor.FormLists.Add(l2);
+            var ml = game.Open("Medium.esm").FormLists.Single().DeepCopy();
+            ml.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(Light2Global)); donor.FormLists.Add(ml);
+            donor.Quests.Add(bm.Quests.Single().DeepCopy());
+            donor.Ingestibles.Add(bm.Ingestibles.Single().DeepCopy());
+            donor.Globals.Add((Global)game.Open("Extra.esm").Globals.Single().DeepCopy());
+            donor.Globals.Add((Global)game.Open("Light.esm").Globals.Single().DeepCopy());
+            PluginWriter.Write(donor, Dir, game, Raw);
+        }
+    }
+
+    StarfieldMod Master(string name, PluginStyle style)
+    {
+        var m = Plugin.New(name, style, "test", name);
+        m.Globals.AddNew(Path.GetFileNameWithoutExtension(name) + "Global");
+        using var game = new GameData(Dir);
+        PluginWriter.Write(m, Dir, game, Raw);
+        return m;
+    }
+
+    public void Dispose() => temp.Dispose();
+}
+
+public class RecordCopyMastersTests(RecordCopyMastersFixture f) : IClassFixture<RecordCopyMastersFixture>
+{
+    static StarfieldMod NewMod() => Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+    static ModKey K(string name) => ModKey.FromFileName(name);
+    static readonly WriteOptions NoFixes = new() { GapCheck = false, FixEffects = false, FixDialogSubtypes = false };
+
+    GameData Game()
+    {
+        var game = new GameData(f.Dir);
+        foreach (var m in new[] { "Base.esm", "Extra.esm", "Light.esm", "Light2.esm", "Medium.esm" }) game.Open(m);
+        return game;
+    }
+
+    [Fact]
+    public void CopyOfAMediumMastersRecordAndLinksToALightMasterAreMappedInTheirForms()
+    {
+        // The donor stores Medium's list as FD000800 and Light2's global as FE001800 (its second light master); Out.esm
+        // lists Light2.esm as its only light master, so the link must come out as FE000800.
+        Assert.Contains(RawPlugin.Read(f.DonorPath).Records(), r => r.Type == "FLST" && r.FormId == 0xFD000800);
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, f.DonorPath, [new CopyRecord(f.MedList, "FLST", "MedList"), new CopyRecord(f.BaseList, "FLST", "BaseList")]);
+        var path = PluginWriter.Write(mod, temp.Path, game,
+            new WriteOptions { GapCheck = false, Masters = [K("Base.esm"), K("Light2.esm"), K("Medium.esm")] });
+        using var back = game.OpenPlugin(path);
+        Assert.Equal([f.Light2Global], back.FormLists.Single(l => l.FormKey == f.MedList).Items.Select(l => l.FormKey));
+        Assert.Equal([f.Light2Global], back.FormLists.Single(l => l.FormKey == f.BaseList).Items.Select(l => l.FormKey));
+    }
+
+    [Fact]
+    public void LinkToTheDonorsOwnRecordFollowsTheDonorsPlaceInTheMasters()
+    {
+        // The donor stores its own global as 02000800; Out.esm, with masters Base.esm and Donor.esm, as 01000800.
+        using var temp = new TempDir();
+        using var game = Game();
+        game.Open("Donor.esm");
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, f.DonorPath, [new CopyRecord(f.BaseList2, "FLST", "BaseList2")], [K("Base.esm"), K("Donor.esm")]);
+        var path = PluginWriter.Write(mod, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [K("Base.esm"), K("Donor.esm")] });
+        using var back = game.OpenPlugin(path);
+        Assert.Equal([f.DonorOwn], back.FormLists.Single().Items.Select(l => l.FormKey));
+    }
+
+    [Fact]
+    public void ChildRecordsKeepTheDonorsOrderWhateverTheListOrder()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, f.DonorPath, [
+            new CopyRecord(f.Quest, "QUST", "BaseQuest", IsParent: true),
+            new CopyRecord(f.Topic2, "DIAL", "BaseTopic2", f.Quest),
+            new CopyRecord(f.Topic, "DIAL", "BaseTopic", f.Quest, IsParent: true),
+            new CopyRecord(f.Line2, "INFO", "BaseLine2", f.Topic),
+            new CopyRecord(f.Line1, "INFO", "BaseLine1", f.Topic)]);
+        var path = PluginWriter.Write(mod, temp.Path, game, NoFixes);
+        using var back = game.OpenPlugin(path);
+        var q = back.Quests.Single();
+        Assert.Equal([f.Topic, f.Topic2], q.DialogTopics.Select(d => d.FormKey));
+        Assert.Equal([f.Line1, f.Line2], q.DialogTopics.First().Responses.Select(i => i.FormKey));
+    }
+
+    [Fact]
+    public void BuildKitsOwnFixesLeaveCopiesAlone()
+    {
+        // The donor's Aid item has an effect with no EFIF or MUID and its topics a blank SNAM: Write's default fixes
+        // would fill them, but a copy stays the donor's.
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, f.DonorPath, [
+            new CopyRecord(f.Alch, "ALCH", "BaseAlch"),
+            new CopyRecord(f.Quest, "QUST", "BaseQuest", IsParent: true),
+            new CopyRecord(f.Topic, "DIAL", "BaseTopic", f.Quest, IsParent: true),
+            new CopyRecord(f.Line1, "INFO", "BaseLine1", f.Topic)]);
+        var path = PluginWriter.Write(mod, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [K("Base.esm")] });
+        var donor = RawPlugin.Read(f.DonorPath).ByFormId();
+        var ours = RawPlugin.Read(path).ByFormId();
+        foreach (var id in new[] { f.Alch.ID, f.Topic.ID })
+            Assert.Equal(donor[id].Bytes, ours[id].Bytes);   // Base.esm is master 0 in both
+    }
+}

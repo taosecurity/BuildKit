@@ -99,7 +99,8 @@ public static class RecordCopy
         if (dup != null) throw new InvalidOperationException($"{dup.Key} is listed twice");
 
         var all = new Dictionary<FormKey, IStarfieldMajorRecordGetter>();
-        foreach (var r in donor.EnumerateMajorRecords<IStarfieldMajorRecordGetter>()) all[r.FormKey] = r;
+        var donorOrder = new Dictionary<FormKey, int>();
+        foreach (var r in donor.EnumerateMajorRecords<IStarfieldMajorRecordGetter>()) { all[r.FormKey] = r; donorOrder.TryAdd(r.FormKey, donorOrder.Count); }
         // Where each scene, topic, line and interior placed object sits in the donor, and which records sit in a worldspace.
         var parentOf = new Dictionary<FormKey, FormKey>();
         foreach (var q in donor.Quests)
@@ -144,6 +145,9 @@ public static class RecordCopy
         }
 
         var sources = list.Select(e => (Entry: e, Record: Source(e))).ToList();
+        // Child records go under their parent in the donor's order whatever the list's order (the game checks a topic's
+        // lines in their order); top-level records keep the list's order.
+        var children = sources.OrderBy(s => donorOrder[s.Entry.FormKey]).ToList();
         var already = mod.EnumerateMajorRecords().Select(r => r.FormKey).ToHashSet();
         var taken = sources.FirstOrDefault(s => already.Contains(s.Entry.FormKey));
         if (taken.Entry != null) throw new InvalidOperationException($"{Name(taken.Entry)} is already in {mod.ModKey.FileName}; copy it before changing it, and only once");
@@ -176,7 +180,7 @@ public static class RecordCopy
             cells[e.FormKey] = copy;
             copies.Add(copy);
         }
-        foreach (var (e, r) in sources.Where(s => s.Record is IPlacedGetter))
+        foreach (var (e, r) in children.Where(s => s.Record is IPlacedGetter))
         {
             if (!cells.TryGetValue(e.Parent!.Value, out var cell)) throw new InvalidOperationException($"{Name(e)}: its cell {e.Parent} isn't in the list");
             var placed = (IPlaced)((IMajorRecordGetter)r).DeepCopy();
@@ -203,7 +207,7 @@ public static class RecordCopy
         }
         Quest QuestFor(CopyRecord e) => quests.TryGetValue(e.Parent!.Value, out var q) ? q
             : throw new InvalidOperationException($"{Name(e)}: its quest {e.Parent} isn't in the list");
-        foreach (var (e, r) in sources.Where(s => s.Record is IDialogTopicGetter))
+        foreach (var (e, r) in children.Where(s => s.Record is IDialogTopicGetter))
         {
             var d = ((IDialogTopicGetter)r).DeepCopy();
             d.Responses.Clear();
@@ -211,13 +215,13 @@ public static class RecordCopy
             topics[e.FormKey] = d;
             copies.Add(d);
         }
-        foreach (var (e, r) in sources.Where(s => s.Record is ISceneGetter))
+        foreach (var (e, r) in children.Where(s => s.Record is ISceneGetter))
         {
             var s = ((ISceneGetter)r).DeepCopy();
             QuestFor(e).Scenes.Add(s);
             copies.Add(s);
         }
-        foreach (var (e, r) in sources.Where(s => s.Record is IDialogResponsesGetter))
+        foreach (var (e, r) in children.Where(s => s.Record is IDialogResponsesGetter))
         {
             var i = ((IDialogResponsesGetter)r).DeepCopy();
             if (!topics.TryGetValue(e.Parent!.Value, out var d)) throw new InvalidOperationException($"{Name(e)}: its topic {e.Parent} isn't in the list");
@@ -282,18 +286,14 @@ public static class RecordCopy
     /// the copy didn't touch keep Mutagen's bytes. The file is written once. Returns the summary line.</summary>
     /// <exception cref="InvalidOperationException">A copied record can't be found or mapped, or differs from the
     /// donor's in a way not declared; the message names the record and the subrecord.</exception>
-    internal static string Splice(string path, CopyPlan plan, StarfieldMod mod)
+    internal static string Splice(string path, CopyPlan plan, StarfieldMod mod, GameData game)
     {
         var outName = Path.GetFileName(path);
         var now = mod.EnumerateMajorRecords().Where(r => plan.Snapshots.ContainsKey(r.FormKey)).ToDictionary(r => r.FormKey);
         var written = RawPlugin.Read(path);
         var ours = written.ByFormId();
         var writtenMasters = GameData.HeaderMasters(path);
-        int? WrittenIndex(ModKey m)
-        {
-            var i = writtenMasters.FindIndex(w => w.Equals(m.FileName.String, StringComparison.OrdinalIgnoreCase));
-            return i >= 0 ? i : null;
-        }
+        var ourForms = Forms(path, game);
         var replace = new Dictionary<uint, RawRecord>();
         int verbatim = 0, declaredChanges = 0, renumbered = 0;
         var donorNames = new List<string>();
@@ -302,29 +302,24 @@ public static class RecordCopy
             var donorName = Path.GetFileName(fromDonor.Key);
             donorNames.Add(donorName);
             var theirs = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet()).ByFormId();
+            var theirForms = Forms(fromDonor.Key, game);
             foreach (var c in fromDonor)
             {
                 var name = $"{c.Type} {c.FormKey}{(c.EditorId == null ? "" : $" ({GameData.Printable(c.EditorId)})")}";
-                var di = c.DonorMasters.ToList().IndexOf(c.FormKey.ModKey);
-                if (di < 0) throw new InvalidOperationException($"{name}: {c.FormKey.ModKey.FileName} isn't one of {donorName}'s masters");
-                var wi = WrittenIndex(c.FormKey.ModKey) ?? throw new InvalidOperationException(
+                if (!c.DonorMasters.Contains(c.FormKey.ModKey)) throw new InvalidOperationException($"{name}: {c.FormKey.ModKey.FileName} isn't one of {donorName}'s masters");
+                var donorFid = theirForms(c.FormKey)!.Value;
+                var ourFid = ourForms(c.FormKey) ?? throw new InvalidOperationException(
                     $"{name}: its master {c.FormKey.ModKey.FileName} isn't in {outName}'s masters ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
-                var donorFid = ((uint)di << 24) | c.FormKey.ID;
-                var ourFid = ((uint)wi << 24) | c.FormKey.ID;
                 if (!theirs.TryGetValue(donorFid, out var d))
                     throw new InvalidOperationException($"{name}: {donorName} stores no {c.Type} record at {donorFid:X8}");
                 if (!ours.TryGetValue(ourFid, out var o))
                     throw new InvalidOperationException($"{name}: Mutagen's write of {outName} has no record at {ourFid:X8}");
                 if (d.Type != o.Type) throw new InvalidOperationException($"{name}: {donorName} stores a {d.Type}, Mutagen wrote a {o.Type}");
-                // The donor's stored FormID of each link, and what this plugin stores for it when the master's index
-                // differs (null when the master isn't one of this plugin's: the link can't be there unchanged).
+                // The donor's stored FormID of each link, and what this plugin stores for it when that differs (null
+                // when the link's plugin isn't one of this plugin's masters: the link can't be there unchanged).
                 var renumber = new Dictionary<uint, uint?>();
                 foreach (var l in c.Links)
-                {
-                    var ld = c.DonorMasters.ToList().IndexOf(l.ModKey);
-                    var lw = WrittenIndex(l.ModKey);
-                    if (ld >= 0 && lw != ld) renumber[((uint)ld << 24) | l.ID] = lw is int w ? ((uint)w << 24) | l.ID : null;
-                }
+                    if (theirForms(l) is uint ld && ourForms(l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var ds = d.Subrecords();
                 var result = new List<(string Sig, byte[] Data)>();
@@ -388,14 +383,24 @@ public static class RecordCopy
                $"{replace.Count - verbatim} rebuilt from its subrecords ({declaredChanges} with declared changes, {renumbered} with FormIDs renumbered for {outName}'s master order)";
     }
 
+    // The FormID a plugin stores for a record, or null when the record's plugin is neither the plugin nor one of its
+    // masters: Mutagen's own mapping, which counts full, medium (FD) and light (FE) masters each in their own list,
+    // as the game and the Creation Kit do.
+    static Func<FormKey, uint?> Forms(string path, GameData game)
+    {
+        var p = Mutagen.Bethesda.Plugins.Masters.SeparatedMasterPackage.Factory(GameRelease.Starfield, new ModPath(path), game.MasterStyles);
+        return k => p.TryLookupModKey(k.ModKey, true, out var style, out var index) ? FormID.Factory(style, index, k.ID).Raw : null;
+    }
+
     // True when the record is as Override copied it (Mutagen's own deep equality; child records left out).
     static bool Unchanged(IMajorRecordGetter now, IMajorRecordGetter snapshot) => WithoutChildren(now).Equals(snapshot);
 
     // The subrecord data with every 4 bytes that hold the donor's stored FormID of a link in renumber replaced by this
     // plugin's (read from the donor's bytes, at every offset); null when it holds a link whose master this plugin
     // lacks. The same array when nothing is renumbered. Four bytes of other data that happen to equal such a FormID
-    // are treated as the link too, and the build then stops on that subrecord (never the other way round), so a
-    // change can't pass as a renumbering.
+    // are treated as the link too. In a changed copy the result is compared with Mutagen's write, so such a match
+    // stops the build and a change can't pass as a renumbering; an unchanged copy isn't compared, so there it would be
+    // renumbered as well (only when the plugin lists that master at another place than the donor does).
     static byte[]? Renumbered(byte[] a, Dictionary<uint, uint?> renumber)
     {
         if (renumber.Count == 0) return a;

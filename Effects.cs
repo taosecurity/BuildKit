@@ -2,6 +2,7 @@
 // in game such effects never apply (seen on spells and enchantments built with Mutagen). PluginWriter.Write calls
 // FixAll for you.
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
 
 namespace BuildKit;
@@ -39,9 +40,14 @@ public static class Effects
         return changed;
     }
 
-    /// <summary>Fix on every spell, object effect (enchantment) and ingestible in the plugin.</summary>
-    public static int FixAll(StarfieldMod mod) =>
-        mod.Spells.Sum(s => Fix(s.Effects))
-        + mod.ObjectEffects.Sum(o => Fix(o.Effects))
-        + mod.Ingestibles.Sum(i => Fix(i.Effects));
+    /// <summary>Fix on every spell, object effect (enchantment) and ingestible in the plugin, except records copied
+    /// with RecordCopy.Override (a copy stays the donor's).</summary>
+    public static int FixAll(StarfieldMod mod)
+    {
+        var copies = RecordCopy.PlanFor(mod)?.Copies;
+        bool Own(IMajorRecordGetter r) => copies?.ContainsKey(r.FormKey) != true;
+        return mod.Spells.Where(Own).Sum(s => Fix(s.Effects))
+            + mod.ObjectEffects.Where(Own).Sum(o => Fix(o.Effects))
+            + mod.Ingestibles.Where(Own).Sum(i => Fix(i.Effects));
+    }
 }

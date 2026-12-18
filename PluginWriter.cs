@@ -213,7 +213,7 @@ public static class PluginWriter
         // Records copied with RecordCopy.Override: the donor's stored bytes back, and the byte proof (since 0.9.0). It
         // only replaces records, so the count above stays right. After the count, which opens the file for itself alone:
         // that failed in the tests right after this write ("being used by another process"; a virus scanner, most likely).
-        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod));
+        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod, game));
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");

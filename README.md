@@ -323,8 +323,8 @@ records were compared by bytes with vanilla quests, but none has been played yet
 |---|---|---|
 | `OverriddenForms` | `Iterate` | Fill the header's ONAM list like the Creation Kit. Mutagen's own default (0.54.4 and 0.55.0) writes none, and the game then ignores a plugin's edits of temporary references in its masters' cells. |
 | `Deterministic` | `true` | Write on one thread. With parallel writing, Mutagen can number a localized plugin's strings differently on every run. |
-| `FixEffects` | `true` | Run `Effects.FixAll` before writing. |
-| `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM are left alone. |
+| `FixEffects` | `true` | Run `Effects.FixAll` before writing. Records copied with `RecordCopy.Override` are left alone. |
+| `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM, and topics copied with `RecordCopy.Override`, are left alone. |
 | `BethesdaFormIds` | `true` | Store a light or medium plugin's own new records in Bethesda's `FE` / `FD` form (see below). |
 | `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
 | `FillBethesdaFields` | `true` | Fill empty fields that Bethesda always writes, on the plugin's own records only (see below). |
@@ -490,6 +490,10 @@ BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1
 `Override` refuses, naming the record and the fix: a record that isn't in the donor or is one of the donor's own new
 records; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
 marked `IsParent` with no listed child; and a link outside the allowed masters.
+
+Scenes, topics, lines and placed objects go under their parent in the donor's order, whatever order you list them in
+(the game checks a topic's lines in their order). `FixEffects` and `FixDialogSubtypes` leave copies alone. Records
+and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
 Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
 differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
