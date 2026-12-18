@@ -94,6 +94,12 @@ public static class RecordCopy
         var donorMasters = GameData.HeaderMasters(donorPath).Select(m => game.Open(m).ModKey).ToList();
         using var donor = game.OpenPlugin(donorPath);
         if (donor.ModKey == mod.ModKey) throw new InvalidOperationException($"{donorName} is the plugin being built; copy from another plugin");
+        // A localized plugin stores its text as string IDs into its own .strings files, an unlocalized one inline, so a
+        // copy kept as the donor's bytes would show garbled or wrong text in either other plugin.
+        if (donor.UsingLocalization)
+            throw new InvalidOperationException($"{donorName} is localized (its text is string IDs into its own .strings files); records can be copied only from an unlocalized plugin");
+        if (mod.UsingLocalization)
+            throw new InvalidOperationException($"{mod.ModKey.FileName} is localized; records can be copied only into an unlocalized plugin (Plugin.New with localized: false)");
         var allowed = (masters ?? donorMasters).ToHashSet();
         var dup = list.GroupBy(e => e.FormKey).FirstOrDefault(g => g.Count() > 1);
         if (dup != null) throw new InvalidOperationException($"{dup.Key} is listed twice");

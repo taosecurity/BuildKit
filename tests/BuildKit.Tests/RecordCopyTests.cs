@@ -21,6 +21,9 @@ public sealed class RecordCopyFixture : IDisposable
     /// <summary>Donor.esm with BasePlaced1's rotation X stored as -0.0, which Mutagen writes back as 0.0 (seen on real
     /// placed actors), so even an unchanged copy comes out of Mutagen's write different from the donor.</summary>
     public string QuirkDonorPath => Path.Combine(Dir, "DonorQ.esm");
+    /// <summary>A localized donor (master Base.esm) overriding BaseQuest with a new name, stored as a string ID into
+    /// its own .strings files.</summary>
+    public string LocalizedDonorPath => Path.Combine(Dir, "DonorL.esm");
     public FormKey Quest, Scene, Topic, Topic2, Line1, Line2, Cell, Placed1, Placed2, Placed3, WorldTop, WorldPlaced,
         Shared, List, List2, DonorOwn, Extra;
 
@@ -163,6 +166,15 @@ public sealed class RecordCopyFixture : IDisposable
             donor.FormLists.Add(dl2);
             PluginWriter.Write(donor, Dir, game, new WriteOptions { GapCheck = false, Masters = [xm.ModKey, bm.ModKey] });
         }
+
+        // DonorL.esm (localized, master Base.esm): BaseQuest renamed.
+        using (var game = new GameData(Dir))
+        {
+            var bm = game.Open("Base.esm");
+            var donor = Plugin.New("DonorL.esm", PluginStyle.Full, "test", "localized donor", localized: true);
+            var lq = bm.Quests.First().DeepCopy(); lq.Name = Localized.For(donor, "Localized quest"); donor.Quests.Add(lq);
+            PluginWriter.Write(donor, Dir, game, Fixtures.NoGapCheck);
+        }
     }
 
     public void Dispose() => temp.Dispose();
@@ -179,6 +191,27 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
     {
         using var game = new GameData(f.Dir);
         return Assert.Throws<InvalidOperationException>(() => Copy(NewMod(), game, list));
+    }
+
+    // A localized plugin stores its text as string IDs into its own .strings files, an unlocalized one inline: a copy
+    // kept as the donor's bytes would show garbled or wrong text in game, so either way round is refused.
+    [Fact]
+    public void LocalizedDonorIsRefused()
+    {
+        using var game = new GameData(f.Dir);
+        var e = Assert.Throws<InvalidOperationException>(() => RecordCopy.Override(NewMod(), game, f.LocalizedDonorPath,
+            [new CopyRecord(f.Quest, "QUST", "BaseQuest")]));
+        Assert.Contains("DonorL.esm is localized", e.Message);
+    }
+
+    [Fact]
+    public void LocalizedModIsRefused()
+    {
+        using var game = new GameData(f.Dir);
+        var mod = Plugin.New("OutL.esm", PluginStyle.Full, "test", "copies", localized: true);
+        var e = Assert.Throws<InvalidOperationException>(() => Copy(mod, game, new CopyRecord(f.Shared, "GLOB", "Shared")));
+        Assert.Contains("OutL.esm is localized", e.Message);
+        Assert.Empty(mod.EnumerateMajorRecords());
     }
 
     [Fact]

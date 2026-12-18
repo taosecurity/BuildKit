@@ -489,7 +489,9 @@ BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1
 
 `Override` refuses, naming the record and the fix: a record that isn't in the donor or is one of the donor's own new
 records; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
-marked `IsParent` with no listed child; and a link outside the allowed masters.
+marked `IsParent` with no listed child; and a link outside the allowed masters. It also refuses a localized donor
+or a localized plugin of yours: a localized plugin stores its text as string IDs into its own `.strings` files, so a
+copy kept as the donor's bytes would show wrong text. Copy only between unlocalized plugins.
 
 Scenes, topics, lines and placed objects go under their parent in the donor's order, whatever order you list them in
 (the game checks a topic's lines in their order). `FixEffects` and `FixDialogSubtypes` leave copies alone. Records
