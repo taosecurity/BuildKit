@@ -126,6 +126,7 @@ Mutagen version to the same project.
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
 | `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
+| `RecordCopy` | `Override(mod, game, donorPath, records)` copies records from another plugin into yours as overrides, in their groups, and `PluginWriter.Write` proves each copy is the donor's bytes except the fields you declared with `CopyPlan.Declare` (since 0.9.0; see "Copying records" below). `RawPlugin` and `RawRecord` read a plugin's stored bytes and splice records back. |
 | `Messages` | `Hud(mod, editorId, text, seconds)` makes a top-left HUD line, and `Box(mod, editorId, text, title, buttons, ownerQuest)` makes a message box. Both copy the shape of vanilla messages. Show them in Papyrus with `Message.Show()`, which works on Xbox and PlayStation. `Debug.Notification` and `Debug.MessageBox` do nothing on consoles (see below). |
 
 ### On-screen text that works on Xbox and PlayStation
@@ -403,7 +404,8 @@ Console.Write(MutagenNames.Describe("Quest", 1));       // a quest's own members
 The first call prints lines like `Phases: IReadOnlyList<IScenePhaseGetter>`, then the members of a phase one level
 in, with each enum's values below it (in hex for flag enums) and a `kinds:` line for a getter that has kinds, such as
 `IASceneActionGetter`, which lists the types `OfType<...>()` finds. A name is a Starfield type as Mutagen spells it:
-`Scene` means `ISceneGetter`, and a nested enum is `Scene.Flag`. The second argument is how many levels to open, 1 to
+`Scene` (or `typeof(Scene)`) means `ISceneGetter`, a nested enum is `Scene.Flag`, and the full name
+`Mutagen.Bethesda.Starfield.Scene` works too. The second argument is how many levels to open, 1 to
 10 (`MutagenNames.MaxDepth`), default 3. Form links and records are never opened: describe the linked type on its own.
 An enum with more than 40 values (such as `Condition.Function`) is named under a member, not listed; describe it on its
 own to list every value. An unknown name throws `ArgumentException` with up to five near names, and a depth outside 1 to
@@ -415,6 +417,84 @@ A plugin lists its masters by file name. `GameData` refuses a plugin whose maste
 plain name such as `Starfield.esm` (a folder, a drive, a network path like `\\server\share\x.esm`, or `..`), with an
 `InvalidDataException` naming the plugin. Without this check, opening a crafted mod could make Windows contact
 another computer. `GameData.IsPlainPluginName` is public for builders that read master names themselves.
+
+## Copying records
+
+`RecordCopy.Override` copies records from another plugin (the donor) into your plugin as overrides, in their groups
+(since 0.9.0). `PluginWriter.Write` then proves that every copy is the donor's bytes except the fields you said you
+changed. Use it when a fix has to carry another plugin's records, such as a quest with its scenes or an interior cell
+with a few placed objects: Mutagen 0.55.0 drops a quest's scenes and topics when it copies the quest as an override.
+
+1. List each record as `new CopyRecord(formKey, "SIG", "EditorID")`. For a scene, topic, line or placed object, give
+   the quest, topic or cell it sits under as `Parent:`. For a quest, topic or cell copied only to hold listed
+   children, add `IsParent: true`. The type, EditorID and parent are checked against the donor.
+2. Call `RecordCopy.Override(mod, game, donorPath, records)`. It opens the donor's masters in `game` and returns the
+   mod's `CopyPlan`. Links in the copies may point only at the donor's masters and your plugin; pass `masters:` to
+   allow fewer.
+3. If you change a copied record on purpose, change it in `mod` and tell the plan which subrecord:
+   `plan.Declare(formKey, "FLTV")`.
+4. Write as usual with `PluginWriter.Write`. It takes each copy from the donor's stored bytes (FormIDs renumbered when
+   your plugin lists the masters in another order) and checks every copy against the donor. A change you didn't
+   declare stops the build and names the record and subrecord.
+
+A made-up example. The first two blocks make a master and a donor that overrides its two globals; the third is the
+builder:
+
+```csharp
+using BuildKit;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Starfield;
+
+var data = Directory.CreateDirectory("data").FullName;
+var noGap = new WriteOptions { GapCheck = false };
+
+// Set-up: a made-up master (Base.esm) and a made-up donor that overrides its two globals (Donor.esm).
+using (var game = new GameData(data))
+{
+    var b = Plugin.New("Base.esm", PluginStyle.Full, "me", "base master");
+    b.Globals.AddNew("Shared").Data = 1;
+    b.Globals.AddNew("Other").Data = 2;
+    PluginWriter.Write(b, data, game, noGap);
+}
+using (var game = new GameData(data))
+{
+    var bm = game.Open("Base.esm");
+    var d = Plugin.New("Donor.esm", PluginStyle.Full, "someone else", "donor");
+    foreach (var g in bm.Globals) { var c = (Global)g.DeepCopy(); c.Data += 10; d.Globals.Add(c); }
+    PluginWriter.Write(d, data, game, noGap);
+}
+
+// The builder: copy both globals from the donor, and change one of them on purpose.
+using (var game = new GameData(data))
+{
+    game.Open("Base.esm");
+    var mod = Plugin.New("MyFix.esm", PluginStyle.Full, "Your Name", "My Fix 0.1.0");
+    var shared = game.Get<IGlobalGetter>("Shared").FormKey;
+    var other = game.Get<IGlobalGetter>("Other").FormKey;
+    var plan = RecordCopy.Override(mod, game, Path.Combine(data, "Donor.esm"),
+        [new CopyRecord(shared, "GLOB", "Shared"), new CopyRecord(other, "GLOB", "Other")]);
+    ((Global)mod.Globals.First(g => g.FormKey == shared)).Data = 99;   // the change
+    plan.Declare(shared, "FLTV");                                       // say so, or the build stops
+    PluginWriter.Write(mod, "out", game, noGap);
+}
+```
+
+`dotnet run` with BuildKit 0.9.0 printed this line for the copy (the other `BuildKit:` lines come from the set-up
+plugins and are left out):
+
+```
+BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1 rebuilt from its subrecords (1 with declared changes, 0 with FormIDs renumbered for MyFix.esm's master order)
+```
+
+`Override` refuses, naming the record and the fix: a record that isn't in the donor or is one of the donor's own new
+records; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
+marked `IsParent` with no listed child; and a link outside the allowed masters.
+
+Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
+differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
+negative zero), the build stops naming that subrecord. A copy you don't change is never affected: it comes from the
+donor's bytes alone.
 
 ## More examples
 

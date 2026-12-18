@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+### What's new
+
+BuildKit can now copy records from another plugin into yours byte for byte, in their groups, and prove that only the fields you declared changed. This is for a fix that has to carry another plugin's records, such as a quest with its scenes, which Mutagen 0.55.0 can't copy as an override because it drops the quest's scenes and topics.
+
+- `RecordCopy.Override(mod, game, donorPath, records)` copies each listed `CopyRecord` as an override in its group: a quest with only the listed scenes and topics, a topic with only its listed lines, an interior cell with only its listed placed objects. It returns the mod's `CopyPlan`; `plan.Declare(formKey, "FLTV")` names a subrecord you change on purpose.
+- `PluginWriter.Write` takes each copy from the donor's stored bytes (FormIDs renumbered when your plugin lists the masters in another order), checks every copy against the donor, and stops the build naming the record and subrecord for any change you didn't declare. It prints one `BuildKit: copied N records from ...` line. A copy you didn't change comes from the donor's bytes alone, even where Mutagen would write it differently (13 of 188 real copies in a test with a large donor).
+- `RawPlugin` and `RawRecord` read a plugin's stored records (compressed ones included) and splice records back with every group size recomputed. Reading and writing a plugin unchanged gives the same bytes.
+- A builder that copies no records builds the same plugin as with 0.8.2.
+- `RawPlugin` and `RawRecord` are new public type names. A builder that already has types of those names and imports both `BuildKit` and its own namespace gets an ambiguity error (CS0104) on upgrading; add a line such as `using RawRecord = Your.Namespace.RawRecord;` after `using BuildKit;`.
+
+### Example
+
+The README's "Copying records" has a full program. Its copy prints:
+
+```
+BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1 rebuilt from its subrecords (1 with declared changes, 0 with FormIDs renumbered for MyFix.esm's master order)
+```
+
+To update a builder, change the BuildKit package version to 0.9.0 and rebuild.
+
+### Fixes
+
+- `MutagenNames.Describe("Mutagen.Bethesda.Starfield.Scene")` now accepts a type's full name as an IDE shows it, not only `Scene`.
+- `MutagenNames.Describe(typeof(Scene))` now reads a record class as its getter, as `Describe("Scene")` always did, instead of describing the class.
+
 ## 0.8.2 (2026-12-17)
 
 ### What's new

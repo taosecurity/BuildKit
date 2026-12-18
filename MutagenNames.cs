@@ -26,7 +26,7 @@ public static class MutagenNames
     /// See <see cref="Describe(Type, int)"/>.</summary>
     public static string Describe<T>(int depth = 3) => Describe(typeof(T), depth);
 
-    /// <summary>Mutagen's member names for a Starfield type named as Mutagen spells it: <c>Scene</c> (read as its getter,
+    /// <summary>Mutagen's member names for a Starfield type named as Mutagen spells it, with or without its namespace: <c>Scene</c> (read as its getter,
     /// <c>ISceneGetter</c>), <c>ISceneGetter</c>, or a nested enum such as <c>Scene.Flag</c>. See
     /// <see cref="Describe(Type, int)"/>.</summary>
     /// <exception cref="ArgumentException">No Starfield type has that name, or a bare nested name (such as
@@ -43,7 +43,7 @@ public static class MutagenNames
     /// inherited Mutagen interface that adds names. An enum property lists its values below it (hex for flags). A getter
     /// with kinds (such as <c>IASceneActionGetter</c>) lists them on a <c>kinds:</c> line, the types
     /// <c>OfType&lt;...&gt;()</c> can find. An enum type lists its values.</summary>
-    /// <param name="type">The type, usually a Starfield getter interface or enum.</param>
+    /// <param name="type">The type, usually a Starfield getter interface or enum (a record class such as <c>Scene</c> is read as its getter).</param>
     /// <param name="depth">How many levels to open, 1 to <see cref="MaxDepth"/>: 1 is the type's own members, and each
     /// extra level opens the members of a Starfield subrecord type (list items and nullable values unwrapped). Form links
     /// and records are never opened: describe the linked type on its own.</param>
@@ -52,6 +52,7 @@ public static class MutagenNames
     {
         ArgumentNullException.ThrowIfNull(type);
         CheckDepth(depth);
+        type = Getter(type);
         var sb = new StringBuilder();
         var seenEnums = new HashSet<Type>();
         if (type.IsEnum)
@@ -218,6 +219,8 @@ public static class MutagenNames
     static Type Find(string typeName)
     {
         var want = typeName.Trim().Replace('+', '.');
+        if (want.StartsWith(StarfieldNamespace + ".", StringComparison.OrdinalIgnoreCase))   // a full name, as an IDE shows it
+            want = want[(StarfieldNamespace.Length + 1)..];
         if (want.Length == 0)
             throw new ArgumentException("the type name is blank: give a Starfield type such as Scene, ISceneGetter or Scene.Flag", nameof(typeName));
         var named = Named.Value;
@@ -242,9 +245,10 @@ public static class MutagenNames
             throw new ArgumentException($"no Starfield type in Mutagen is named \"{GameData.Printable(want)}\"" +
                 (near.Count > 0 ? $"; near names: {string.Join(", ", near)}" : ""), nameof(typeName));
         }
-        // A record or subrecord class means the getter a builder reads (Scene -> ISceneGetter).
-        if (type.IsClass && named.TryGetValue("I" + TypeName(type) + "Getter", out var getter) && getter.IsInterface)
-            type = getter;
-        return type;
+        return Getter(type);
     }
+
+    // A record or subrecord class means the getter a builder reads (Scene -> ISceneGetter), by name or by Type.
+    static Type Getter(Type type) =>
+        type.IsClass && Named.Value.TryGetValue("I" + TypeName(type) + "Getter", out var getter) && getter.IsInterface ? getter : type;
 }

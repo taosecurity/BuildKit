@@ -7,7 +7,7 @@ Plain steps for a model helping someone build a Starfield plugin with BuildKit. 
 BuildKit is a C# library (NuGet package `Taosecurity.Starfield.BuildKit`) for programs that write Starfield plugins
 (`.esm`) with Mutagen. Use it when you write or maintain a Mutagen builder for Starfield: it opens masters with the
 right flags, writes the plugin the way Bethesda and the Creation Kit do (ONAM, EFIF/MUID, SNAM, Bethesda-style FE/FD
-FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
+FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), copies another plugin's records into yours and proves only the declared fields changed (`RecordCopy.Override`), adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
 records for on-screen text that also works on Xbox and PlayStation, and builds quests (stages, objectives, aliases,
 a simple scene and the stage fragment script) in the Creation Kit's layout.
 
@@ -27,7 +27,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.8.2
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.9.0
 ```
 
 ## 4. Prove the install works
@@ -102,6 +102,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    (as a C# string, `"\n\n<font color=\"#EDEDED\">label</font>: Default value of this option."`). Put the options
    in a `Group` last. README.md, "Choice and Number options", has an example.
 9. Look up Mutagen's names for a layout instead of guessing: `Console.Write(MutagenNames.Describe<ISceneGetter>());`, or by name `MutagenNames.Describe("Scene.Flag")`; the optional second argument is the depth, 1 to 10 (default 3). It returns text and reads no game file; form links and records are not opened (describe the linked type itself).
+10. Copy another plugin's records into yours, byte for byte, and prove only your intended changes: `var plan = RecordCopy.Override(mod, game, donorPath, [new CopyRecord(formKey, "QUST", "EditorID"), new CopyRecord(sceneKey, "SCEN", "SceneID", Parent: questKey)]);`. Mark a quest, topic or cell copied only to hold listed children with `IsParent: true` (it needs at least one listed child). To change a copied record on purpose, change it in `mod`, then `plan.Declare(formKey, "FLTV")` (the four-letter subrecord type). `PluginWriter.Write` then splices the donor's stored bytes into the written plugin, stops the build naming the record and subrecord for any undeclared change, and prints one `BuildKit: copied N records from ...` line. A copy you change is compared with Mutagen's own write of it, so a record Mutagen writes differently from the donor stops the build even where you changed nothing. Refused: a donor's own new record, a record in a worldspace, another type, EditorID or parent than listed, a link outside the donor's masters and your plugin (`masters:` allows fewer). README.md, "Copying records", has a full example.
 
 ## 6. Inputs, outputs, exit codes, log
 

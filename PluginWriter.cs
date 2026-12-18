@@ -1,8 +1,9 @@
 // Writes a plugin the way a Starfield builder should: EFIF/MUID filled on every effect, SNAM on every dialogue topic, ONAM filled like the Creation
 // Kit (OverriddenFormsOption.Iterate; Mutagen 0.54.4 and 0.55.0 default to none, and the game then ignores edits of vanilla
 // temporary references), master flags from the open masters, masters listed in load order, one-thread writing,
-// light and medium plugins' own records in Bethesda's FE/FD FormID form, and then (when the script is present) the
-// Mutagen gap check on the written file.
+// light and medium plugins' own records in Bethesda's FE/FD FormID form, records copied with RecordCopy.Override put
+// back as the donor's bytes with the byte proof, and then (when the script is present) the Mutagen gap check on the
+// written file.
 using System.Diagnostics;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
@@ -209,6 +210,10 @@ public static class PluginWriter
             if (countBefore != countAfter)
                 Console.WriteLine($"  BuildKit: header record count set to {countAfter} (records + groups, as xEdit writes it; Mutagen wrote {countBefore})");
         }
+        // Records copied with RecordCopy.Override: the donor's stored bytes back, and the byte proof (since 0.9.0). It
+        // only replaces records, so the count above stays right. After the count, which opens the file for itself alone:
+        // that failed in the tests right after this write ("being used by another process"; a virus scanner, most likely).
+        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod));
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");

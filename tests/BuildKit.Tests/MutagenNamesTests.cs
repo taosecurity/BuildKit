@@ -80,12 +80,20 @@ public class MutagenNamesTests
     [InlineData("Scene")]
     [InlineData("ISceneGetter")]
     [InlineData(" iscenegetter ")]
+    [InlineData("Mutagen.Bethesda.Starfield.Scene")]            // a full name, as an IDE shows it (since 0.8.3)
+    [InlineData("Mutagen.Bethesda.Starfield.ISceneGetter")]
     public void NamesFindTheGetter(string name) =>
         Assert.Equal(MutagenNames.Describe<ISceneGetter>(2), MutagenNames.Describe(name, 2));
+
+    // A record class given as a Type is read as its getter, as a name is (since 0.8.3).
+    [Fact]
+    public void ARecordClassTypeIsReadAsItsGetter() =>
+        Assert.Equal(MutagenNames.Describe<ISceneGetter>(2), MutagenNames.Describe(typeof(Scene), 2));
 
     [Theory]
     [InlineData("Scene.Flag")]
     [InlineData("Scene+Flag")]
+    [InlineData("Mutagen.Bethesda.Starfield.Scene+Flag")]
     public void ANestedEnumByNameListsItsValues(string name)
     {
         var lines = Lines(MutagenNames.Describe(name));
