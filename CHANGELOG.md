@@ -66,7 +66,7 @@ BuildKit can now copy another plugin's records into yours as new records of your
 - `RecordCopy.AsNew(mod, game, donorPath, records)` takes a list of `(CopyRecord, "NewEditorId")`. It copies the donor's own new records or its overrides: top-level records, and quests with the scenes, topics, dialogue branches and lines you list. It returns the same `CopyPlan` as `Override`.
 - New: `CopyPlan.NewKey`, `CopiedRecord.DonorFormKey` and `CopiedRecord.IsNew`.
 - `IdLock.Apply` keeps the copies' FormIDs from build to build. There is no second map file.
-- `Override` gives the same bytes and prints the same line as before, apart from the first four changes below.
+- `Override` gives the same bytes and prints the same line as before, apart from the first five changes below.
 - Scripts, meshes, sounds and voice files aren't copied. README "Copies as new records" says what else is refused.
 
 ### Changed

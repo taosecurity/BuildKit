@@ -490,7 +490,9 @@ with a few placed objects: Mutagen 0.55.0 drops a quest's scenes and topics when
 
 1. List each record as `new CopyRecord(formKey, "SIG", "EditorID")`. For a scene, topic, dialogue branch, line or placed object, give
    the quest, topic or cell it sits under as `Parent:`. For a quest, topic or cell copied only to hold listed
-   children, add `IsParent: true`. The type, EditorID and parent are checked against the donor.
+   children, add `IsParent: true`. The type, EditorID and parent are checked against the donor. A quest's scenes,
+   topics and dialogue branches, a topic's lines and a cell's placed objects come along only when you list them (0.9.0
+   and 0.9.1 brought all of a quest's dialogue branches).
 2. Call `RecordCopy.Override(mod, game, donorPath, records)`. It opens the donor's masters in `game` and returns the
    mod's `CopyPlan`. Links in the copies may point only at the donor's masters and your plugin. Pass `masters:` to
    give your own list instead: fewer masters, or the donor too, which copying the donor's own records needs.
