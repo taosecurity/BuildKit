@@ -308,6 +308,8 @@ public static partial class RecordCopy
         var topics = new Dictionary<FormKey, DialogTopic>();
         var cells = new Dictionary<FormKey, Cell>();
         var copies = new List<IMajorRecordGetter>();
+        // The copies go into the mod only after every check below, so a refused call adds nothing to it.
+        var add = new List<Action>();
         // Interior cells first: a copy without its placed objects, in the same block and sub-block as in the donor.
         foreach (var (e, r) in sources.Where(s => s.Record is ICellGetter))
         {
@@ -316,19 +318,22 @@ public static partial class RecordCopy
             copy.Persistent.Clear();
             copy.Temporary.Clear();
             copy.NavigationMeshes.Clear();
-            var block = mod.Cells.Records.FirstOrDefault(b => b.BlockNumber == at.Block.BlockNumber);
-            if (block == null)
+            add.Add(() =>
             {
-                block = new CellBlock { BlockNumber = at.Block.BlockNumber, GroupType = at.Block.GroupType, LastModified = at.Block.LastModified, Unknown = at.Block.Unknown };
-                mod.Cells.Records.Add(block);
-            }
-            var sub = block.SubBlocks.FirstOrDefault(s => s.BlockNumber == at.Sub.BlockNumber);
-            if (sub == null)
-            {
-                sub = new CellSubBlock { BlockNumber = at.Sub.BlockNumber, GroupType = at.Sub.GroupType, LastModified = at.Sub.LastModified, Unknown = at.Sub.Unknown };
-                block.SubBlocks.Add(sub);
-            }
-            sub.Cells.Add(copy);
+                var block = mod.Cells.Records.FirstOrDefault(b => b.BlockNumber == at.Block.BlockNumber);
+                if (block == null)
+                {
+                    block = new CellBlock { BlockNumber = at.Block.BlockNumber, GroupType = at.Block.GroupType, LastModified = at.Block.LastModified, Unknown = at.Block.Unknown };
+                    mod.Cells.Records.Add(block);
+                }
+                var sub = block.SubBlocks.FirstOrDefault(s => s.BlockNumber == at.Sub.BlockNumber);
+                if (sub == null)
+                {
+                    sub = new CellSubBlock { BlockNumber = at.Sub.BlockNumber, GroupType = at.Sub.GroupType, LastModified = at.Sub.LastModified, Unknown = at.Sub.Unknown };
+                    block.SubBlocks.Add(sub);
+                }
+                sub.Cells.Add(copy);
+            });
             cells[e.FormKey] = copy;
             copies.Add(copy);
         }
@@ -347,14 +352,15 @@ public static partial class RecordCopy
                 copy.Scenes.Clear();
                 copy.DialogTopics.Clear();
                 copy.DialogBranches.Clear();
-                mod.Quests.Add(copy);
+                add.Add(() => mod.Quests.Add(copy));
                 quests[e.FormKey] = copy;
                 copies.Add(copy);
             }
             else
             {
                 var copy = Made<IMajorRecord>(r);
-                mod.GetTopLevelGroup(r.Registration.GetterType).AddUntyped(copy);
+                var group = mod.GetTopLevelGroup(r.Registration.GetterType);
+                add.Add(() => group.AddUntyped(copy));
                 copies.Add(copy);
             }
         }
@@ -422,6 +428,7 @@ public static partial class RecordCopy
                 : new CopiedRecord(set.Keys[e.FormKey], e.Type, newNames![e.FormKey], Path.GetFullPath(donorPath), donorMasters,
                     Links(r, nested: false).ToHashSet())
                 { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn, Localized = donor.UsingLocalization });
+        foreach (var a in add) a();
         foreach (var c in copies) plan.Snapshots[c.FormKey] = WithoutChildren(c);
         return plan;
     }

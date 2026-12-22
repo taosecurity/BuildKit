@@ -1076,6 +1076,54 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(global, copy.DialogTopics.Single().Responses.Single().ResetGlobal.FormKey);
     }
 
+    // A builder that catches the refusal and goes on must not write what was copied before it.
+    [Theory]
+    [InlineData(false, "holds no listed record")]
+    [InlineData(true, "holds no listed record")]
+    [InlineData(false, "isn't in the list")]
+    [InlineData(true, "isn't in the list")]
+    [InlineData(false, "point outside")]
+    [InlineData(true, "point outside")]
+    public void ARefusedCopyAddsNothing(bool asNew, string problem)
+    {
+        using var temp = new TempDir();
+        FormKey cell, list, quest, topic; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "a master");
+            var l = b.FormLists.AddNew("BaseList"); list = l.FormKey;
+            l.Items.Add(b.Globals.AddNew("BaseGlobal").ToLink<IStarfieldMajorRecordGetter>());
+            var q = b.Quests.AddNew("BaseQuest"); quest = q.FormKey;
+            var t = new DialogTopic(b) { EditorID = "BaseTopic" }; t.Quest.SetTo(q); q.DialogTopics.Add(t); topic = t.FormKey;
+            var c = new Cell(b) { EditorID = "BaseCell", Flags = Cell.Flag.IsInteriorCell }; cell = c.FormKey;
+            b.Cells.Records.Add(new CellBlock { GroupType = GroupTypeEnum.InteriorCellBlock, SubBlocks = [new CellSubBlock { GroupType = GroupTypeEnum.InteriorCellSubBlock, Cells = [c] }] });
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var b = game.Open("Base.esm");
+            d.FormLists.Add(b.FormLists.Single().DeepCopy());
+            d.Quests.Add(b.Quests.Single().DeepCopy());
+            d.Cells.Records.Add(b.Cells.Records.Single().DeepCopy());
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        var records = new List<CopyRecord> { new(list, "FLST", "BaseList") };
+        if (!asNew) records.Add(new(cell, "CELL", "BaseCell"));   // cells can't be copied as new
+        if (problem == "isn't in the list") records.Add(new(topic, "DIAL", "BaseTopic", quest));
+        else records.Add(new(quest, "QUST", "BaseQuest", IsParent: problem == "holds no listed record"));
+        ModKey[]? masters = problem == "point outside" ? [ModKey.FromFileName("Other.esm")] : null;
+        var e = Assert.Throws<InvalidOperationException>(() => asNew
+            ? RecordCopy.AsNew(mod, data, donor, records.Select(r => (r, "Bej" + r.EditorId)), masters)
+            : RecordCopy.Override(mod, data, donor, records, masters));
+        Assert.Contains(problem, e.Message);
+        Assert.Empty(mod.EnumerateMajorRecords());
+        Assert.Empty(mod.Cells.Records);
+        Assert.Null(RecordCopy.PlanFor(mod));
+    }
+
     // A copy keeps the donor's record header, so a header field the builder set isn't a change to its subrecords.
     [Fact]
     public void ACopyWhoseFormVersionTheBuilderSetIsWritten()
