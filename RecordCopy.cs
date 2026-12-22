@@ -550,10 +550,15 @@ public static class RecordCopy
                         .FirstOrDefault(i => i >= kept.Count || i >= mineKept.Count || kept[i].Sig != mineKept[i].Sig, -1);
                     if (at >= 0)
                     {
+                        if (at < kept.Count && kept[at].Sig is var lost && mine.All(s => s.Sig != lost))
+                            throw new InvalidOperationException($"{name}: Mutagen's write has no {GameData.Printable(lost)}, which {donorName} has. If you took it out of the copy, declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(lost)}\"). " +
+                                "If you didn't, Mutagen can't write that field, and a copy you change or declare anything in would lose it: leave this copy as the donor has it");
                         string Sig(List<(string Sig, byte[] Data)> l) => at < l.Count ? GameData.Printable(l[at].Sig) : "nothing";
                         throw new InvalidOperationException($"{name}: Mutagen's write has {Sig(mineKept)} where {donorName} has {Sig(kept)} " +
                             $"(undeclared subrecord {at + 1}); declare the subrecord with CopyPlan.Declare if the change is meant");
                     }
+                    foreach (var lost in ds.Select(s => s.Sig).Where(s => declared.Contains(s) && mine.All(m => m.Sig != s)))
+                        notes.Add($"  BuildKit: note: {name}: {GameData.Printable(lost)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
                     var k = 0;
                     var seen = new Dictionary<string, int>();
                     foreach (var (sig, data) in mine)

@@ -638,10 +638,19 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         data.Open("Base.esm");
         var mod = NewMod();
         var entry = new CopyRecord(swap, "LMSW", "BaseSwap");
-        if (asNew) RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(entry, "BejSwap")]);
-        else RecordCopy.Override(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [entry]);
-        Assert.Contains("REFL holds a link to 000800:DonorFE.esm that Mutagen doesn't list",
+        var plan = asNew ? RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(entry, "BejSwap")])
+            : RecordCopy.Override(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [entry]);
+        var message = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message;
+        Assert.Contains("REFL holds a link to 000800:DonorFE.esm that Mutagen doesn't list", message);
+        if (asNew) return;
+        // Declaring alone isn't enough, since the link would still point nowhere; the way out the message names works.
+        Assert.Contains("set another FormID there in the copy and declare it", message);
+        plan.Declare(swap, "REFL");
+        Assert.Contains("REFL links into a master Out.esm doesn't list",
             Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message);
+        mod.LayeredMaterialSwaps.Single().REFL = Refl(swap.ID);
+        var path = PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck);
+        Assert.Equal(swap.ID, BitConverter.ToUInt32(Stored(path, "BaseSwap").Subrecords().Single(s => s.Sig == "REFL").Data, 8));
     }
 
     [Theory]
@@ -1076,5 +1085,75 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var mod = NewMod();
         RecordCopy.Override(mod, data, donor, [new CopyRecord(addon, "ARMA", "SecondAddon")]);
         Assert.Equal([bone.ID], Values(Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "SecondAddon"), "BNAM"));   // Second.esm is the only master
+    }
+
+    // An effect the builder adds to a copied spell needs a MUID like any other; the donor's own effects stay as they are.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEffectAddedToACopiedSpellGetsItsMuid(bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey effect, spell;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            effect = b.MagicEffects.AddNew("BaseEffect").FormKey;
+            var s = b.Spells.AddNew("BaseSpell"); spell = s.FormKey;
+            s.Effects.Add(Effects.New(effect.ToLink<IMagicEffectGetter>(), 1));   // no MUID: made with another tool
+            PluginWriter.Write(b, temp.Path, game, new WriteOptions { GapCheck = false, FixEffects = false });
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Spells.Add(game.Open("Base.esm").Spells.Single().DeepCopy());
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, FixEffects = false });
+        }
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        var mod = NewMod();
+        var (donor, entry) = (Path.Combine(temp.Path, "Donor.esm"), new CopyRecord(spell, "SPEL", "BaseSpell"));
+        var plan = asNew ? RecordCopy.AsNew(mod, data, donor, [(entry, "BejSpell")]) : RecordCopy.Override(mod, data, donor, [entry]);
+        string Write() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck);
+        string[] Sigs(string path) => RawPlugin.Read(path).Records().Single(r => r.Type == "SPEL").Subrecords().Select(s => s.Sig).ToArray();
+        Assert.DoesNotContain("MUID", Sigs(Write()));
+
+        var copy = mod.Spells.Single();
+        copy.Effects.Add(Effects.New(effect.ToLink<IMagicEffectGetter>(), 2));
+        foreach (var sig in new[] { "EFID", "EFIT", "EFIF" }) plan.Declare(copy.FormKey, sig);
+        Assert.Contains("MUID", Assert.Throws<InvalidOperationException>(Write).Message);
+        plan.Declare(copy.FormKey, "MUID");
+        Assert.Equal(2, Sigs(Write()).Count(s => s == "MUID"));
+    }
+
+    // Mutagen has no field for these, so its write of a changed copy leaves them out.
+    [Theory]
+    [InlineData("IPCT", "NAM2")]
+    [InlineData("IPCT", "NAM3")]
+    [InlineData("AVMD", "GNAM")]
+    public void AChangedCopyNeverLosesAFieldMutagenDoesNotHaveWithoutAWord(string type, string sig)
+    {
+        using var temp = new TempDir();
+        FormKey target, holder; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Fields.esm", PluginStyle.Full, "test", "donor");
+            target = d.Globals.AddNew("DonorTarget").FormKey;
+            holder = type == "IPCT" ? d.Impacts.AddNew("DonorHolder").FormKey : d.ActorValueModulations.AddNew("DonorHolder").FormKey;
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var raw = RawPlugin.Read(donor);
+        var r = raw.ByFormId()[holder.ID];
+        raw.Splice(new Dictionary<uint, RawRecord> { [holder.ID] = r.WithSubrecords(r.Subrecords().Append((sig, BitConverter.GetBytes(target.ID)))) });
+        raw.Write(donor);
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(holder, type, "DonorHolder"), "BejHolder"), (new CopyRecord(target, "GLOB", "DonorTarget"), "BejTarget")]);
+        plan.Declare(plan.NewKey("BejHolder"), "MODL");
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck));
+        Assert.Contains($"Mutagen's write has no {sig}, which Fields.esm has", e.Message);
+        Assert.Contains("Mutagen can't write that field", e.Message);
+        plan.Declare(plan.NewKey("BejHolder"), sig);
+        Assert.Contains($"{sig} is declared and Mutagen's write has none", Printed(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)));
     }
 }

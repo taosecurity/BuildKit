@@ -507,7 +507,7 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
         Assert.Contains($"FLST {f.List2} (BaseList2): Mutagen's write has LNAM where Donor.esm has ANAM (undeclared subrecord 3); declare the subrecord with CopyPlan.Declare", e.Message);
         // A removed subrecord.
         e = Stopped((m, _) => m.FormLists.Single().Items.Clear(), list2);
-        Assert.Contains("Mutagen's write has ANAM where Donor.esm has LNAM (undeclared subrecord 2)", e.Message);
+        Assert.Contains($"Mutagen's write has no LNAM, which Donor.esm has. If you took it out of the copy, declare it with CopyPlan.Declare({f.List2}, \"LNAM\")", e.Message);
         // Changed record flags.
         e = Stopped((m, _) => m.Globals.Single().MajorRecordFlagsRaw |= 0x800, SharedRec);
         Assert.Contains("record flags are 00000000 in Donor.esm and 00000800 in Mutagen's write", e.Message);

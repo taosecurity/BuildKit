@@ -9,7 +9,7 @@ BuildKit can now copy another plugin's records into yours as new records of your
 - `RecordCopy.AsNew(mod, game, donorPath, records)` takes a list of `(CopyRecord, "NewEditorId")`. It copies the donor's own new records or its overrides: top-level records, and quests with the scenes, topics, dialogue branches and lines you list. It returns the same `CopyPlan` as `Override`.
 - New: `CopyPlan.NewKey`, `CopiedRecord.DonorFormKey` and `CopiedRecord.IsNew`.
 - `IdLock.Apply` keeps the copies' FormIDs from build to build. There is no second map file.
-- `Override` gives the same bytes and prints the same line as before, apart from the first two changes below.
+- `Override` gives the same bytes and prints the same line as before, apart from the first four changes below.
 - Scripts, meshes, sounds and voice files aren't copied. README "Copies as new records" says what else is refused.
 
 ### Changed
@@ -17,6 +17,8 @@ BuildKit can now copy another plugin's records into yours as new records of your
 - `RecordCopy.Override` copies a quest without its dialogue branches (DLBR), as it does without its scenes and topics, and takes a branch you list under its quest. Before, a copied quest brought all its branches along, and a listed branch was refused.
 - `RecordCopy.Override` renumbers the links Mutagen doesn't list (in reflection data and a few fields; README "Copying records" names them all) when your plugin lists a master at another place than the donor does. Before, such a link silently pointed at another plugin's record. The build stops when such a link points at a plugin that isn't one of your plugin's masters. A number in reflection data that equals a link's FormID is left alone.
 - `RecordCopy.Override` and `IdLock.Apply` also handle an armor addon's bone modifiers (BNAM), which Mutagen leaves out when it lists or changes links. Before, an armor addon could point at the wrong record after `IdLock` moved one of your own bone modifiers, or when your plugin lists the modifier's master at another place than the donor does.
+- `Effects.FixAll` (and so `PluginWriter.Write`) also fills the MUID of an effect you add to a copied spell, enchantment or ingestible, and the build asks you to declare MUID. Before, the added effect was written without one, and such an effect never applies in the game.
+- When a changed copy would lose a subrecord, the build's message now names it and says that Mutagen may be unable to write it (an impact's NAM2 and NAM3, an AVMD record's GNAM). If you declare it, the build prints a note.
 - `Quests.Fragments` refuses a quest copied with `RecordCopy.AsNew` that still has its donor's stage fragments, or whose fragment script would get the donor's script name.
 - `Quests.Scene` gives a new scene the number after the quest's highest scene number. Before, it used the number of scenes, which is the same unless scenes are missing.
 - `Quests.Scene` refuses an end stage above 32767 before it adds any record. Before, it threw `OverflowException` after adding some.

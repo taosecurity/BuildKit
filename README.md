@@ -324,7 +324,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 |---|---|---|
 | `OverriddenForms` | `Iterate` | Fill the header's ONAM list like the Creation Kit. Mutagen's own default (0.54.4 and 0.55.0) writes none, and the game then ignores a plugin's edits of temporary references in its masters' cells. |
 | `Deterministic` | `true` | Write on one thread. With parallel writing, Mutagen can number a localized plugin's strings differently on every run. |
-| `FixEffects` | `true` | Run `Effects.FixAll` before writing. Records copied with `RecordCopy.Override` or `AsNew` are left alone. |
+| `FixEffects` | `true` | Run `Effects.FixAll` before writing. A record copied with `RecordCopy.Override` or `AsNew` is left alone unless you added an effect without a MUID to it; the build then asks you to declare MUID too. |
 | `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM, and topics copied with `RecordCopy.Override` or `AsNew`, are left alone. |
 | `BethesdaFormIds` | `true` | Store a light or medium plugin's own new records in Bethesda's `FE` / `FD` form (see below). |
 | `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
@@ -512,7 +512,8 @@ or a localized plugin of yours: a localized plugin stores its text as string IDs
 copy kept as the donor's bytes would show wrong text. Copy only between unlocalized plugins.
 
 Scenes, topics, lines and placed objects go under their parent in the donor's order, whatever order you list them in
-(the game checks a topic's lines in their order). `FixEffects` and `FixDialogSubtypes` leave copies alone. Records
+(the game checks a topic's lines in their order). `FixDialogSubtypes` leaves copies alone, and so does
+`FixEffects` unless you add an effect: declare MUID with the effect's other subrecords (EFID, EFIT, EFIF). Records
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
 A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself, like every other link:
@@ -528,6 +529,10 @@ Mutagen doesn't count these links when it lists your plugin's masters, so when o
 build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
 still holds the donor's FormID.
+
+Mutagen can't write three of these fields at all: an impact's NAM2 and NAM3, and the GNAM of an AVMD record. A copy you
+don't change keeps them. A copy you change would lose them, so the build stops and says so; if you declare the field
+anyway, the copy is written without it and the build prints a note.
 
 Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
 differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
