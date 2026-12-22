@@ -295,6 +295,7 @@ public static class PluginWriter
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(Old(f))!);
                     WhenFree(() => File.Copy(Target(f), Old(f), true));
+                    File.SetAttributes(Old(f), FileAttributes.Normal);   // a read-only copy couldn't be deleted
                 }
                 WhenFree(() => File.Move(Path.Combine(written, f), Target(f), true));
                 moved.Add(f);

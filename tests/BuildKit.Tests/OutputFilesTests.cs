@@ -114,6 +114,33 @@ public class OutputFilesTests(ITestOutputHelper output)
         Assert.Equal(before, Files(t));
     }
 
+    // Source control can make files read-only. The build stops there, names the file and leaves nothing behind.
+    [Theory]
+    [InlineData("Out.esm")]
+    [InlineData("Strings/Out_en.STRINGS")]
+    [InlineData("Strings/Out_en.DLSTRINGS")]   // the first that is moved into place
+    public void AReadOnlyFileIsNamedAndAllFilesStay(string file)
+    {
+        if (!OnWindows(file)) return;
+        using var t = new TempDir();
+        Write(t, NewMod(true));
+        var before = Files(t);
+        var path = Path.GetFullPath(Path.Combine(t.Path, "out", file));
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            var (e, text) = Stopped<IOException>(() => Write(t, NewMod(true, "Second")));
+            Assert.Contains($"{path} couldn't be replaced", e.Message);
+            Assert.Contains("If it is read-only, make it writable", e.Message);
+            Assert.DoesNotContain("couldn't be deleted", text);
+            Assert.Equal(before, Files(t));
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(t.Path, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        }
+    }
+
     // The same on every system: the plugin comes last, and a folder has its name, so the string files must go back.
     [Theory]
     [InlineData(true)]
