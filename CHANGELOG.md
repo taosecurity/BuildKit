@@ -7,7 +7,7 @@
 This is a fix release for plugins with a very large list in their header. The docs also say what to do when you add a line under a copied dialogue topic.
 
 - `GameData.HeaderMasters`, and what reads a plugin's masters through it, now reads a header that holds an XXXX large field (a list too long for the normal field size).
-- README "Copying records" and AGENTS.md task 10: a copied topic keeps the donor's line list. A builder that adds its own line under a copied topic adds it to `TopicInfoList` and declares `TIFL` and `TIFC`. The library code for copies is unchanged.
+- README "Copying records" and AGENTS.md task 10: a copied topic keeps the donor's line list. A builder that adds its own line under a copied topic adds it to `TopicInfoList` and declares `TIFL` and `TIFC`, and leaves a topic that has no list without one. The library code for copies is unchanged.
 
 ### Example
 
