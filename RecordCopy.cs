@@ -562,7 +562,9 @@ public static partial class RecordCopy
                 var leftOut = new HashSet<string>();   // declared, as the message below says
                 foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig)))
                 {
-                    var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
+                    // The old form of script data (object format 1) has the FormID before the alias, where LinkCanSit expects none.
+                    var old = sig == "VMAD" && data.Length > 2 && data[2] == 1;
+                    var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Where(s => old || LinkCanSit(sig, data, s)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
                     var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
                     if (!inMaster && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
                     if (declared.Contains(sig)) { leftOut.Add(sig); continue; }

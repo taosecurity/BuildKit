@@ -211,6 +211,17 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    // The type and status bytes of a script's property, with the letters before them, look like a FormID of the donor's
+    // second master ("st", 1, 1 = 01017473), and that master moves. The property holds no record.
+    [Fact]
+    public void ScriptWithoutALinkThatMovesCopies()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        byte[] data = [6, 0, 2, 0, 1, 0, 1, 0, (byte)'S', 0, 1, 0, 4, 0, .. "Test"u8, 1, 1, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0];
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("CELL", "empty object", [("VMAD", data)], 0, [])], "override")));
+    }
+
     // An alias number or a package data index in a condition is no record, on every type and in every component that has
     // conditions. GetValue's actor value (14) is a record there too, as Mutagen has it, and a small one is common.
     [Theory]
