@@ -245,6 +245,27 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
     }
 
     [Fact]
+    public void ARecordAlreadyCopiedAsAnOverrideCanBeCopiedAsNewToo()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        game.Open("Donor.esm");
+        var mod = NewMod();
+        ModKey[] masters = [f.BaseGlobal.ModKey, f.Global.ModKey];
+        var entry = new CopyRecord(f.BaseList, "FLST", "BaseList");
+        var plan = RecordCopy.Override(mod, game, f.DonorPath, [entry], masters);
+        mod.FormLists.Single().Items.Clear();   // a change to the override doesn't reach the new copy, made from the donor
+        plan.Declare(f.BaseList, "LNAM");
+        RecordCopy.AsNew(mod, game, f.DonorPath, [(entry, "BejBaseList"), GlobalRec]);
+        var path = PluginWriter.Write(mod, temp.Path, game, new WriteOptions { GapCheck = false, Masters = masters });
+        using var back = game.OpenPlugin(path);
+        Assert.Empty(back.FormLists.Single(l => l.FormKey == f.BaseList).Items);
+        Assert.Equal([plan.NewKey("BejGlobal")], back.FormLists.Single(l => l.FormKey == plan.NewKey("BejBaseList")).Items.Select(i => i.FormKey));
+        // An override of the same record is still made only once.
+        Assert.Contains("is already in Out.esm", Assert.Throws<InvalidOperationException>(() => RecordCopy.Override(mod, game, f.DonorPath, [entry], masters)).Message);
+    }
+
+    [Fact]
     public void TheIdLockFileKeepsTheCopiesFormIds()
     {
         using var temp = new TempDir();

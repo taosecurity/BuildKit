@@ -253,8 +253,9 @@ public static class RecordCopy
             copy.EditorID = newNames![r.FormKey];
             return copy;
         }
+        // Only an override takes the donor record's own FormKey; a new copy has one of its own.
         var already = mod.EnumerateMajorRecords().Select(r => r.FormKey).ToHashSet();
-        var taken = sources.FirstOrDefault(s => already.Contains(s.Entry.FormKey));
+        var taken = sources.FirstOrDefault(s => set == null && already.Contains(s.Entry.FormKey));
         if (taken.Entry != null) throw new InvalidOperationException($"{Name(taken.Entry)} is already in {mod.ModKey.FileName}; copy it before changing it, and only once");
 
         var quests = new Dictionary<FormKey, Quest>();
