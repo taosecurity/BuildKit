@@ -653,6 +653,43 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(swap.ID, BitConverter.ToUInt32(Stored(path, "BaseSwap").Subrecords().Single(s => s.Sig == "REFL").Data, 8));
     }
 
+    // Mutagen doesn't list the link, so nothing makes the donor a master although the builder allowed links to it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnlistedLinkIntoTheDonorAsksForTheDonorAsAMaster(bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey swap;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            swap = b.LayeredMaterialSwaps.AddNew("BaseSwap").FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        ModKey[] masters = [swap.ModKey, ModKey.FromFileName("Donor.esm")];
+        using (var game = new GameData(temp.Path))
+        {
+            var s = game.Open("Base.esm").LayeredMaterialSwaps.Single().DeepCopy(); s.REFL = Refl(0x01000800);
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Globals.AddNew("DonorGlobal");
+            d.LayeredMaterialSwaps.Add(s);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        foreach (var m in masters) data.Open(m.FileName);
+        var mod = NewMod();
+        var (donorPath, entry) = (Path.Combine(temp.Path, "Donor.esm"), new CopyRecord(swap, "LMSW", "BaseSwap"));
+        if (asNew) RecordCopy.AsNew(mod, data, donorPath, [(entry, "BejSwap")], masters);
+        else RecordCopy.Override(mod, data, donorPath, [entry], masters);
+        var message = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message;
+        Assert.Contains("REFL holds a link to 000800:Donor.esm that Mutagen doesn't list", message);
+        Assert.Contains("name it as a master in WriteOptions.Masters", message);
+        // The way out the message names works, and keeps the link.
+        var path = PluginWriter.Write(mod, temp.Path, data, new WriteOptions { GapCheck = false, Masters = masters });
+        Assert.Equal(0x01000800u, BitConverter.ToUInt32(RawPlugin.Read(path).Records().Single().Subrecords().Single(s => s.Sig == "REFL").Data, 8));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

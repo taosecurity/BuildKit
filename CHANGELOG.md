@@ -13,6 +13,7 @@ BuildKit can now change one field of a record of the game itself, and warns abou
 
 - A changed copy of a record that Mutagen writes differently from the donor on its own (a package's data inputs, a quest's next alias ID) now needs only your own change declared. A change inside the part Mutagen moved may still stop the build, which names what to declare.
 - A changed copy keeps a field Mutagen can't write, such as an impact's NAM2 and NAM3 or an AVMD record's GNAM. Before, the build stopped.
+- When a link that Mutagen doesn't list points at one of the donor's own records, the message that stops the build now names `WriteOptions.Masters` as a way to keep the link. Before, it named only ways to replace the link or copy its target.
 - A builder that uses none of this gets the same bytes as with 0.10.0, apart from the links under Fixed.
 
 ### Example

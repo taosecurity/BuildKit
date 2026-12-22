@@ -510,7 +510,8 @@ public static partial class RecordCopy
                     if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var raw = d.Subrecords();
-                // The one text field in xEdit's definitions that Mutagen 0.55.0 doesn't read. Starfield.esm and its DLCs have none.
+                // A text field that Mutagen 0.55.0 doesn't read. Starfield.esm and its DLCs have none, and none of the 173 plugins
+                // checked for 0.10.1 has the others in xEdit's definitions (FULL in CLFM, COBJ and LCRT).
                 if (tables != null && d.Type == "TERM" && raw.Any(s => s.Sig == "ATTX"))
                     throw new InvalidOperationException($"{name}: its activate text (ATTX) is a string ID that Mutagen can't read, so a copy would show wrong text; change this terminal in the Creation Kit or xEdit");
                 var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), o.Subrecords(), tables, name, donorName, notes);
@@ -528,8 +529,9 @@ public static partial class RecordCopy
                         var to = ourForms(c.Set?.Keys.TryGetValue(link, out var copied) == true ? copied : link);
                         if (to == null && !declared.Contains(sig))
                             throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds a link to {link} that Mutagen doesn't list, and {from.FileName} isn't one of {outName}'s masters ({string.Join(", ", writtenMasters)}); " +
-                                (c.DonorMasters.Contains(from) ? "name it as a master in WriteOptions.Masters" : c.IsNew ? "list that record too"
-                                    : $"set another FormID there in the copy and declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")"));
+                                (c.DonorMasters.Contains(from) ? "name it as a master in WriteOptions.Masters"
+                                    : c.IsNew ? "list that record too, or, to link to the donor's, name it as a master in WriteOptions.Masters"
+                                    : $"name it as a master in WriteOptions.Masters to keep the link, or set another FormID there in the copy and declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")"));
                         (unlisted[v], unlistedLinks[v]) = (to, link);
                     }
                 if (c.Set != null)
