@@ -116,7 +116,9 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
   file or records involved; let them reach your `Main` so the builder exits non-zero.
 - Log: BuildKit writes its decisions to standard output, one line each, starting `  BuildKit:` (fields filled,
   FormIDs changed, group headers zeroed) or `  gap check:`. The `ID lock:` line is the summary your own program
-  prints from `IdLock.Apply`. To keep a log, redirect it:
+  prints from `IdLock.Apply`. Warnings go to standard error: `BuildKit: WARNING:` (text that may not fit on the
+  screen), `BuildKit:` about a problem finding a plugin or its string tables, and `gap check:` when the check
+  didn't run or sf-mod-check is old. To keep a log of both, redirect them:
   `dotnet run > build.log 2>&1`.
 
 ## 7. Limits

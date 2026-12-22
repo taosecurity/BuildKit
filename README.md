@@ -579,6 +579,9 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   RPLI), a race's morph race (NAM8), a package's keywords (KWDA), a package or vendor location of type 16 (PLDT, PLVD),
   and the parameters of a condition that uses aliases or calls GetGamePlayOptionCurrentValue (CTDA).
 
+One case is left: such a condition parameter that is a record of the donor's first master isn't renumbered when your
+plugin lists that master at another place. Nearly every plugin lists Starfield.esm first, so this is rare.
+
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
@@ -903,9 +906,10 @@ an alias made by `Quests.ForcedAlias` and the others keeps its own ID, and fragm
 ## What BuildKit prints
 
 BuildKit writes what it changed to standard output, one line per decision, each starting `  BuildKit:` (for example
-EFIF/MUID filled, Bethesda fields filled, group headers zeroed) or `  gap check:`. The Example above shows a real run. A problem it can't fix is thrown as
-an exception whose message names the file or records involved. To keep a log of a build, redirect your
-builder's output: `dotnet run > build.log 2>&1`.
+EFIF/MUID filled, Bethesda fields filled, group headers zeroed) or `  gap check:`. The Example above shows a real run. Warnings go to
+standard error, such as the `BuildKit: WARNING:` lines about text that may not fit on the screen. A problem it can't fix is thrown as
+an exception whose message names the file or records involved. To keep a log of a build, redirect both
+outputs of your builder: `dotnet run > build.log 2>&1`.
 
 Write one plugin at a time: the `BethesdaFormIds` switch lives in a setting Mutagen shares across the process, so
 don't call `PluginWriter.Write` from several threads at once.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.1 (unreleased)
+## 0.10.1 (2026-12-22)
 
 ### What's new
 
@@ -30,7 +30,7 @@ To update a builder, change the BuildKit package version to 0.10.1 and rebuild.
 
 ### Fixed
 
-- `RecordCopy` now renumbers more links that Mutagen doesn't list, when your plugin lists a master at another place than the donor does. In placed objects and people: the Ship Arrival target (XSAD), snap links (XSL1), volume data (XVL2) and a placed person's GNAM, HNAM and JNAM. In other records: a legendary item's cost lists and disallowed keywords (FNAM, KNAM, JNAM and INAM), an NPC's race overrides (ONA2, such as its unarmed weapon) and package lists (OCOR, GWOR, RCLR, RPLD and RPLI), a race's NAM8, a package's keywords (KWDA), locations of type 16 (PLDT and PLVD), and the parameters of conditions that use aliases or call GetGamePlayOptionCurrentValue. Before, such a link kept the donor's number and pointed at the wrong record, with no message. 0.9.1 and 0.10.0 have this bug (0.9.0, the first version with `Override`, wasn't tested). If you copied such a record with one of them, rebuild with 0.10.1.
+- `RecordCopy` now renumbers more links that Mutagen doesn't list, when your plugin lists a master at another place than the donor does. In placed objects and people: the Ship Arrival target (XSAD), snap links (XSL1), volume data (XVL2) and a placed person's GNAM, HNAM and JNAM. In other records: a legendary item's cost lists and disallowed keywords (FNAM, KNAM, JNAM and INAM), an NPC's race overrides (ONA2, such as its unarmed weapon) and package lists (OCOR, GWOR, RCLR, RPLD and RPLI), a race's NAM8, a package's keywords (KWDA), locations of type 16 (PLDT and PLVD), and the parameters of conditions that use aliases or call GetGamePlayOptionCurrentValue. Before, such a link kept the donor's number and pointed at the wrong record, with no message. 0.9.1 and 0.10.0 have this bug (0.9.0, the first version with `Override`, wasn't tested). If you copied such a record with one of them, rebuild with 0.10.1. One case is left: a parameter of such a condition that is a record of the donor's first master isn't renumbered when your plugin lists that master at another place.
 - Copying a snap template (STMP) without a BNAM field, as nearly all of the game's are, or a weather without NAM4 no longer stops the build with "Nullable object must have a value".
 
 ## 0.10.0 (2026-12-22)
