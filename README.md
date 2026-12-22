@@ -516,7 +516,8 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
 A few links aren't known to Mutagen: those in reflection data (REFL, for example in weapons, activators and material
-swaps), an impact's NAM3, a line's TPIC, and a destructible object's DSDL and the curve tables in its DAMC. Since
+swaps; the RDIF of weather settings, atmospheres, image spaces and sun presets; the PTCL of impacts and projectiles),
+an impact's NAM3, a line's TPIC, and a destructible object's DSDL and the curve tables in its DAMC. Since
 0.10.0 BuildKit renumbers them itself, like every other link. Mutagen doesn't count them when it lists your plugin's
 masters, so when only such a link needs a master, the build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
@@ -545,7 +546,7 @@ from its overrides. Have the donor author's permission first.
 - **Changing a copy** works as with `Override`: change it in `mod` and `Declare` the subrecord. A declared copy is
   compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
   real base form needed BUO4 and BODV besides its own).
-- **A FormID Mutagen doesn't list.** The links named above (REFL, NAM3, TPIC, DSDL, DAMC) follow the copies too. At
+- **A FormID Mutagen doesn't list.** The links named above (reflection data, NAM3, TPIC, DSDL, DAMC) follow the copies too. At
   any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link,
   and names every one in that subrecord. If they are only numbers, `Declare` the subrecord. If one is a link, set your
   own FormID there in the copy and `Declare` it. In six

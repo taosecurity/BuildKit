@@ -34,6 +34,9 @@ public sealed record CopiedRecord(FormKey FormKey, string Type, string? EditorId
     public bool IsNew => Set != null;
 
     internal CopySet? Set { get; init; }
+
+    /// <summary>A new record of the donor's own, which shows how the donor stores its FormIDs; a null key when it has none.</summary>
+    internal FormKey DonorOwn { get; init; }
 }
 
 /// <summary>The records one RecordCopy.AsNew call copied together: links between them follow the copies.</summary>
@@ -379,13 +382,14 @@ public static class RecordCopy
             throw new InvalidOperationException($"{bad.Count} links in the copies point outside {string.Join(", ", allowed.Select(m => m.FileName.String))} and {mod.ModKey.FileName}:\n  " + string.Join("\n  ", bad.Distinct()));
 
         var plan = plans.GetValue(mod, _ => new CopyPlan());
+        var donorOwn = list.Select(e => e.FormKey).Concat(all.Keys).FirstOrDefault(k => k.ModKey == donor.ModKey);
         foreach (var (e, r) in sources)
-            plan.Add(set == null
+            plan.Add((set == null
                 ? new CopiedRecord(e.FormKey, e.Type, e.EditorId, Path.GetFullPath(donorPath), donorMasters,
                     r.EnumerateFormLinks().Where(l => !l.IsNull).Select(l => l.FormKey).ToHashSet())
                 : new CopiedRecord(set.Keys[e.FormKey], e.Type, newNames![e.FormKey], Path.GetFullPath(donorPath), donorMasters,
                     r.EnumerateFormLinks(iterateNestedRecords: false).Where(l => !l.IsNull).Select(l => l.FormKey).ToHashSet())
-                { DonorFormKey = e.FormKey, Set = set });
+                { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn });
         foreach (var c in copies) plan.Snapshots[c.FormKey] = WithoutChildren(c);
         return plan;
     }
@@ -448,14 +452,12 @@ public static class RecordCopy
             if (fromDonor.Any(c => !c.IsNew)) donorNames.Add(donorName);
             if (fromDonor.Any(c => c.IsNew)) newDonorNames.Add(donorName);
             var theirs = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet()).ByFormId();
-            var theirForms = Forms(fromDonor.Key, game);
-            var theirNewForms = fromDonor.Any(c => c.IsNew) ? DonorForms(fromDonor.Key, theirForms, fromDonor, theirs) : theirForms;
+            var forms = DonorForms(fromDonor.Key, Forms(fromDonor.Key, game), fromDonor.First(), theirs);
             var watchedForms = new Dictionary<CopySet, Dictionary<uint, FormKey>>();
             foreach (var c in fromDonor)
             {
                 var name = $"{c.Type} {c.FormKey}{(c.EditorId == null ? "" : $" ({GameData.Printable(c.EditorId)}{(c.IsNew ? $", copied from {c.DonorFormKey}" : "")})")}";
                 if (!c.IsNew && !c.DonorMasters.Contains(c.FormKey.ModKey)) throw new InvalidOperationException($"{name}: {c.FormKey.ModKey.FileName} isn't one of {donorName}'s masters");
-                var forms = c.IsNew ? theirNewForms : theirForms;
                 var donorFid = forms(c.DonorFormKey)!.Value;
                 var ourFid = ourForms(c.FormKey) ?? throw new InvalidOperationException(
                     $"{name}: its master {c.FormKey.ModKey.FileName} isn't in {outName}'s masters ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
@@ -630,20 +632,14 @@ public static class RecordCopy
     // The FormIDs a donor stores, its own new records' included. A light or medium plugin stores those either in
     // Bethesda's form (FE or FD and its place after its light or medium masters, as the Creation Kit does) or as a full
     // plugin would; Mutagen assumes one of the two by the plugin's name. A record of the donor's own found in the file
-    // decides: a copied one, or any other when only its overrides are copied.
-    static Func<FormKey, uint?> DonorForms(string path, Func<FormKey, uint?> forms, IEnumerable<CopiedRecord> copies, Dictionary<uint, RawRecord> stored)
+    // decides (CopiedRecord.DonorOwn); stored holds the records of the copied types.
+    static Func<FormKey, uint?> DonorForms(string path, Func<FormKey, uint?> forms, CopiedRecord copy, Dictionary<uint, RawRecord> stored)
     {
-        var self = ModKey.FromFileName(Path.GetFileName(path));
-        var news = copies.Where(c => c.IsNew).ToList();
-        var own = news.Select(c => c.DonorFormKey).FirstOrDefault(k => k.ModKey == self);
-        if (own.IsNull)
-        {
-            own = news.SelectMany(c => c.Set!.Watched).FirstOrDefault(k => k.ModKey == self);
-            if (own.IsNull) return forms;
-            stored = RawPlugin.Read(path).ByFormId();
-        }
+        var (own, masters) = (copy.DonorOwn, copy.DonorMasters);
+        if (own.IsNull || stored.ContainsKey(forms(own)!.Value)) return forms;
+        stored = RawPlugin.Read(path).ByFormId();
         if (stored.ContainsKey(forms(own)!.Value)) return forms;
-        var masters = news[0].DonorMasters;
+        var self = own.ModKey;
         foreach (var (style, marker) in new[] { (MasterStyle.Small, 0xFEu), (MasterStyle.Medium, 0xFDu) })
         {
             var place = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 == marker);
@@ -674,12 +670,16 @@ public static class RecordCopy
     // Whether a stored FormID is of the plugin whose record 0 is stored as first (FE and FD plugins share a first byte).
     static bool IsFrom(uint formId, uint first) => (formId & ((first >> 24) switch { 0xFE => 0xFFFFF000, 0xFD => 0xFFFF0000, _ => 0xFF000000 })) == first;
 
+    // Whether a subrecord holds reflection data, which starts with BETH: REFL, the RDIF of weather settings, atmospheres,
+    // image spaces and sun presets, and the PTCL of particle systems (impacts, projectiles).
+    static bool IsReflection(byte[] data) => data.AsSpan().StartsWith("BETH"u8);
+
     // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes or doesn't list as a link: in
-    // reflection data (REFL) after the type FFFFFF0D, in an impact's NAM3 (an explosion), a line's TPIC (a topic), and a
+    // reflection data after the type FFFFFF0D, in an impact's NAM3 (an explosion), a line's TPIC (a topic), and a
     // destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table).
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
-        (_, "REFL") => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D,
+        _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D,
         ("IPCT", "NAM3") or ("INFO", "TPIC") or (_, "DSDL") => at == 0,
         (_, "DAMC") => at % 12 == 8,
         _ => false,
@@ -694,13 +694,13 @@ public static class RecordCopy
     // last two letters with its type and status 1 make a FormID of a plugin with one master ("st", 1, 1 = 01017473).
     // A condition (CTDA) is made of 4-byte fields, and the first is the operator byte with padding that can hold anything.
     // Measured on five real plugins: every link to a record of 800 or more sat at such a place (14,859 places in all),
-    // and none of the 1,096 other matches in the two did. In reflection data (REFL) a link always follows its type: in five
-    // real plugins all 4,853 own-numbered values there were records, and the 15,111 matches elsewhere were other data.
+    // and none of the 1,096 other matches in the two did. In reflection data a link always follows its type: in five
+    // real plugins all 4,853 own-numbered values there in REFL were records, and the 15,111 matches elsewhere were other data.
     static bool LinkCanSit(string sig, byte[] data, int at) => sig switch
     {
         "VMAD" => at >= 4 && data[at - 4] == 0 && data[at - 3] == 0,
         "CTDA" => at > 0 && at % 4 == 0,
-        "REFL" => false,   // but at the places of UnlistedLinkSits
+        _ when IsReflection(data) => false,   // but at the places of UnlistedLinkSits
         _ => true,
     };
 
@@ -715,7 +715,7 @@ public static class RecordCopy
     {
         byte[]? r = null;
         for (var s = 0; s + 4 <= a.Length; s++)
-            if ((UnlistedLinkSits(type, sig, a, s) ? unlisted : sig == "REFL" ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            if ((UnlistedLinkSits(type, sig, a, s) ? unlisted : IsReflection(a) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
             {
                 if (to is not uint t) return null;
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);

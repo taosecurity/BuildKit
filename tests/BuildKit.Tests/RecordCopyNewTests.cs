@@ -610,8 +610,10 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(3, back.EnumerateMajorRecords().Select(r => r.FormKey).Distinct().Count());
     }
 
-    [Fact]
-    public void AnOverrideOfALightDonorIsCheckedForTheDonorsOwnFormIdsToo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOverrideOfALightDonorIsCheckedForTheDonorsOwnFormIdsToo(bool asNew)
     {
         using var temp = new TempDir();
         FormKey swap;
@@ -633,7 +635,9 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         using var data = new GameData(temp.Path);
         data.Open("Base.esm");
         var mod = NewMod();
-        RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(new CopyRecord(swap, "LMSW", "BaseSwap"), "BejSwap")]);
+        var entry = new CopyRecord(swap, "LMSW", "BaseSwap");
+        if (asNew) RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(entry, "BejSwap")]);
+        else RecordCopy.Override(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [entry]);
         Assert.Contains("REFL holds a link to 000800:DonorFE.esm that Mutagen doesn't list",
             Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message);
     }
@@ -758,29 +762,41 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.DoesNotContain("is declared and still holds", Printed(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck)));
     }
 
-    [Fact]
-    public void NumbersInReflectionDataAreLeftAlone()
+    // Reflection data is kept in several subrecords: REFL, a weather setting's RDIF, a particle system's PTCL.
+    [Theory]
+    [InlineData("REFL")]
+    [InlineData("PTCL")]
+    [InlineData("RDIF")]
+    public void LinksInReflectionDataFollowTheCopiesAndNumbersAreLeftAlone(string sig)
     {
         using var temp = new TempDir();
-        FormKey word, misc; string donor; byte[] refl;
+        FormKey word, holder; string donor; byte[] refl;
         using (var game = new GameData(temp.Path))
         {
             var d = Plugin.New("Numbers.esm", PluginStyle.Full, "test", "donor");
             word = d.Keywords.AddNew("DonorWord").FormKey;
             var other = d.Keywords.AddNew("DonorOther").FormKey;
-            var m = d.MiscItems.AddNew("DonorMisc"); misc = m.FormKey;
-            (m.Keywords ??= []).Add(new FormLink<IKeywordGetter>(word));
             // A link to the keyword, then two numbers: the keyword's FormID and that of a keyword that isn't copied.
             refl = [.. Refl(word.ID), .. BitConverter.GetBytes(word.ID), .. BitConverter.GetBytes(other.ID)];
-            m.Components.Add(new EffectSequenceComponent { REFL = refl });
+            if (sig == "RDIF")
+            {
+                var w = d.WeatherSettings.AddNew("DonorHolder"); holder = w.FormKey;
+                w.ReflectionDiff = refl;
+            }
+            else
+            {
+                var m = d.MiscItems.AddNew("DonorHolder"); holder = m.FormKey;
+                (m.Keywords ??= []).Add(new FormLink<IKeywordGetter>(word));
+                m.Components.Add(sig == "PTCL" ? new ParticleSystemComponent { PTCL = refl } : new EffectSequenceComponent { REFL = refl });
+            }
             donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
         }
         using var data = new GameData(temp.Path);
         var mod = NewMod();
         for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
-        var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(misc, "MISC", "DonorMisc"), "BejMisc"), (new CopyRecord(word, "KYWD", "DonorWord"), "BejWord")]);
+        var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(holder, sig == "RDIF" ? "WTHS" : "MISC", "DonorHolder"), "BejHolder"), (new CopyRecord(word, "KYWD", "DonorWord"), "BejWord")]);
         BitConverter.GetBytes(plan.NewKey("BejWord").ID).CopyTo(refl, 8);
-        Assert.Equal(refl, Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejMisc").Subrecords().Single(s => s.Sig == "REFL").Data);
+        Assert.Equal(refl, Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejHolder").Subrecords().Single(s => s.Sig == sig).Data);
     }
 
     [Fact]
