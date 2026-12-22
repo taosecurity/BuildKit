@@ -579,9 +579,17 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   an NPC's race overrides (ONA2, such as its unarmed weapon) and five of its package lists (OCOR, GWOR, RCLR, RPLD and
   RPLI), a race's morph race (NAM8), a package's keywords (KWDA), a package or vendor location of type 16 (PLDT, PLVD),
   and the parameters of a condition that uses aliases or calls GetGamePlayOptionCurrentValue (CTDA).
+- Since 0.10.2: XATR and XLMS of a placed person, DATA of a location reference type (LCRT), FCPL and CS3K of an NPC, SNMV
+  of a race, NNAM and TNAM of a load screen, NAM2 and NAM3 of an object mod (OMOD), SNAM and HNAM of a star (STDT), HNAM
+  of a snap template (STMP), WTFM of a terminal, INAM of a water type (WATR), and the first parameter of the conditions
+  GetIsUsedItemEquipType and IsLevelGreaterThanGameplayOption (CTDA).
 
-One case is left: such a condition parameter that is a record of the donor's first master isn't renumbered when your
-plugin lists that master at another place. Nearly every plugin lists Starfield.esm first, so this is rare.
+In a condition that uses aliases or package data, a parameter can be a record or a number. BuildKit takes a number below
+800 (hexadecimal) for an alias or a package data index and leaves it as it is.
+
+This list may not be complete. A link in a field that neither Mutagen nor this list has keeps the donor's number, with no
+message, when your plugin lists that master at another place than the donor does. When your plugin's masters start with the
+donor's, in the same order, an `Override` copy's numbers all stay right.
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
@@ -589,9 +597,10 @@ In a subrecord you `Declare`, your copy's bytes are taken as they are; the build
 still holds the donor's FormID.
 
 Mutagen can't write some of these fields at all: an impact's NAM2 and NAM3, the GNAM of an AVMD record, a placed
-person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8 and a package's
-KWDA. The copy keeps the donor's, also when you change something else in it (since 0.10.1). Don't declare such a field: the copy is
-then written without it, and the build prints a note.
+person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8, a package's
+KWDA, and the fields listed above for 0.10.2 (but not the conditions). The copy keeps the donor's, also when you change
+something else in it (since 0.10.1). Don't declare such a field: the copy is then written without it, and the build
+prints a note.
 
 Mutagen writes some records differently from the donor even where you changed nothing. For example, it sorts a package's
 data inputs by index and counts a quest's next alias ID again. Since 0.10.1 you still declare only your own change:

@@ -572,11 +572,13 @@ public static partial class RecordCopy
                 }
                 void Take(string sig, byte[] data)
                 {
+                    asMutagen.Add((sig, data));
+                    // Mutagen writes the count of snap links as a link into the donor's first master (IsSnapLink).
+                    if ((d.Type, sig) == ("REFR", "XSL1") && data.Length >= 4 && data[3] != 0) (data = (byte[])data.Clone())[3] = 0;
                     for (var s = 0; s + 4 <= data.Length; s++)
                         if (UnlistedLinkSits(d.Type, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
                             notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
                     result.Add((sig, data));
-                    asMutagen.Add((sig, data));
                 }
                 // A new copy, or one from a localized donor, with a declared subrecord always goes through the comparison:
                 // declaring is how the builder takes Mutagen's version of a subrecord the checks above and below stopped on.
@@ -804,22 +806,29 @@ public static partial class RecordCopy
     // properties: UNAM (a global) and NAM5 to NAM7 (curve tables), an NPC's race overrides (ONA2, IsRaceOverrideLink) and five
     // of its package lists, a race's NAM8 (its morph race), a legendary item's costs (FNAM, KNAM and JNAM) and disallowed
     // keywords (INAM; 12 bytes an entry, the link last), a package's keywords and a location near a keyword's record (type 16),
-    // a placed person's pack-in links (GNAM, HNAM, JNAM), a placed object's Ship Arrival target (XSAD), snap links (XSL1,
-    // IsSnapLink) and volume data (XVL2), and a condition's parameters (IsParameterLink).
+    // a placed person's pack-in links (GNAM, HNAM, JNAM; Mutagen has a placed object's), its attach reference (XATR) and its
+    // layered material swaps (XLMS), a placed object's Ship Arrival target (XSAD), snap links (XSL1, IsSnapLink) and volume data (XVL2),
+    // a condition's parameters (IsParameterLink), and one field each of a few more types: LCRT DATA (an attraction rule), NPC_
+    // FCPL (a package list) and CS3K (a sound's keyword), RACE SNMV (sneak movement), LSCR NNAM (the model) and TNAM (its
+    // transform), OMOD NAM2 and NAM3 (morphable objects), STDT SNAM (the binary star) and HNAM (time of day data), STMP HNAM
+    // (the behavior), TERM WTFM (water) and WATR INAM (an image space).
     // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
     // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
-    // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields and the package lists) come from xEdit's definitions.
+    // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields, the package lists, XATR, XLMS and the
+    // few more types' fields) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
         ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL") => at == 0,
-        ("ACHR", "GNAM" or "HNAM" or "JNAM") or ("RACE", "NAM8") or ("NPC_", "OCOR" or "GWOR" or "RCLR" or "RPLD" or "RPLI") => at == 0,
+        ("ACHR", "GNAM" or "HNAM" or "JNAM") or ("ACHR", "XATR") or ("RACE", "NAM8" or "SNMV") => at == 0,
+        ("NPC_", "OCOR" or "GWOR" or "RCLR" or "RPLD" or "RPLI" or "FCPL" or "CS3K") or ("LCRT", "DATA") or ("LSCR", "NNAM" or "TNAM") => at == 0,
+        ("OMOD", "NAM2" or "NAM3") or ("STDT", "SNAM" or "HNAM") or ("STMP", "HNAM") or ("TERM", "WTFM") or ("WATR", "INAM") => at == 0,
         ("REFR", "XVL2") => at is 0 or 4,
         ("REFR", "XSL1") => IsSnapLink(data, at),
         (_, "PLDT" or "PLVD") => at == 4 && U32(data, 0) == 16,
         (_, "CTDA") => IsParameterLink(data, at),
         ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
-        ("WTHR", "HNAM") or ("PACK", "KWDA") => at % 4 == 0,
+        ("WTHR", "HNAM") or ("PACK", "KWDA") or ("ACHR", "XLMS") => at % 4 == 0,
         ("NPC_", "ONA2") => IsRaceOverrideLink(data, at),
         (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM" or "INAM") => at % 12 == 8,
         _ => false,
@@ -841,7 +850,7 @@ public static partial class RecordCopy
     }
 
     // A placed object's snap links: a count, then for each the linked object, a count of node pairs and the pairs (8 bytes each).
-    // Mutagen 0.55.0 reads the first count as the object.
+    // Mutagen 0.55.0 reads the first count as the object, and the rest as numbers.
     static bool IsSnapLink(byte[] data, int at)
     {
         for (long o = 4; o <= at && o + 8 <= data.Length; o += 8 + 8L * U32(data, (int)o + 4))
@@ -850,17 +859,29 @@ public static partial class RecordCopy
     }
 
     // A condition's two parameters, where Mutagen misses a link: it takes both for alias numbers when the condition uses aliases
-    // (flag 2) or package data (flag 8), and doesn't know function 961 (GetGamePlayOptionCurrentValue). An alias number is
-    // small, so only a parameter with a first byte counts. A few functions' parameters Mutagen 0.55.0 lists as links whatever
+    // (flag 2) or package data (flag 8), takes the equip type of function 479 (GetIsUsedItemEquipType) for flags, and doesn't
+    // know functions 961 (GetGamePlayOptionCurrentValue) and 967 (IsLevelGreaterThanGameplayOption). An alias number and a
+    // package data index are small, so only a number of 800 or more counts. One without a first byte can be a record of the
+    // first master or a plain number, such as a quest stage, so there the function decides (RecordParameters): in Starfield.esm
+    // all 48 such numbers in a record's parameter are records. A few functions' parameters Mutagen 0.55.0 lists as links whatever
     // the flags (found by reading a FormID in each function's parameters back): the first of ten, such as GetValue (14), and
     // the second of 576.
     static bool IsParameterLink(byte[] data, int at)
     {
-        if (at is not (12 or 16) || data[at + 3] == 0) return false;
+        if (at is not (12 or 16) || U32(data, at) < FirstModId) return false;
         var function = BitConverter.ToUInt16(data, 8);
-        if ((data[0] & 0x0A) == 0) return at == 12 && function == 961;
-        return at == 12 ? function is not (14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960) : function != 576;
+        if (function is 479 or 961 or 967) return at == 12;
+        if ((data[0] & 0x0A) == 0) return false;
+        if (at == 12 ? function is 14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960 : function == 576) return false;
+        return data[at + 3] != 0 || RecordParameters.Value.Contains((function, at));
     }
+
+    // The condition parameters that hold a record, by the types Mutagen gives them (a voice type's has a name of its own).
+    // xEdit's table of the functions names the same ones, and those IsParameterLink lists itself.
+    static readonly Lazy<HashSet<(int Function, int At)>> RecordParameters = new(() => Enum.GetValues<Condition.Function>()
+        .SelectMany(f => new[] { ("FirstParameter", 12), ("VoiceTypeOrList", 12), ("SecondParameter", 16) }
+            .Where(p => typeof(Condition).Assembly.GetType($"Mutagen.Bethesda.Starfield.{f}ConditionData")?.GetProperty(p.Item1)?.PropertyType.Name.StartsWith("IFormLink") == true)
+            .Select(p => ((int)f, p.Item2))).ToHashSet());
 
     // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
     // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.
@@ -887,12 +908,13 @@ public static partial class RecordCopy
     // are treated as the link too. In a changed copy the result is compared with Mutagen's write, so such a match
     // stops the build and a change can't pass as a renumbering; an unchanged copy isn't compared, so there it would be
     // renumbered as well (only when the plugin lists that master at another place than the donor does).
-    // At the places where Mutagen misses a link (UnlistedLinkSits), unlisted is used instead; null leaves them as they are.
+    // At the places where Mutagen misses a link (UnlistedLinkSits), unlisted is used instead; null leaves them as they are and
+    // gives the bytes as Mutagen writes them. The other numbers of snap links (XSL1) aren't links, but Mutagen writes the count as one.
     static byte[]? Renumbered(string type, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted)
     {
         byte[]? r = null;
         for (var s = 0; s + 4 <= a.Length; s++)
-            if ((UnlistedLinkSits(type, sig, a, s) ? unlisted : IsReflection(a) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            if ((UnlistedLinkSits(type, sig, a, s) ? unlisted : IsReflection(a) || (type, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
             {
                 if (to is not uint t) return null;
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);

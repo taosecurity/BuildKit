@@ -370,16 +370,40 @@ public class RecordCopyMastersPlainByteTests
         { "ACHR", "JNAM", [0] },
         { "REFR", "XVL2", [0, 4] },
         { "REFR", "XSL1", [4, 28, 36] },
+        { "LCRT", "DATA", [0] },
+        { "NPC_", "FCPL", [0] },
+        { "NPC_", "CS3K", [0] },
+        { "ACHR", "XATR", [0] },
+        { "ACHR", "XLMS", [0, 4] },
+        { "RACE", "SNMV", [0] },
+        { "LSCR", "NNAM", [0] },
+        { "LSCR", "TNAM", [0] },
+        { "OMOD", "NAM2", [0] },
+        { "OMOD", "NAM3", [0] },
+        { "STDT", "SNAM", [0] },
+        { "STDT", "HNAM", [0] },
+        { "STMP", "HNAM", [0] },
+        { "TERM", "WTFM", [0] },
+        { "WATR", "INAM image", [0] },
+        { "REFR", "JNAM pack-in", [0] },
+        { "CNDF", "CTDA equip type", [12] },
+        { "CNDF", "CTDA level option", [12] },
     };
 
     static (string Sig, byte[] Data)[] Added(string field, uint link) => field switch
     {
         "INAM" => [("INAM", U(1, 0, link, 2, 0, link))],
+        "INAM image" => [("INAM", U(link))],
         "KWDA" => [("KSIZ", U(2)), ("KWDA", U(link, link))],
         "PLDT" => [("PLDT", U(16, link, 0, 0))],   // near a keyword's record, a type Mutagen doesn't know
         "CTDA alias" => [("CTDA", Condition(2, 650, 5, link))],   // IsLinkedTo: alias 5, and a keyword Mutagen takes for an alias too
         "CTDA twice" => [("CTDA", Condition(0, 560, link, 0)), ("CTDA", Condition(2, 650, 5, link))],   // the keyword as a link Mutagen lists too
         "CTDA option" => [("CTDA", Condition(0, 961, link, 0))],   // a function Mutagen doesn't know
+        "CTDA equip type" => [("CTDA", Condition(0, 479, link, 0))],   // Mutagen takes the equip type for flags
+        "CTDA level option" => [("CTDA", Condition(0, 967, link, 0))],   // another function Mutagen doesn't know
+        // Mutagen has a placed object's pack-in links, but reads them only inside their block.
+        "JNAM pack-in" => [("XWPK", []), ("GNAM", U(link)), ("HNAM", U(link)), ("INAM", [1, 0]), ("JNAM", U(link))],
+        "XLMS" => [("XLMS", U(link, link))],
         "XVL2" => [("XVL2", [.. U(link, link), .. new byte[77]])],
         "XSL1" => [("XSL1", U(3, link, 2, 7, 8, 9, 10, link, 0, link, 1, 11, 12))],   // three links with 2, 0 and 1 node pairs
         _ => [(field, U(link))],
@@ -409,6 +433,15 @@ public class RecordCopyMastersPlainByteTests
             ids["RACE"] = b.Races.AddNew("BRecord3").FormKey;
             ids["PACK"] = b.Packages.AddNew("BRecord4").FormKey;
             ids["CNDF"] = b.ConditionRecords.AddNew("BRecord5").FormKey;
+            ids["LCRT"] = b.LocationReferenceTypes.AddNew("BRecord8").FormKey;
+            ids["LSCR"] = b.LoadScreens.AddNew("BRecord9").FormKey;
+            var modification = new WeaponModification(b) { EditorID = "BRecord10" };
+            b.ObjectModifications.Add(modification);
+            ids["OMOD"] = modification.FormKey;
+            ids["STDT"] = b.Stars.AddNew("BRecord11").FormKey;
+            ids["STMP"] = b.SnapTemplates.AddNew("BRecord12").FormKey;
+            ids["TERM"] = b.Terminals.AddNew("BRecord13").FormKey;
+            ids["WATR"] = b.Waters.AddNew("BRecord14").FormKey;
             var c = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BCell", Flags = Cell.Flag.IsInteriorCell };
             var placed = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BRecord6" };
             placed.Base.SetTo(b.Statics.AddNew("BStatic").FormKey);
@@ -532,5 +565,138 @@ public class RecordCopyMastersPlainByteTests
             if (type == "STMP") Assert.Equal(U(change ? 4u : 3u), Stored(path, type, "INAM"));
             else Assert.Equal(RawPlugin.Read(Path.Combine(temp.Path, "B.esm")).Records().Single().Bytes, RawPlugin.Read(path).Records().Single().Bytes);
         }
+    }
+
+    // B's records of this type, one for each list of subrecords data that add gives, with those added in a donor that lists
+    // [A, B], copied into a plugin that lists [B, A], so records of both change their numbers: the data in each copy.
+    static List<List<byte[]>> CopiedWithTheFirstMasterMoved(string type, string sig, Func<FormKey, FormKey, List<byte[][]>> add, Action<IStarfieldMajorRecord, CopyPlan>? change = null)
+    {
+        using var temp = new TempDir();
+        ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm");
+        FormKey first, second, cell;
+        List<FormKey> keys;
+        List<byte[][]> added;
+        using (var game = new GameData(temp.Path))
+        {
+            var a = Plugin.New("A.esm", PluginStyle.Full, "test", "a");
+            first = a.Keywords.AddNew("ATarget").FormKey;
+            PluginWriter.Write(a, temp.Path, game, NoGap);
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            b.Globals.AddNew("BGlobal");
+            second = b.Keywords.AddNew("BTarget").FormKey;
+            added = add(first, second);
+            var c = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BCell", Flags = Cell.Flag.IsInteriorCell };
+            var placed = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BRecord0" };
+            placed.Base.SetTo(b.Statics.AddNew("BStatic").FormKey);
+            c.Temporary.Add(placed);
+            AddCell(b, c);
+            cell = c.FormKey;
+            keys = type == "REFR" ? [placed.FormKey] : added.Select((_, i) => b.ConditionRecords.AddNew("BRecord" + i).FormKey).ToList();
+            PluginWriter.Write(b, temp.Path, game, NoGap);
+        }
+        var list = keys.Select((k, i) => new CopyRecord(k, type, "BRecord" + i)).ToList();
+        if (type == "REFR") list = [new CopyRecord(cell, "CELL", "BCell") { IsParent = true }, list[0] with { Parent = cell }];
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "B.esm" }) game.Open(name);
+            var donor = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            RecordCopy.Override(donor, game, Path.Combine(temp.Path, "B.esm"), list, [am, bm]);
+            PluginWriter.Write(donor, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [am, bm] });
+        }
+        var raw = RawPlugin.Read(donorPath);
+        var changed = new Dictionary<uint, RawRecord>();
+        foreach (var record in raw.Records().Where(r => r.Type == type))
+        {
+            var subrecords = record.Subrecords().ToList();
+            // A placed object's after its EditorID, where Mutagen writes its snap links too.
+            subrecords.InsertRange(type == "REFR" ? 1 : subrecords.Count, added[keys.FindIndex(k => k.ID == (record.FormId & 0xFFFFFF))].Select(d => (sig, d)));
+            changed[record.FormId] = record.WithSubrecords(subrecords);
+        }
+        Assert.Equal(added.Count, changed.Count);
+        raw.Splice(changed);
+        raw.Write(donorPath);
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "B.esm" }) game.Open(name);
+            var mod = NewMod();
+            var plan = RecordCopy.Override(mod, game, donorPath, list, [am, bm]);
+            change?.Invoke((IStarfieldMajorRecord)mod.EnumerateMajorRecords().Single(r => r.FormKey == keys[0]), plan);
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [bm, am] });
+            var copies = RawPlugin.Read(path).Records().Where(r => r.Type == type).ToDictionary(r => r.FormId & 0xFFFFFF);
+            return keys.Select(k => copies[k.ID].Subrecords().Where(s => s.Sig == sig).Select(s => s.Data).ToList()).ToList();
+        }
+    }
+
+    // The parameters that hold a record, by Mutagen's classes, and the three functions it knows none for.
+    static List<(uint Function, int At)> RecordParameters()
+    {
+        var all = new List<(uint, int)> { (479, 12), (961, 12), (967, 12) };
+        foreach (var function in Enum.GetValues<Condition.Function>())
+            if (typeof(Condition).Assembly.GetType($"Mutagen.Bethesda.Starfield.{function}ConditionData") is { } data)
+                all.AddRange(data.GetProperties().Where(p => p.PropertyType.Name.StartsWith("IFormLink") && p.Name != "Reference")
+                    .Select(p => ((uint)function, p.Name is "SecondParameter" or "Record" ? 16 : 12)));
+        return all;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]   // the condition uses aliases
+    [InlineData(8)]   // or package data
+    public void EveryRecordParameterFollowsBothMasters(byte flags)
+    {
+        var parameters = RecordParameters();
+        Assert.Equal(248, parameters.Count);   // 244 that xEdit's table names too, GetEventData's record and the three
+        byte[] Of((uint Function, int At) p, uint link) => Condition(flags, p.Function, p.At == 12 ? link : 0, p.At == 16 ? link : 0);
+        List<byte[][]> expected = [];
+        // One record each: a link that Mutagen lists elsewhere in a record is renumbered in all of it.
+        var copied = CopiedWithTheFirstMasterMoved("CNDF", "CTDA", (first, second) =>
+        {
+            expected = parameters.Select(p => new[] { Of(p, 0x01000000 | first.ID), Of(p, second.ID) }).ToList();
+            return parameters.Select(p => new[] { Of(p, first.ID), Of(p, 0x01000000 | second.ID) }).ToList();
+        });
+        var wrong = parameters.Where((_, i) => copied[i].Count != 2 || !copied[i][0].SequenceEqual(expected[i][0]) || !copied[i][1].SequenceEqual(expected[i][1])).ToList();
+        Assert.True(wrong.Count == 0, $"{wrong.Count} wrong: {string.Join(", ", wrong)}");
+    }
+
+    // An alias number, a package data index and a quest stage are numbers, also when a record of the first master has the
+    // same one (A's keyword is 800, as the stage).
+    [Theory]
+    [InlineData(2, 560, 5, 0)]
+    [InlineData(8, 560, 5, 0)]
+    [InlineData(2, 650, 5, 6)]
+    [InlineData(2, 59, 5, 0x800)]
+    [InlineData(8, 59, 5, 0x800)]
+    [InlineData(2, 961, 5, 0)]
+    public void NumberInAnAliasConditionStaysWhenTheFirstMasterMoves(byte flags, uint function, uint parameter1, uint parameter2)
+    {
+        var bytes = Condition(flags, function, parameter1, parameter2);
+        var copied = CopiedWithTheFirstMasterMoved("CNDF", "CTDA", (first, _) => { Assert.Equal(0x800u, first.ID); return [[bytes]]; });
+        Assert.Equal(bytes, Assert.Single(Assert.Single(copied)));
+    }
+
+    // Mutagen takes the count of snap links for a link: record 1 of the first master.
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("changed")]
+    [InlineData("declared")]
+    public void SnapLinkCountStaysWhenTheFirstMasterMoves(string copy)
+    {
+        byte[] expected = [];
+        var copied = CopiedWithTheFirstMasterMoved("REFR", "XSL1", (first, second) =>
+        {
+            // Two links, with 2 and 1 node pairs: the numbers of pairs and nodes can be the count too.
+            expected = U(2, second.ID, 2, 1, 2, 2, 3, 0x01000000 | first.ID, 1, 2, 2);
+            return [[U(2, 0x01000000 | second.ID, 2, 1, 2, 2, 3, first.ID, 1, 2, 2)]];
+        }, copy == "unchanged" ? null : (record, plan) =>
+        {
+            ((PlacedObject)record).Scale = 2;
+            plan.Declare(record.FormKey, "XSCL");
+            // A declared subrecord is taken as it is in the copy, its links included; only the count isn't Mutagen's.
+            if (copy == "declared") plan.Declare(record.FormKey, "XSL1");
+        });
+        var data = Assert.Single(Assert.Single(copied));
+        if (copy == "declared") Assert.Equal(U(2), data[..4]);
+        else Assert.Equal(expected, data);
     }
 }
