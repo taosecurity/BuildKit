@@ -4,8 +4,7 @@
 
 ### Example
 
-A made-up donor (`Donor.esm`) puts one object in a worldspace of a made-up master (`Base.esm`), and the builder copies
-only the worldspace:
+A made-up donor (`Donor.esm`) puts one object in a worldspace of a made-up master (`Base.esm`), and the builder copies only the worldspace:
 
 ```csharp
 var donor = game.Open("Donor.esm");
