@@ -139,7 +139,7 @@ public static partial class RecordCopy
     /// top-level records into their group, an interior cell into its block and sub-block (without its placed objects),
     /// listed placed objects into their copied cell (persistent or temporary as in the donor), scenes, topics and dialogue
     /// branches under their copied quest (which keeps none of its own), lines under their copied topic. A worldspace
-    /// that holds records is refused (since 0.10.2, from every donor). The donor's masters are opened
+    /// that holds records is refused (since 0.10.2, from every donor), and so is a donor that has the mod as a master. The donor's masters are opened
     /// in <paramref name="game"/> first. Links in the copies may point only at <paramref name="masters"/> (default: the
     /// donor's masters) and at the mod itself. Returns the mod's copy plan (one per mod, shared by every call).
     /// <para>To change a record of a master itself, such as Starfield.esm, give the master as the donor and name it in
@@ -190,8 +190,8 @@ public static partial class RecordCopy
         var donorName = Path.GetFileName(donorPath);
         // Such a donor holds this plugin's released FormIDs, and IdLock gives this build's records theirs only later, so a
         // copied link could end up at another record.
-        if (newNames != null && GameData.HeaderMasters(donorPath).Any(m => ModKey.FromFileName(m) == mod.ModKey))
-            throw new InvalidOperationException($"{donorName} has {mod.ModKey.FileName}, the plugin being built, as a master; records of a patch or add-on for your own plugin can't be copied as new, so make them in your builder instead");
+        if (GameData.HeaderMasters(donorPath).Any(m => ModKey.FromFileName(m) == mod.ModKey))
+            throw new InvalidOperationException($"{donorName} has {mod.ModKey.FileName}, the plugin being built, as a master; it links to your records by their released FormIDs, which this build's records may not have yet, so records of a patch or add-on for your own plugin can't be copied: make them in your builder instead");
         var donorMasters = GameData.HeaderMasters(donorPath).Select(m => game.Open(m).ModKey).ToList();
         using var donor = game.OpenPlugin(donorPath);
         if (donor.ModKey == mod.ModKey) throw new InvalidOperationException($"{donorName} is the plugin being built; copy from another plugin");

@@ -996,6 +996,43 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         }
     }
 
+    // The same for overrides: IdLock moved the copy's link along with the record that had that number in this build, and a
+    // declared field was written with it.
+    [Fact]
+    public void AnOverrideFromAPatchForThePluginBeingBuiltIsRefused()
+    {
+        using var temp = new TempDir();
+        var lockPath = Path.Combine(temp.Path, "ids.lock.json");
+        FormKey misc, second; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "a master");
+            misc = b.MiscItems.AddNew("BaseMisc").FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+            var o = NewMod();
+            o.Keywords.AddNew("BejFirst"); second = o.Keywords.AddNew("BejSecond").FormKey;
+            IdLock.Apply(o, lockPath);
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+            game.Open("Out.esm");
+            var d = Plugin.New("Patch.esm", PluginStyle.Full, "test", "a patch for Out.esm");
+            var m = game.Open("Base.esm").MiscItems.Single().DeepCopy();
+            m.Keywords = [new FormLink<IKeywordGetter>(second)];
+            d.MiscItems.Add(m);
+            donor = PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = ["Base.esm", "Out.esm"] });
+        }
+        using var data = new GameData(temp.Path);
+        var e = Assert.Throws<InvalidOperationException>(() =>
+        {
+            var mod = NewMod();
+            mod.Keywords.AddNew("BejSecond"); mod.Keywords.AddNew("BejFirst");   // this build makes them the other way round
+            var plan = RecordCopy.Override(mod, data, donor, [new CopyRecord(misc, "MISC", "BaseMisc")]);
+            IdLock.Apply(mod, lockPath);
+            plan.Declare(misc, "KWDA");
+            PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = ["Base.esm"] });
+        });
+        Assert.Contains("Patch.esm has Out.esm, the plugin being built, as a master", e.Message);
+    }
+
     // A copy keeps the donor's record header, so a header field the builder set isn't a change to its subrecords.
     [Fact]
     public void ACopyWhoseFormVersionTheBuilderSetIsWritten()
