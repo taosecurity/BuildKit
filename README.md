@@ -126,7 +126,7 @@ Mutagen version to the same project.
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
 | `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
-| `RecordCopy` | `Override(mod, game, donorPath, records)` copies records from another plugin into yours as overrides, in their groups, and `PluginWriter.Write` proves each copy is the donor's bytes except the fields you declared with `CopyPlan.Declare` (since 0.9.0; see "Copying records" below). `RawPlugin` and `RawRecord` read a plugin's stored bytes and splice records back. |
+| `RecordCopy` | `Override(mod, game, donorPath, records)` copies records from another plugin into yours as overrides, in their groups, and `PluginWriter.Write` proves each copy is the donor's bytes except the fields you declared with `CopyPlan.Declare` (since 0.9.0; see "Copying records" below). `AsNew(mod, game, donorPath, records)` copies them as new records of your plugin instead (since 0.10.0). `RawPlugin` and `RawRecord` read a plugin's stored bytes and splice records back. |
 | `Messages` | `Hud(mod, editorId, text, seconds)` makes a top-left HUD line, and `Box(mod, editorId, text, title, buttons, ownerQuest)` makes a message box. Both copy the shape of vanilla messages. Show them in Papyrus with `Message.Show()`, which works on Xbox and PlayStation. `Debug.Notification` and `Debug.MessageBox` do nothing on consoles (see below). |
 
 ### On-screen text that works on Xbox and PlayStation
@@ -311,8 +311,8 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   so `IdLock` keeps their FormIDs too. BuildKit writes no voice files or lip files, and the scene uses only
   dialogue actions.
 - Each helper throws on a mistake it can see, with a message that names the fix: a repeated stage, objective,
-  alias or scene name, an alias from another quest, a scene end stage or a fragment stage the quest lacks, or an
-  EditorID that can't name a Papyrus script.
+  alias or scene name, an alias from another quest, a scene end stage or a fragment stage the quest lacks, a scene
+  end stage above 32767, or an EditorID that can't name a Papyrus script.
 
 Not yet tested in game: a quest built with these helpers has passed `sf-mod-check gap` and `check`, and its
 records were compared by bytes with vanilla quests, but none has been played yet.
@@ -323,8 +323,8 @@ records were compared by bytes with vanilla quests, but none has been played yet
 |---|---|---|
 | `OverriddenForms` | `Iterate` | Fill the header's ONAM list like the Creation Kit. Mutagen's own default (0.54.4 and 0.55.0) writes none, and the game then ignores a plugin's edits of temporary references in its masters' cells. |
 | `Deterministic` | `true` | Write on one thread. With parallel writing, Mutagen can number a localized plugin's strings differently on every run. |
-| `FixEffects` | `true` | Run `Effects.FixAll` before writing. Records copied with `RecordCopy.Override` are left alone. |
-| `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM, and topics copied with `RecordCopy.Override`, are left alone. |
+| `FixEffects` | `true` | Run `Effects.FixAll` before writing. Records copied with `RecordCopy.Override` or `AsNew` are left alone. |
+| `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM, and topics copied with `RecordCopy.Override` or `AsNew`, are left alone. |
 | `BethesdaFormIds` | `true` | Store a light or medium plugin's own new records in Bethesda's `FE` / `FD` form (see below). |
 | `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
 | `FillBethesdaFields` | `true` | Fill empty fields that Bethesda always writes, on the plugin's own records only (see below). |
@@ -351,8 +351,8 @@ same either way.
 
 **`FillBethesdaFields` in detail.** `BethesdaFields.Fill` gives each empty field Bethesda's usual value: message
 "index chosen on back out" -1, form list "add to list" null, model light layer 1 on Aid items and activators, keyword
-color FF FF FF 00 / type 0 / FNAM zeros, and story-manager quest node "max concurrent quests" 0. Overrides, and
-fields the builder set itself, are left alone.
+color FF FF FF 00 / type 0 / FNAM zeros, and story-manager quest node "max concurrent quests" 0. Overrides, records
+copied with `RecordCopy.AsNew` (they stay the donor's), and fields the builder set itself, are left alone.
 
 ### The gap check
 
@@ -517,7 +517,102 @@ and links of light and medium masters are matched in the FE and FD forms the don
 Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
 differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
 negative zero), the build stops naming that subrecord. A copy you don't change is never affected: it comes from the
-donor's bytes alone.
+donor's bytes alone. This holds for `AsNew` copies too.
+
+### Copies as new records
+
+`RecordCopy.AsNew` (since 0.10.0) copies records from the donor as new records of your plugin. Use `Override` to
+change the record itself; use `AsNew` to make an independent record of your own, from the donor's own new records or
+from its overrides. Have the donor author's permission first.
+
+- **The call** takes a list of `(CopyRecord, "NewEditorId")`: `RecordCopy.AsNew(mod, game, donorPath, records)`.
+  `CopyRecord` is the same as for `Override`. Every record needs a new name, also a scene, topic or line that has
+  none in the donor. A child still needs its parent in the list.
+- **Links.** A link from one copy to another record of the same call follows the copy. All other links stay, and may
+  point only at the donor's masters (or `masters:`) and your plugin. A link to a donor record that isn't listed is
+  refused, and the message says to list it too. Two calls can copy one donor record under two names; neither set
+  links into the other.
+- **FormIDs.** Call `IdLock.Apply` before writing and commit `ids.lock.json`; it is the only map from your names to
+  FormIDs. `IdLock` can move a copy, so take its FormKey from `plan.NewKey("Name")` after `Apply`, also for `Declare`.
+- **Changing a copy** works as with `Override`: change it in `mod` and `Declare` the subrecord. A declared copy is
+  compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
+  real base form needed BUO4 and BODV besides its own).
+- **A FormID Mutagen doesn't list.** The build also stops when a subrecord holds a donor record's FormID that Mutagen
+  doesn't list as a link. If it is only a number, `Declare` that subrecord. This is rare: 2 of 4,582 real records
+  tried, both navmesh data (NVNM).
+- **Read back.** The build also stops when a copy read back from the written file isn't the copy in memory. That was
+  seen only when a record below 800, such as the player, was itself copied.
+- **Files aren't copied.** Scripts, meshes and sounds keep the donor's names, so the donor's files must be there
+  (`sf-mod-check check` reports missing scripts). A copied line is silent until its voice files are copied under your
+  plugin's name and the line's new FormID.
+- **Refused:** a cell, worldspace, placed object or navmesh; a topic whose line list names a line that isn't in the
+  list; a new name that is empty, has a space or a character outside plain ASCII, is used twice or is already in the
+  plugin; a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
+  another type, EditorID or parent than listed, a record listed twice, a parent without listed children). Unlike
+  `Override`, a donor's own new record is not refused.
+
+A made-up example. The first two blocks make a master and a donor with a global and a form list of its own; the third
+is the builder:
+
+```csharp
+using BuildKit;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Starfield;
+
+var data = Directory.CreateDirectory("data").FullName;
+var noGap = new WriteOptions { GapCheck = false };
+
+// Set-up: a made-up master (Base.esm) and a made-up donor (Donor.esm) with a list and a global of its own.
+using (var game = new GameData(data))
+{
+    var b = Plugin.New("Base.esm", PluginStyle.Full, "me", "base master");
+    b.Globals.AddNew("Shared").Data = 1;
+    PluginWriter.Write(b, data, game, noGap);
+}
+using (var game = new GameData(data))
+{
+    game.Open("Base.esm");
+    var d = Plugin.New("Donor.esm", PluginStyle.Full, "someone else", "donor");
+    var count = d.Globals.AddNew("DonorCount");
+    count.Data = 5;
+    var list = d.FormLists.AddNew("DonorList");
+    list.Items.Add(count.ToLink<IStarfieldMajorRecordGetter>());
+    list.Items.Add(game.Get<IGlobalGetter>("Shared").ToLink<IStarfieldMajorRecordGetter>());
+    PluginWriter.Write(d, data, game, noGap);
+}
+
+// The builder: copy both donor records as records of your own, and change one of them on purpose.
+using (var game = new GameData(data))
+{
+    var donorPath = Path.Combine(data, "Donor.esm");
+    game.Open("Base.esm");
+    using var donor = game.OpenPlugin(donorPath);   // to read the donor's FormKeys; it isn't a master
+    var mod = Plugin.New("MyMod.esm", PluginStyle.Full, "Your Name", "My Mod 0.1.0");
+    var count = donor.Globals.First(x => x.EditorID == "DonorCount").FormKey;
+    var list = donor.FormLists.First(x => x.EditorID == "DonorList").FormKey;
+    var plan = RecordCopy.AsNew(mod, game, donorPath,
+        [(new CopyRecord(count, "GLOB", "DonorCount"), "MM_Count"),
+         (new CopyRecord(list, "FLST", "DonorList"), "MM_List")]);
+    Console.WriteLine(IdLock.Apply(mod, "ids.lock.json"));          // commit ids.lock.json with your builder
+    var mine = plan.NewKey("MM_Count");                             // ask after IdLock.Apply, which can move a copy
+    ((Global)mod.Globals.First(g => g.FormKey == mine)).Data = 7;   // the change
+    plan.Declare(mine, "FLTV");                                     // say so, or the build stops
+    PluginWriter.Write(mod, "out", game, noGap);
+    using var back = game.OpenPlugin(Path.Combine("out", "MyMod.esm"));
+    foreach (var g in back.Globals) Console.WriteLine($"{g.FormKey} {g.EditorID} = {((IGlobalGetter)g).Data}");
+    foreach (var f in back.FormLists) Console.WriteLine($"{f.FormKey} {f.EditorID}: {string.Join(", ", f.Items.Select(i => i.FormKey))}");
+}
+```
+
+`dotnet run` with BuildKit 0.10.0 printed these last lines (the earlier `BuildKit:` lines, mostly from the set-up
+plugins, are left out). The list's first link now points at the copy of the global; its second still points at the
+master:
+
+```
+  BuildKit: copied 2 records from Donor.esm as new records: 1 the donor's apart from EditorID, FormID and links, 1 with declared changes
+000800:MyMod.esm MM_Count = 7
+000801:MyMod.esm MM_List: 000800:MyMod.esm, 000800:Base.esm
+```
 
 ## More examples
 

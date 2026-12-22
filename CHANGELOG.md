@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 (unreleased)
+
+### What's new
+
+BuildKit can now copy another plugin's records into yours as new records of your own, each under your own EditorID and FormID, with the links between the copies following them.
+
+- `RecordCopy.AsNew(mod, game, donorPath, records)` takes a list of `(CopyRecord, "NewEditorId")`. It copies the donor's own new records or its overrides: top-level records, and quests with the scenes, topics and lines you list. It returns the same `CopyPlan` as `Override`.
+- New: `CopyPlan.NewKey`, `CopiedRecord.DonorFormKey` and `CopiedRecord.IsNew`.
+- `IdLock.Apply` keeps the copies' FormIDs from build to build. There is no second map file.
+- `Override` gives the same bytes and prints the same line as before.
+- Scripts, meshes, sounds and voice files aren't copied. README "Copies as new records" says what else is refused.
+
+### Changed
+
+- `Quests.Scene` refuses an end stage above 32767 before it adds any record. Before, it threw `OverflowException` after adding some.
+- On a localized plugin, the empty row description (VOVS) of an on/off or number Gameplay Option is string ID 0, as in Bethesda's own plugins. A builder of a localized plugin with such an option gets new bytes, because later string IDs move down. All other builders get the same bytes as with 0.9.1.
+
+### Example
+
+```csharp
+var plan = RecordCopy.AsNew(mod, game, donorPath,
+    [(new CopyRecord(countKey, "GLOB", "DonorCount"), "MM_Count")]);
+IdLock.Apply(mod, "ids.lock.json");
+var mine = plan.NewKey("MM_Count");      // the copy's FormKey in your plugin
+```
+
+To update a builder, change the BuildKit package version to 0.10.0 and rebuild.
+
 ## 0.9.1 (2026-12-21)
 
 ### What's new

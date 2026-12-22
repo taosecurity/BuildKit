@@ -7,7 +7,7 @@ Plain steps for a model helping someone build a Starfield plugin with BuildKit. 
 BuildKit is a C# library (NuGet package `Taosecurity.Starfield.BuildKit`) for programs that write Starfield plugins
 (`.esm`) with Mutagen. Use it when you write or maintain a Mutagen builder for Starfield: it opens masters with the
 right flags, writes the plugin the way Bethesda and the Creation Kit do (ONAM, EFIF/MUID, SNAM, Bethesda-style FE/FD
-FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), copies another plugin's records into yours and proves only the declared fields changed (`RecordCopy.Override`), adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
+FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), copies another plugin's records into yours and proves only the declared fields changed (`RecordCopy.Override`), copies them as new records under your own EditorIDs (`RecordCopy.AsNew`), adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
 records for on-screen text that also works on Xbox and PlayStation, and builds quests (stages, objectives, aliases,
 a simple scene and the stage fragment script) in the Creation Kit's layout.
 
@@ -27,7 +27,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.9.1
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.10.0
 ```
 
 ## 4. Prove the install works
@@ -81,7 +81,8 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    `Quests.Stage(mod, q, 10, log: "Log text")` per stage (`startUp: true` on the first, `end: StageEnd.CompleteQuest`
    on the last), aliases with `Quests.ForcedAlias`, `FindAlias`, `CreatedAlias` or `LocationAlias` (records passed as
    `record.ToLink()`), `Quests.Objective(mod, q, 10, "Text", [alias])`, and optionally
-   `Quests.Scene(mod, q, "MM_Scene", aliasA, aliasB, [new SceneLine(0, "Hi."), new SceneLine(1, "Hello.")])`.
+   `Quests.Scene(mod, q, "MM_Scene", aliasA, aliasB, [new SceneLine(0, "Hi."), new SceneLine(1, "Hello.")])`
+   (an `endStage:` must be a stage the quest has, at most 32767).
    Link stages after `IdLock.Apply`, because IdLock may replace the quest with a copy at its locked FormID and the
    script name holds that FormID: run `IdLock.Apply(mod, lockPath)`, take the quest again from the plugin
    (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Quest");`), then
@@ -103,6 +104,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    in a `Group` last. README.md, "Choice and Number options", has an example.
 9. Look up Mutagen's names for a layout instead of guessing: `Console.Write(MutagenNames.Describe<ISceneGetter>());`, or by name `MutagenNames.Describe("Scene.Flag")`; the optional second argument is the depth, 1 to 10 (default 3). It returns text and reads no game file; form links and records are not opened (describe the linked type itself).
 10. Copy another plugin's records into yours, byte for byte, and prove only your intended changes: `var plan = RecordCopy.Override(mod, game, donorPath, [new CopyRecord(formKey, "QUST", "EditorID"), new CopyRecord(sceneKey, "SCEN", "SceneID", Parent: questKey)]);`. Mark a quest, topic or cell copied only to hold listed children with `IsParent: true` (it needs at least one listed child). To change a copied record on purpose, change it in `mod`, then `plan.Declare(formKey, "FLTV")` (the four-letter subrecord type). `PluginWriter.Write` then splices the donor's stored bytes into the written plugin, stops the build naming the record and subrecord for any undeclared change, and prints one `BuildKit: copied N records from ...` line. A copy you change is compared with Mutagen's own write of it, so a record Mutagen writes differently from the donor stops the build even where you changed nothing. A copied topic keeps the donor's line list (TIFL and its count TIFC) even when you add your own line under it: when `topic.TopicInfoList is { Count: > 0 }`, also add the line to it and call `plan.Declare(topicKey, "TIFL")` and `plan.Declare(topicKey, "TIFC")`, or the written list leaves your line out. When the list is null or empty, the donor's topic has none: don't start one, because it would name only your line. Refused: a donor's own new record, a record in a worldspace, another type, EditorID or parent than listed, a link outside the donor's masters and your plugin (`masters:` allows fewer), a localized donor or plugin (copy only between unlocalized plugins). README.md, "Copying records", has a full example.
+11. Copy another plugin's records as new records of your own (have the author's permission): `var plan = RecordCopy.AsNew(mod, game, donorPath, [(new CopyRecord(formKey, "GLOB", "DonorCount"), "MM_Count")]);`. Every record needs a new EditorID, also a scene, topic or line, and a child needs its parent in the list. Links between records of one call follow the copies; a link to a donor record that isn't listed is refused (list it too). Call `IdLock.Apply(mod, lockPath)` before writing and commit the lock file, then take FormKeys from `plan.NewKey("MM_Count")` (for `plan.Declare` too). Refused: cells, worldspaces, placed objects, navmeshes and localized plugins. Scripts, meshes, sounds and voice files aren't copied. README.md, "Copies as new records", has a full example.
 
 ## 6. Inputs, outputs, exit codes, log
 
