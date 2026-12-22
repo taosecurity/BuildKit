@@ -280,6 +280,63 @@ public class RecordCopyMastersPlainByteTests
         Assert.Equal(25u, FirstLink(path, "LGDI", "FNAM", 4));   // the count beside it is left alone
     }
 
+    // The builder sets a declared field to its own record, and the bytes happen to be the donor's: 01000802 is B's record in the
+    // donor and the plugin's own in Out.esm. The copy looks as if nothing changed, so the build stops where the number would.
+    [Theory]
+    [InlineData("REFR", "XSAD")]
+    [InlineData("LGDI", "KNAM")]
+    public void ADeclaredLinkWithTheDonorsBytesStopsTheBuild(string type, string sig)
+    {
+        using var temp = new TempDir();
+        var f = Plugins(temp.Path);
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm");
+        var link = sig == "XSAD" ? f.Target : f.Marker;   // what the donor has there
+        // own: the number the builder sets, or null to leave the field alone.
+        byte[] Built(uint? own, bool declare, params ModKey[] masters)
+        {
+            using var game = new GameData(temp.Path);
+            game.Open("A.esm");
+            game.Open("B.esm");
+            var mod = NewMod();
+            var plan = RecordCopy.Override(mod, game, donorPath, type == "LGDI" ? [new CopyRecord(f.Legendary, "LGDI", "BLegendary")]
+                : [new CopyRecord(f.Cell, "CELL", "BCell") { IsParent = true }, new CopyRecord(f.Marker, "REFR", "BMarker") { Parent = f.Cell }]);
+            if (own is uint id && type == "LGDI") mod.LegendaryItems.Single().KNAM = Cost(id);
+            else if (own is uint target) mod.EnumerateMajorRecords<PlacedObject>().Single().ShipArrival = new PlacedObjectShipArrival { Data = Arrival(target) };
+            if (declare) plan.Declare(type == "LGDI" ? f.Legendary : f.Marker, sig);
+            return Stored(PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = masters }), type, sig);
+        }
+        uint Link(byte[] data) => BitConverter.ToUInt32(data, sig == "XSAD" ? 0 : 8);
+
+        var e = Assert.Throws<InvalidOperationException>(() => Built(0x01000000 | link.ID, true, bm, am));
+        Assert.Contains($"{sig} is declared, but it has the same bytes as in Donor.esm, and {0x01000000 | link.ID:X8} in it is Donor.esm's FormID of {link}, which Out.esm stores as {link.ID:X8}", e.Message);
+        // The ways out that the message names.
+        Assert.Contains("don't declare it", e.Message);
+        Assert.Equal(link.ID, Link(Built(null, false, bm, am)));
+        Assert.Contains("name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm)", e.Message);
+        Assert.Equal(0x02000000 | link.ID, Link(Built(0x02000000 | link.ID, true, am, bm)));
+        // The number stays when the masters keep their places, so there is nothing to stop for.
+        Assert.Equal(0x01000000 | link.ID, Link(Built(0x01000000 | link.ID, true, am, bm)));
+    }
+
+    // A field that Mutagen has no property for can't be set in the copy, so its declared bytes are the donor's.
+    [Fact]
+    public void ADeclaredFieldThatMutagenCantWriteFollowsTheMastersOrder()
+    {
+        using var temp = new TempDir();
+        var f = Plugins(temp.Path);
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        var raw = RawPlugin.Read(donorPath);
+        var r = raw.Records().Single(r => r.Type == "LGDI");
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(r.Subrecords().Append(("INAM", Cost(0x01000000 | f.Target.ID)))) });
+        raw.Write(donorPath);
+        using var game = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, donorPath, [new CopyRecord(f.Legendary, "LGDI", "BLegendary")]).Declare(f.Legendary, "INAM");
+        var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [ModKey.FromFileName("B.esm"), ModKey.FromFileName("A.esm")] });
+        Assert.Equal(f.Target.ID, FirstLink(path, "LGDI", "INAM", 8));
+    }
+
     // Race overrides: a flags field, then only the parts whose flag is set: size (1 byte), movement (16), flight (4), unarmed
     // weapon (8, the weapon in the last 4), race flags (16), bleedout (24), general (106) and electromagnetic (29).
     static (byte[] Data, int[] Links) RaceOverrides(uint flags, uint link)

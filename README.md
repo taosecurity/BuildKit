@@ -632,7 +632,9 @@ plugin's masters start with the donor's, in the same order, an `Override` copy's
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
-still holds the donor's FormID.
+still holds the donor's FormID. When you declare one of these fields and the whole copy still equals the donor's record,
+`Override` can't tell whether you left the field alone or set your own record there under the same number. Since 0.10.2
+the build stops there if your plugin stores the donor's link under another number, and the message names both ways out.
 
 Mutagen can't write some of these fields at all: an impact's NAM2 and NAM3, the GNAM of an AVMD record, a placed
 person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8, a package's
