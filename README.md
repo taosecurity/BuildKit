@@ -425,7 +425,7 @@ another computer. `GameData.IsPlainPluginName` is public for builders that read 
 changed. Use it when a fix has to carry another plugin's records, such as a quest with its scenes or an interior cell
 with a few placed objects: Mutagen 0.55.0 drops a quest's scenes and topics when it copies the quest as an override.
 
-1. List each record as `new CopyRecord(formKey, "SIG", "EditorID")`. For a scene, topic, line or placed object, give
+1. List each record as `new CopyRecord(formKey, "SIG", "EditorID")`. For a scene, topic, dialogue branch, line or placed object, give
    the quest, topic or cell it sits under as `Parent:`. For a quest, topic or cell copied only to hold listed
    children, add `IsParent: true`. The type, EditorID and parent are checked against the donor.
 2. Call `RecordCopy.Override(mod, game, donorPath, records)`. It opens the donor's masters in `game` and returns the
@@ -514,6 +514,11 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 (the game checks a topic's lines in their order). `FixEffects` and `FixDialogSubtypes` leave copies alone. Records
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
+A few links aren't known to Mutagen: those in reflection data (REFL, for example in weapons, activators and material
+swaps), an impact's NAM3 and a line's TPIC. BuildKit can't renumber them. When one points at a master that your plugin
+lists at another place than the donor does, the build stops (since 0.10.0) and names the masters to pass as
+`WriteOptions.Masters`.
+
 Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
 differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
 negative zero), the build stops naming that subrecord. A copy you don't change is never affected: it comes from the
@@ -526,8 +531,8 @@ change the record itself; use `AsNew` to make an independent record of your own,
 from its overrides. Have the donor author's permission first.
 
 - **The call** takes a list of `(CopyRecord, "NewEditorId")`: `RecordCopy.AsNew(mod, game, donorPath, records)`.
-  `CopyRecord` is the same as for `Override`. Every record needs a new name, also a scene, topic or line that has
-  none in the donor. A child still needs its parent in the list.
+  `CopyRecord` is the same as for `Override`. Every record needs a new name, also a scene, topic, dialogue
+  branch or line that has none in the donor. A child still needs its parent in the list.
 - **Links.** A link from one copy to another record of the same call follows the copy. All other links stay, and may
   point only at the donor's masters (or `masters:`) and your plugin. A link to a donor record that isn't listed is
   refused, and the message says to list it too. Two calls can copy one donor record under two names; neither set
@@ -538,14 +543,16 @@ from its overrides. Have the donor author's permission first.
   compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
   real base form needed BUO4 and BODV besides its own).
 - **A FormID Mutagen doesn't list.** The build also stops when a subrecord holds a donor record's FormID that Mutagen
-  doesn't list as a link. If it is only a number, `Declare` that subrecord. This is rare: 2 of 4,582 real records
-  tried, both navmesh data (NVNM).
+  doesn't list as a link. If it is only a number, `Declare` that subrecord. If it is a link, as in the reflection data
+  (REFL) of a weapon that names the donor's own effect, set your own FormID there in the copy and `Declare` it. In six
+  real donors 4 of 5,631 records stopped the build, all for numbers (NVNM navmesh data and the TRDA of a dialogue line).
 - **Read back.** The build also stops when a copy read back from the written file isn't the copy in memory. That was
   seen only when a record below 800, such as the player, was itself copied.
 - **Files aren't copied.** Scripts, meshes and sounds keep the donor's names, so the donor's files must be there
   (`sf-mod-check check` reports missing scripts). A copied line is silent until its voice files are copied under your
   plugin's name and the line's new FormID.
-- **Refused:** a cell, worldspace, placed object or navmesh; a topic whose line list names a line that isn't in the
+- **Refused:** a cell, worldspace, placed object or navmesh; a donor's override that is a partial form (it holds only
+  some of the record's fields); a deleted record; a topic whose line list names a line that isn't in the
   list; a new name that is empty, has a space or a character outside plain ASCII, is used twice or is already in the
   plugin; a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
   another type, EditorID or parent than listed, a record listed twice, a parent without listed children). Unlike

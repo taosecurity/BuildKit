@@ -518,4 +518,160 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var mod = Plugin.New("OutL.esm", PluginStyle.Full, "test", "copies", localized: true);
         Assert.Contains("OutL.esm is localized", Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec])).Message);
     }
+
+    static MemorySlice<byte> Refl(uint formId) => new byte[] { 0x42, 0x45, 0x54, 0x48, 0x0D, 0xFF, 0xFF, 0xFF }.Concat(BitConverter.GetBytes(formId)).ToArray();
+
+    [Fact]
+    public void DialogueBranchesComeOnlyWhenListed()
+    {
+        using var temp = new TempDir();
+        FormKey quest, topic, branch, baseQuest;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            var q = b.Quests.AddNew("BaseQuest"); baseQuest = q.FormKey;
+            var br = new DialogBranch(b) { EditorID = "BaseBranch" }; br.Quest.SetTo(q); q.DialogBranches.Add(br);
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Quests.Add(game.Open("Base.esm").Quests.Single().DeepCopy());
+            var q = d.Quests.AddNew("DonorQuest"); quest = q.FormKey;
+            var br = new DialogBranch(d) { EditorID = "DonorBranch" }; branch = br.FormKey;
+            var t = new DialogTopic(d) { EditorID = "DonorTopic" }; topic = t.FormKey;
+            t.Quest.SetTo(q); t.Branch.SetTo(br); q.DialogTopics.Add(t);
+            br.Quest.SetTo(q); br.StartingTopic.SetTo(t); q.DialogBranches.Add(br);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        (CopyRecord, string)[] two = [(new CopyRecord(quest, "QUST", "DonorQuest"), "BejQuest"), (new CopyRecord(topic, "DIAL", "DonorTopic", quest), "BejTopic")];
+        Assert.Contains($"BejTopic points at {branch} (one of Donor.esm's own records; list it too)",
+            Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), data, donorPath, two)).Message);
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");
+        var plan = RecordCopy.AsNew(mod, data, donorPath, [.. two, (new CopyRecord(branch, "DLBR", "DonorBranch", quest), "BejBranch"),
+            (new CopyRecord(baseQuest, "QUST", "BaseQuest"), "BejQuest2")]);
+        using (var back = data.OpenPlugin(PluginWriter.Write(mod, temp.Sub("new"), data, Fixtures.NoGapCheck)))
+        {
+            Assert.Empty(back.Quests.Single(q => q.EditorID == "BejQuest2").DialogBranches);   // not listed, so not brought along
+            var q = back.Quests.Single(q => q.EditorID == "BejQuest");
+            var b = q.DialogBranches.Single();
+            Assert.Equal((plan.NewKey("BejBranch"), "BejBranch", q.FormKey, plan.NewKey("BejTopic")), (b.FormKey, b.EditorID, b.Quest.FormKey, b.StartingTopic.FormKey));
+            Assert.Equal(b.FormKey, q.DialogTopics.Single().Branch.FormKey);
+        }
+        mod = NewMod();
+        RecordCopy.Override(mod, data, donorPath, [new CopyRecord(baseQuest, "QUST", "BaseQuest")]);
+        using (var back = data.OpenPlugin(PluginWriter.Write(mod, temp.Sub("override"), data, Fixtures.NoGapCheck)))
+            Assert.Empty(back.Quests.Single().DialogBranches);
+    }
+
+    [Fact]
+    public void RefusesAPartialOrDeletedOverride()
+    {
+        using var temp = new TempDir();
+        FormKey partial, deleted;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            partial = b.Quests.AddNew("BaseQuest").FormKey;
+            deleted = b.Globals.AddNew("BaseGlobal").FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var bm = game.Open("Base.esm");
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var q = bm.Quests.Single().DeepCopy(); q.MajorRecordFlagsRaw |= 0x4000; d.Quests.Add(q);
+            var g = (Global)bm.Globals.Single().DeepCopy(); g.MajorRecordFlagsRaw |= 0x20; d.Globals.Add(g);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        string Message(CopyRecord r) => Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), data, Path.Combine(temp.Path, "Donor.esm"), [(r, "BejCopy")])).Message;
+        Assert.Contains($"{partial} (BaseQuest) is a partial form in Donor.esm", Message(new CopyRecord(partial, "QUST", "BaseQuest")));
+        Assert.Contains($"{deleted} (BaseGlobal) is deleted in Donor.esm", Message(new CopyRecord(deleted, "GLOB", "BaseGlobal")));
+    }
+
+    [Fact]
+    public void ACopyNeverTakesAFormIdTheBuilderGaveARecord()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        mod.Keywords.Add(new Keyword(new FormKey(mod.ModKey, 0x800), StarfieldRelease.Starfield) { EditorID = "BejFixed" });
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec, ListRec]);
+        IdLock.Apply(mod, Path.Combine(temp.Path, "ids.lock.json"));
+        using var back = game.OpenPlugin(PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Equal(0x800u, back.Keywords.Single().FormKey.ID);
+        Assert.Equal(plan.NewKey("BejGlobal"), back.Globals.Single().FormKey);
+        Assert.Equal(3, back.EnumerateMajorRecords().Select(r => r.FormKey).Distinct().Count());
+    }
+
+    [Fact]
+    public void AnOverrideOfALightDonorIsCheckedForTheDonorsOwnFormIdsToo()
+    {
+        using var temp = new TempDir();
+        FormKey swap;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            swap = b.LayeredMaterialSwaps.AddNew("BaseSwap").FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var bm = game.Open("Base.esm");
+            var d = Plugin.New("DonorFE.esm", PluginStyle.Light, "test", "light donor");
+            d.Globals.AddNew("DonorGlobal");
+            var s = bm.LayeredMaterialSwaps.Single().DeepCopy(); s.REFL = Refl(0xFE000800); d.LayeredMaterialSwaps.Add(s);
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, BethesdaFormIds = true });
+            BethesdaFormIds.Disable(d.ModKey);
+        }
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(new CopyRecord(swap, "LMSW", "BaseSwap"), "BejSwap")]);
+        Assert.Contains("REFL holds DonorFE.esm's FormID of 000800:DonorFE.esm at byte 8",
+            Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALinkMutagenKeepsAsBytesStopsTheBuildWhenItsMasterMoves(bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey swap = default;
+        foreach (var name in new[] { "Base.esm", "Second.esm" })
+            using (var game = new GameData(temp.Path))
+            {
+                var b = Plugin.New(name, PluginStyle.Full, "test", "master");
+                b.Globals.AddNew("Global" + name[..4]);
+                if (name == "Second.esm") swap = b.LayeredMaterialSwaps.AddNew("SecondSwap").FormKey;
+                PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+            }
+        ModKey[] masters = [ModKey.FromFileName("Base.esm"), swap.ModKey];
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("Base.esm");
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var s = game.Open("Second.esm").LayeredMaterialSwaps.Single().DeepCopy(); s.REFL = Refl(0x01000800); d.LayeredMaterialSwaps.Add(s);
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = masters });
+        }
+        using var data = new GameData(temp.Path);
+        foreach (var m in masters) data.Open(m.FileName);
+        var mod = NewMod();
+        var entry = new CopyRecord(swap, "LMSW", "SecondSwap");
+        if (asNew) RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "Donor.esm"), [(entry, "BejSwap")]);
+        else RecordCopy.Override(mod, data, Path.Combine(temp.Path, "Donor.esm"), [entry]);
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck));
+        Assert.Contains("REFL holds a link to a record of Second.esm (01000800 at byte 8) that Mutagen doesn't list", e.Message);
+        Assert.Contains("WriteOptions.Masters: Base.esm, Second.esm", e.Message);
+        // The way out the message gives.
+        var path = PluginWriter.Write(mod, temp.Path, data, new WriteOptions { GapCheck = false, Masters = masters });
+        Assert.Equal(0x01000800u, BitConverter.ToUInt32(RawPlugin.Read(path).Records().Single().Subrecords().Single(s => s.Sig == "REFL").Data, 8));
+    }
 }

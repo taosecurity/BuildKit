@@ -1,6 +1,6 @@
 // Copies records from another plugin (the donor) into a new plugin as overrides, in their groups. A quest brings only
-// the scenes and topics listed with it, a topic only its listed lines, and an interior cell only its listed placed
-// objects, so a parent copied to hold a fix brings nothing the list didn't pick. The copy is refused, naming the
+// the scenes, topics and dialogue branches listed with it, a topic only its listed lines, and an interior cell only
+// its listed placed objects, so a parent copied to hold a fix brings nothing the list didn't pick. The copy is refused, naming the
 // record and the fix, when a listed record isn't in the donor, is one of the donor's own new records, has another
 // type, EditorID or parent than listed, sits in a worldspace, or points at a plugin outside the allowed masters; and
 // when a record listed as a parent holds no listed child. Each call registers a copy plan on the mod (CopyPlan), where
@@ -15,8 +15,8 @@ using Mutagen.Bethesda.Starfield;
 namespace BuildKit;
 
 /// <summary>One record to copy, with what the builder expects it to be: its four-letter type, its EditorID (null when
-/// it has none) and, for a scene, topic, line or placed object, the quest, topic or cell it sits under (null for a
-/// top-level record). <paramref name="IsParent"/> marks a quest, topic or cell copied to hold listed children: the copy
+/// it has none) and, for a scene, topic, dialogue branch, line or placed object, the quest, topic or cell it sits
+/// under (null for a top-level record). <paramref name="IsParent"/> marks a quest, topic or cell copied to hold listed children: the copy
 /// is refused if none of its children is listed.</summary>
 public sealed record CopyRecord(FormKey FormKey, string Type, string? EditorId, FormKey? Parent = null, bool IsParent = false);
 
@@ -128,8 +128,9 @@ public static class RecordCopy
 
     /// <summary>Copies each listed record of the donor plugin into <paramref name="mod"/> as an override, in its group:
     /// top-level records into their group, an interior cell into its block and sub-block (without its placed objects),
-    /// listed placed objects into their copied cell (persistent or temporary as in the donor), scenes and topics under
-    /// their copied quest (which keeps none of its own), lines under their copied topic. The donor's masters are opened
+    /// listed placed objects into their copied cell (persistent or temporary as in the donor), scenes, topics and dialogue
+    /// branches under their copied quest (which keeps none of its own), lines under their copied topic. The
+    /// donor's masters are opened
     /// in <paramref name="game"/> first. Links in the copies may point only at <paramref name="masters"/> (default: the
     /// donor's masters) and at the mod itself. Returns the mod's copy plan (one per mod, shared by every call).</summary>
     /// <exception cref="InvalidOperationException">A listed record can't be copied; the message names it and why.</exception>
@@ -138,8 +139,9 @@ public static class RecordCopy
         IEnumerable<ModKey>? masters = null) => Copy(mod, game, donorPath, records.ToList(), null, masters);
 
     /// <summary>Copies each listed record of the donor plugin into <paramref name="mod"/> as a new record of the mod,
-    /// under the EditorID given with it and the mod's next free FormID: top-level records into their group, scenes and
-    /// topics under their copied quest (which keeps none of its own), lines under their copied topic. The records can be
+    /// under the EditorID given with it and the mod's next free FormID: top-level records into their group, scenes,
+    /// topics and dialogue branches under their copied quest (which keeps none of its own), lines under their
+    /// copied topic. The records can be
     /// the donor's own new ones or its overrides. A link from one copy to another record of the same call points at that
     /// record's copy; every other link stays, and may point only at <paramref name="masters"/> (default: the donor's
     /// masters). Call <see cref="IdLock.Apply"/> before writing, as for every new record: its lock file keeps the copies'
@@ -193,6 +195,7 @@ public static class RecordCopy
         foreach (var q in donor.Quests)
         {
             foreach (var s in q.Scenes) parentOf[s.FormKey] = q.FormKey;
+            foreach (var b in q.DialogBranches) parentOf[b.FormKey] = q.FormKey;
             foreach (var d in q.DialogTopics)
             {
                 parentOf[d.FormKey] = q.FormKey;
@@ -222,6 +225,12 @@ public static class RecordCopy
             if (worldOf.TryGetValue(fk, out var world))
                 throw new InvalidOperationException($"{Name(e)} sits in the worldspace {GameData.Printable(world)} in {donorName}; only interior cells and their placed objects can be copied");
             if (!all.TryGetValue(fk, out var r)) throw new InvalidOperationException($"{Name(e)} isn't in {donorName}");
+            // A partial form holds only some fields, and the game takes the rest from the master's record of the same FormID.
+            if (newNames != null && fk.ModKey != donor.ModKey && (r.MajorRecordFlagsRaw & PartialForm) != 0)
+                throw new InvalidOperationException($"{Name(e)} is a partial form in {donorName}: it holds only some of the record's fields, so it can't become a record of its own; copy the record from {fk.ModKey.FileName}, or from a plugin that has all of it");
+            // Before the EditorID check: Mutagen reads a deleted record without its fields.
+            if (newNames != null && (r.MajorRecordFlagsRaw & Deleted) != 0)
+                throw new InvalidOperationException($"{Name(e)} is deleted in {donorName}, so a copy of it would be a deleted record; leave it out of the list");
             if (Sig(r) != e.Type) throw new InvalidOperationException($"{fk} is a {Sig(r)} in {donorName}, listed as {GameData.Printable(e.Type)}");
             if ((e.EditorId ?? "") != (r.EditorID ?? ""))
                 throw new InvalidOperationException($"{fk} is {GameData.Printable(r.EditorID ?? "(no EditorID)")} in {donorName}, listed as {GameData.Printable(e.EditorId ?? "(no EditorID)")}");
@@ -238,10 +247,13 @@ public static class RecordCopy
         // lines in their order); top-level records keep the list's order.
         var children = sources.OrderBy(s => donorOrder[s.Entry.FormKey]).ToList();
         CopySet? set = null;
+        var already = mod.EnumerateMajorRecords().Select(r => r.FormKey).ToHashSet();
         if (newNames != null)
         {
             set = new CopySet();
-            foreach (var e in list) set.Keys[e.FormKey] = mod.GetNextFormKey();
+            // Mutagen's counter doesn't know the FormIDs a builder gave its records itself (the key: argument).
+            FormKey Free() { FormKey k; do k = mod.GetNextFormKey(); while (already.Contains(k)); return k; }
+            foreach (var e in list) set.Keys[e.FormKey] = Free();
             set.Watched.UnionWith(all.Keys.Where(k => k.ModKey == donor.ModKey));
             set.Watched.UnionWith(set.Keys.Keys);
         }
@@ -254,7 +266,6 @@ public static class RecordCopy
             return copy;
         }
         // Only an override takes the donor record's own FormKey; a new copy has one of its own.
-        var already = mod.EnumerateMajorRecords().Select(r => r.FormKey).ToHashSet();
         var taken = sources.FirstOrDefault(s => set == null && already.Contains(s.Entry.FormKey));
         if (taken.Entry != null) throw new InvalidOperationException($"{Name(taken.Entry)} is already in {mod.ModKey.FileName}; copy it before changing it, and only once");
 
@@ -293,13 +304,14 @@ public static class RecordCopy
             (persistent.Contains(e.FormKey) ? cell.Persistent : cell.Temporary).Add(placed);
             copies.Add(placed);
         }
-        foreach (var (e, r) in sources.Where(s => s.Record is not (ICellGetter or IPlacedGetter or IDialogTopicGetter or ISceneGetter or IDialogResponsesGetter)))
+        foreach (var (e, r) in sources.Where(s => s.Record is not (ICellGetter or IPlacedGetter or IDialogTopicGetter or ISceneGetter or IDialogBranchGetter or IDialogResponsesGetter)))
         {
             if (r is IQuestGetter q)
             {
                 var copy = Made<Quest>(q);
                 copy.Scenes.Clear();
                 copy.DialogTopics.Clear();
+                copy.DialogBranches.Clear();
                 mod.Quests.Add(copy);
                 quests[e.FormKey] = copy;
                 copies.Add(copy);
@@ -327,6 +339,12 @@ public static class RecordCopy
             QuestFor(e).Scenes.Add(s);
             copies.Add(s);
         }
+        foreach (var (e, r) in children.Where(s => s.Record is IDialogBranchGetter))
+        {
+            var b = Made<DialogBranch>(r);
+            QuestFor(e).DialogBranches.Add(b);
+            copies.Add(b);
+        }
         foreach (var (e, r) in children.Where(s => s.Record is IDialogResponsesGetter))
         {
             var i = Made<DialogResponses>(r);
@@ -337,7 +355,7 @@ public static class RecordCopy
         // A listed parent must hold at least one listed child.
         foreach (var e in list.Where(e => e.IsParent))
         {
-            var empty = quests.TryGetValue(e.FormKey, out var q) ? q.Scenes.Count + q.DialogTopics.Count == 0
+            var empty = quests.TryGetValue(e.FormKey, out var q) ? q.Scenes.Count + q.DialogTopics.Count + q.DialogBranches.Count == 0
                       : topics.TryGetValue(e.FormKey, out var d) ? d.Responses.Count == 0
                       : cells.TryGetValue(e.FormKey, out var c) ? c.Persistent.Count + c.Temporary.Count == 0
                       : throw new InvalidOperationException($"{Name(e)} is listed as a parent, but only a quest, topic or interior cell can hold copied records");
@@ -372,8 +390,9 @@ public static class RecordCopy
         return plan;
     }
 
-    // A copy of the record without its child records (a quest's scenes and topics, a topic's lines, a cell's placed
-    // objects and navmeshes): they are records of their own, checked on their own, and the builder may add more. The
+    // A copy of the record without its child records (a quest's scenes, topics and dialogue branches, a topic's
+    // lines, a cell's placed objects and navmeshes): they are records of their own, checked on their own, and
+    // the builder may add more. The
     // header words of the child groups, which Mutagen keeps on the parent (WriteOptions.ZeroGroupStamps zeroes them),
     // aren't in the record's bytes either.
     static IMajorRecordGetter WithoutChildren(IMajorRecordGetter r)
@@ -381,7 +400,7 @@ public static class RecordCopy
         var c = (IMajorRecord)r.DeepCopy();
         switch (c)
         {
-            case Quest q: q.Scenes.Clear(); q.DialogTopics.Clear(); q.Timestamp = 0; q.Unknown = 0; break;
+            case Quest q: q.Scenes.Clear(); q.DialogTopics.Clear(); q.DialogBranches.Clear(); q.Timestamp = 0; q.Unknown = 0; break;
             case DialogTopic d: d.Responses.Clear(); d.Timestamp = 0; d.Unknown = 0; break;
             case Cell cell:
                 cell.Persistent.Clear(); cell.Temporary.Clear(); cell.NavigationMeshes.Clear();
@@ -443,6 +462,8 @@ public static class RecordCopy
                 if (!ours.TryGetValue(ourFid, out var o))
                     throw new InvalidOperationException($"{name}: Mutagen's write of {outName} has no record at {ourFid:X8}");
                 if (d.Type != o.Type) throw new InvalidOperationException($"{name}: {donorName} stores a {d.Type}, Mutagen wrote a {o.Type}");
+                // Every link of the record as the donor stores it.
+                var known = c.Links.Select(forms).OfType<uint>().ToHashSet();
                 // The donor's stored FormID of each link, and what this plugin stores for it when that differs (null
                 // when the link's plugin isn't one of this plugin's masters: the link can't be there unchanged).
                 var renumber = new Dictionary<uint, uint?>();
@@ -450,13 +471,20 @@ public static class RecordCopy
                     if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var ds = d.Subrecords();
+                foreach (var (sig, data) in ds.Where(s => !declared.Contains(s.Sig)))
+                    for (var s = 0; s + 4 <= data.Length; s++)
+                        if (UnlistedLinkSits(d.Type, sig, data, s) && U32(data, s) is var v && v != 0 && !known.Contains(v)
+                            && c.DonorMasters.FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value)) is { IsNull: false } master
+                            && ourForms(new FormKey(master, 0)) != forms(new FormKey(master, 0)))
+                            throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds a link to a record of {master.FileName} ({v:X8} at byte {s}) that Mutagen doesn't list, so it can't be renumbered for {outName}'s masters ({string.Join(", ", writtenMasters)}); " +
+                                $"write the plugin with the donor's masters in the donor's order, WriteOptions.Masters: {string.Join(", ", c.DonorMasters.Select(m => m.FileName))}");
                 if (c.Set != null)
                 {
                     if (!watchedForms.TryGetValue(c.Set, out var watched))
                         watchedForms[c.Set] = watched = c.Set.Watched.Where(k => forms(k) >= FirstModId).ToDictionary(k => forms(k)!.Value);
                     foreach (var (sig, data) in ds.Where(s => !declared.Contains(s.Sig)))
                         for (var s = 0; s + 4 <= data.Length; s++)
-                            if (LinkCanSit(sig, data, s) && watched.TryGetValue(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(s)), out var hidden) && !c.Links.Contains(hidden))
+                            if (LinkCanSit(sig, data, s) && watched.TryGetValue(U32(data, s), out var hidden) && !c.Links.Contains(hidden))
                                 throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds {donorName}'s FormID of {hidden} at byte {s}, which Mutagen doesn't list as a link, so it can't follow the copy; " +
                                     $"if it is only a number, declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\"), else set it in the copy and declare it");
                     // The new EditorID, in the place of the donor's (first when it has none).
@@ -555,19 +583,28 @@ public static class RecordCopy
 
     // The FormIDs a donor stores, its own new records' included. A light or medium plugin stores those either in
     // Bethesda's form (FE or FD and its place after its light or medium masters, as the Creation Kit does) or as a full
-    // plugin would; Mutagen assumes one of the two by the plugin's name. The copied records found in the file decide.
+    // plugin would; Mutagen assumes one of the two by the plugin's name. A record of the donor's own found in the file
+    // decides: a copied one, or any other when only its overrides are copied.
     static Func<FormKey, uint?> DonorForms(string path, Func<FormKey, uint?> forms, IEnumerable<CopiedRecord> copies, Dictionary<uint, RawRecord> stored)
     {
         var self = ModKey.FromFileName(Path.GetFileName(path));
-        var own = copies.FirstOrDefault(c => c.IsNew && c.DonorFormKey.ModKey == self);
-        if (own == null || stored.ContainsKey(forms(own.DonorFormKey)!.Value)) return forms;
+        var news = copies.Where(c => c.IsNew).ToList();
+        var own = news.Select(c => c.DonorFormKey).FirstOrDefault(k => k.ModKey == self);
+        if (own.IsNull)
+        {
+            own = news.SelectMany(c => c.Set!.Watched).FirstOrDefault(k => k.ModKey == self);
+            if (own.IsNull) return forms;
+            stored = RawPlugin.Read(path).ByFormId();
+        }
+        if (stored.ContainsKey(forms(own)!.Value)) return forms;
+        var masters = news[0].DonorMasters;
         foreach (var (style, marker) in new[] { (MasterStyle.Small, 0xFEu), (MasterStyle.Medium, 0xFDu) })
         {
-            var place = (uint)own.DonorMasters.Count(m => forms(new FormKey(m, 0x800)) >> 24 == marker);
-            if (stored.ContainsKey(FormID.Factory(style, place, own.DonorFormKey.ID).Raw))
+            var place = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 == marker);
+            if (stored.ContainsKey(FormID.Factory(style, place, own.ID).Raw))
                 return k => k.ModKey == self ? FormID.Factory(style, place, k.ID).Raw : forms(k);
         }
-        var full = (uint)own.DonorMasters.Count(m => forms(new FormKey(m, 0x800)) >> 24 is not (0xFE or 0xFD));
+        var full = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 is not (0xFE or 0xFD));
         return k => k.ModKey == self ? FormID.Factory(MasterStyle.Full, full, k.ID).Raw : forms(k);
     }
 
@@ -582,6 +619,24 @@ public static class RecordCopy
 
     // True when the record is as Override copied it (Mutagen's own deep equality; child records left out).
     static bool Unchanged(IMajorRecordGetter now, IMajorRecordGetter snapshot) => WithoutChildren(now).Equals(snapshot);
+
+    // The record flags Mutagen names only for some types.
+    const int PartialForm = 0x4000, Deleted = 0x20;
+
+    static uint U32(byte[] data, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at));
+
+    // Whether a stored FormID is of the plugin whose record 0 is stored as first (FE and FD plugins share a first byte).
+    static bool IsFrom(uint formId, uint first) => (formId & ((first >> 24) switch { 0xFE => 0xFFFFF000, 0xFD => 0xFFFF0000, _ => 0xFF000000 })) == first;
+
+    // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes or doesn't list as a link: in
+    // reflection data (REFL) after the type FFFFFF0D, in an impact's NAM3 (an explosion) and a line's TPIC (a topic).
+    // Found by comparing nine real plugins' stored FormIDs with the links Mutagen lists.
+    static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
+    {
+        (_, "REFL") => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D,
+        ("IPCT", "NAM3") or ("INFO", "TPIC") => at == 0,
+        _ => false,
+    };
 
     // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
     // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.

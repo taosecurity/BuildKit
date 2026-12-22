@@ -6,14 +6,16 @@
 
 BuildKit can now copy another plugin's records into yours as new records of your own, each under your own EditorID and FormID, with the links between the copies following them.
 
-- `RecordCopy.AsNew(mod, game, donorPath, records)` takes a list of `(CopyRecord, "NewEditorId")`. It copies the donor's own new records or its overrides: top-level records, and quests with the scenes, topics and lines you list. It returns the same `CopyPlan` as `Override`.
+- `RecordCopy.AsNew(mod, game, donorPath, records)` takes a list of `(CopyRecord, "NewEditorId")`. It copies the donor's own new records or its overrides: top-level records, and quests with the scenes, topics, dialogue branches and lines you list. It returns the same `CopyPlan` as `Override`.
 - New: `CopyPlan.NewKey`, `CopiedRecord.DonorFormKey` and `CopiedRecord.IsNew`.
 - `IdLock.Apply` keeps the copies' FormIDs from build to build. There is no second map file.
-- `Override` gives the same bytes and prints the same line as before.
+- `Override` gives the same bytes and prints the same line as before, apart from the first two changes below.
 - Scripts, meshes, sounds and voice files aren't copied. README "Copies as new records" says what else is refused.
 
 ### Changed
 
+- `RecordCopy.Override` copies a quest without its dialogue branches (DLBR), as it does without its scenes and topics, and takes a branch you list under its quest. Before, a copied quest brought all its branches along, and a listed branch was refused.
+- `RecordCopy.Override` stops the build when a copy holds a link Mutagen doesn't list (in reflection data, an impact's NAM3 or a line's TPIC) to a master that your plugin lists at another place than the donor does. Before, that link silently pointed at another plugin's record. The message names the masters to pass as `WriteOptions.Masters`.
 - `Quests.Scene` refuses an end stage above 32767 before it adds any record. Before, it threw `OverflowException` after adding some.
 - On a localized plugin, the empty row description (VOVS) of an on/off or number Gameplay Option is string ID 0, as in Bethesda's own plugins. A builder of a localized plugin with such an option gets new bytes, because later string IDs move down. All other builders get the same bytes as with 0.9.1.
 
