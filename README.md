@@ -478,8 +478,8 @@ with a few placed objects: Mutagen 0.55.0 drops a quest's scenes and topics when
    the quest, topic or cell it sits under as `Parent:`. For a quest, topic or cell copied only to hold listed
    children, add `IsParent: true`. The type, EditorID and parent are checked against the donor.
 2. Call `RecordCopy.Override(mod, game, donorPath, records)`. It opens the donor's masters in `game` and returns the
-   mod's `CopyPlan`. Links in the copies may point only at the donor's masters and your plugin; pass `masters:` to
-   allow fewer.
+   mod's `CopyPlan`. Links in the copies may point only at the donor's masters and your plugin. Pass `masters:` to
+   give your own list instead: fewer masters, or the donor too, which copying the donor's own records needs.
 3. If you change a copied record on purpose, change it in `mod` and tell the plan which subrecord:
    `plan.Declare(formKey, "FLTV")`.
 4. Write as usual with `PluginWriter.Write`. It takes each copy from the donor's stored bytes (FormIDs renumbered when

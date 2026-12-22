@@ -47,10 +47,11 @@ public static partial class RecordCopy
     });
 
     // A record that a plugin loaded after the donor also holds: the copy would undo that plugin's change. A partial form with
-    // only an EditorID changes nothing: DLCs store a master's cell or quest so when they only add records under it.
-    static void RefuseChangedLater(GameData game, IStarfieldModGetter donor, List<CopyRecord> list, IReadOnlySet<string> types, Func<CopyRecord, string> name)
+    // only an EditorID changes nothing: DLCs store a master's cell or quest so when they only add records under it. An earlier
+    // build of the plugin itself (building) doesn't count: this build replaces it.
+    static void RefuseChangedLater(GameData game, IStarfieldModGetter donor, ModKey building, List<CopyRecord> list, IReadOnlySet<string> types, Func<CopyRecord, string> name)
     {
-        foreach (var later in game.LoadOrder.SkipWhile(m => m.ModKey != donor.ModKey).Skip(1).Reverse())
+        foreach (var later in game.LoadOrder.SkipWhile(m => m.ModKey != donor.ModKey).Skip(1).Where(m => m.ModKey != building).Reverse())
         {
             var held = OfTypes(later, types).ToLookup(r => r.FormKey);
             var path = game.Locate(later.ModKey.FileName)!;

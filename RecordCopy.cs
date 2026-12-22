@@ -276,7 +276,7 @@ public static partial class RecordCopy
         }
 
         var sources = list.Select(e => (Entry: e, Record: Source(e))).ToList();
-        if (ofMaster || donor.UsingLocalization) RefuseChangedLater(game, donor, list, types, Name);
+        if (ofMaster || donor.UsingLocalization) RefuseChangedLater(game, donor, mod.ModKey, list, types, Name);
         // Child records go under their parent in the donor's order whatever the list's order (the game checks a topic's
         // lines in their order); top-level records keep the list's order.
         var children = sources.OrderBy(s => donorOrder[s.Entry.FormKey]).ToList();

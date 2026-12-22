@@ -203,6 +203,25 @@ public class LocalizedDonorTests
         Assert.Contains("Base.esm is localized, and its English string tables aren't beside it", Refused(temp.Path, master, lamp, [Base]).Message);
     }
 
+    // The plugin's own last release, open in game (as a master of a patch for it, for example), isn't a later plugin's change.
+    [Fact]
+    public void AnEarlierBuildOfTheSamePluginDoesNotStopTheCopy()
+    {
+        using var temp = new TempDir();
+        var master = Master(temp.Path);
+        var lamp = Entry(master, "BaseLamp");
+        File.Copy(Build(temp.Path, master, [lamp], (mod, plan) =>
+        {
+            mod.MiscItems.Single().Value = 9;
+            plan.Declare(lamp.FormKey, "DATA");
+        }), Path.Combine(temp.Path, "Out.esm"));
+        using var game = new GameData(temp.Path);
+        game.Open("Out.esm");
+        var next = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        RecordCopy.Override(next, game, master, [lamp], [Base]);
+        Assert.Equal(7, next.MiscItems.Single().Value);
+    }
+
     /// <summary>Later.esm: a partial form of BaseCell with a placed object of its own, as the game's DLCs store a master's
     /// cell they add to. With more, the partial form has a name too.</summary>
     static void PartialCell(string dir, bool more)
