@@ -14,6 +14,8 @@ sends nothing anywhere.
 Only the files your builder points it at:
 
 - master plugins (`.esm`) in the game's Data folder and any extra folders you pass to `GameData`;
+- a localized plugin's string tables, in the `Strings` folder or the `.ba2` archives beside it;
+- the donor plugin you pass to `RecordCopy`;
 - the ID lock file you pass to `IdLock.Apply`;
 - plugins you open with `GameData.OpenPlugin`, such as the one you just wrote.
 
@@ -26,8 +28,8 @@ It prints progress lines to the console.
 
 ## Other programs it starts
 
-When the optional gap check script is found (see the README), BuildKit runs `python` on that script, on your computer,
-with the path of the plugin just written and your Data folder. Nothing else is started.
+When the optional `sf-mod-check` program is found (README, "The gap check"), BuildKit runs it on your computer, with the
+path of the plugin just written, your Data folder and any extra folders of masters. Nothing else is started.
 
 ## Personal data
 

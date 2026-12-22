@@ -241,4 +241,89 @@ public class RecordEditsTests
         Assert.Equal(subs.Select(s => s.Sig), ours.Select(s => s.Sig));
         Assert.Equal(["ODTY"], subs.Zip(ours).Where(z => !SameSubrecord(z.First, z.Second)).Select(z => z.First.Sig));
     }
+
+    /// <summary>A donor whose impact holds a hazard and an explosion (NAM2 and NAM3), which Mutagen can't write. moved: its model
+    /// is stored after the subrecords Mutagen writes behind it.</summary>
+    static (string Donor, CopyRecord Entry, List<string> Sigs) ImpactDonor(string dir, bool moved)
+    {
+        using (var game = new GameData(dir))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            b.Impacts.AddNew("BaseImpact");
+            b.Globals.AddNew("BaseGlobal");
+            PluginWriter.Write(b, dir, game, Fixtures.NoGapCheck);
+        }
+        string donor;
+        using (var game = new GameData(dir))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var i = game.Open("Base.esm").Impacts.Single().DeepCopy();
+            i.Model = new Model { File = "Example\\Old.nif" };
+            d.Impacts.Add(i);
+            donor = PluginWriter.Write(d, dir, game, Fixtures.NoGapCheck);
+        }
+        var raw = RawPlugin.Read(donor);
+        var r = raw.Records().Single();
+        List<(string Sig, byte[] Data)> subs = [.. r.Subrecords(), ("NAM2", BitConverter.GetBytes(0x801)), ("NAM3", BitConverter.GetBytes(0x801))];
+        // The model last but for the two, where Mutagen writes it earlier.
+        if (moved)
+        {
+            var model = subs.Single(s => s.Sig == "MODL");
+            subs.Remove(model);
+            subs.Insert(subs.Count - 2, model);
+        }
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(subs) });
+        raw.Write(donor);
+        return (donor, new CopyRecord(new FormKey(Base, r.FormId), "IPCT", "BaseImpact"), subs.Select(s => s.Sig).ToList());
+    }
+
+    static (string Path, string Printed) BuildImpact(string dir, string donor, CopyRecord entry, params string[] declare)
+    {
+        using var game = new GameData(dir);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        var plan = RecordCopy.Override(mod, game, donor, [entry]);
+        mod.Impacts.Single().Model!.File = "Example\\New.nif";
+        foreach (var sig in declare) plan.Declare(entry.FormKey, sig);
+        var (path, old, report) = ("", Console.Out, new StringWriter());
+        Console.SetOut(report);
+        try { path = PluginWriter.Write(mod, Path.Combine(dir, "out"), game, Fixtures.NoGapCheck); } finally { Console.SetOut(old); }
+        return (path, report.ToString());
+    }
+
+    // One of the two is declared, to drop it, and the other stays.
+    [Fact]
+    public void ADeclaredFieldMutagenCannotWriteIsLeftOutBesideAnUndeclaredOne()
+    {
+        using var temp = new TempDir();
+        var (donor, entry, sigs) = ImpactDonor(temp.Path, moved: false);
+        var (path, printed) = BuildImpact(temp.Path, donor, entry, "MODL", "NAM2");
+        Assert.Equal(sigs.Where(s => s != "NAM2"), RawPlugin.Read(path).Records().Single().Subrecords().Select(s => s.Sig));
+        Assert.Contains("NAM2 is declared and Mutagen's write has none", printed);
+        Assert.DoesNotContain("NAM3 is declared", printed);
+    }
+
+    // The way out the message names loses the two fields, so it says so.
+    [Fact]
+    public void TheMessageSaysWhichFieldsDeclaringLoses()
+    {
+        using var temp = new TempDir();
+        var (donor, entry, sigs) = ImpactDonor(temp.Path, moved: true);
+        var message = Assert.Throws<InvalidOperationException>(() => BuildImpact(temp.Path, donor, entry, "MODL")).Message;
+        Assert.Contains("your change can't be placed", message);
+        Assert.Contains("Mutagen can't write NAM2, NAM3, so declaring them leaves them out of the copy", message);
+        var rest = message[(message.IndexOf("declare ", StringComparison.Ordinal) + 8)..].Split(" with ")[0].Split(", ");
+        var (path, printed) = BuildImpact(temp.Path, donor, entry, ["MODL", .. rest]);
+        Assert.DoesNotContain(RawPlugin.Read(path).Records().Single().Subrecords(), s => s.Sig is "NAM2" or "NAM3");
+        Assert.Contains("NAM3 is declared and Mutagen's write has none", printed);
+    }
+
+    // A copy keeps the donor's record header, also one that is read back.
+    [Fact]
+    public void AFormVersionTheBuilderSetDoesNotStopAPlacedChange()
+    {
+        using var temp = new TempDir();
+        var donor = Donor(temp.Path, true);
+        var path = Build(temp.Path, donor, p => { AddCondition(p); p.FormVersion = 570; }, "CTDA", "CITC");
+        Assert.Equal(RawPlugin.Read(donor).Records().Single().Bytes[20..24], RawPlugin.Read(path).Records().Single().Bytes[20..24]);
+    }
 }

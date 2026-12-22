@@ -13,7 +13,7 @@ BuildKit can now change one field of a record of the game itself, and warns abou
 
 - A changed copy of a record that Mutagen writes differently from the donor on its own (a package's data inputs, a quest's next alias ID) now needs only your own change declared. A change inside the part Mutagen moved may still stop the build, which names what to declare.
 - A changed copy keeps a field Mutagen can't write (an impact's NAM2 and NAM3, an AVMD record's GNAM). Before, the build stopped.
-- A builder that uses none of this gets the same bytes as with 0.10.0.
+- A builder that uses none of this gets the same bytes as with 0.10.0, apart from the links under Fixed.
 
 ### Example
 
@@ -29,7 +29,7 @@ To update a builder, change the BuildKit package version to 0.10.1 and rebuild.
 
 ### Fixed
 
-- `RecordCopy.Override` now renumbers a placed object's Ship Arrival target (XSAD), and `Override` and `RecordCopy.AsNew` renumber the items in a legendary item's cost lists (FNAM, KNAM and JNAM) and the links in an NPC's race overrides (ONA2, such as its unarmed weapon), when your plugin lists a master at another place than the donor does. Before, such a link kept the donor's number and pointed at the wrong record, with no message.
+- `RecordCopy.Override` now renumbers a placed object's Ship Arrival target (XSAD), and `Override` and `RecordCopy.AsNew` renumber the items in a legendary item's cost lists (FNAM, KNAM and JNAM) and the links in an NPC's race overrides (ONA2, such as its unarmed weapon), when your plugin lists a master at another place than the donor does. Before, such a link kept the donor's number and pointed at the wrong record, with no message. 0.9.1 and 0.10.0 have this bug (0.9.0, the first version with `Override`, wasn't tested). If you copied such a record with one of them, rebuild with 0.10.1.
 
 ## 0.10.0 (2026-12-22)
 

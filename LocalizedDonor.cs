@@ -80,12 +80,15 @@ public static partial class RecordCopy
         new[] { StringsSource.Normal, StringsSource.DL, StringsSource.IL }.Any(s => tables.AvailableLanguages(s).Contains(Language.English));
 
     // A localized donor's subrecords with the text in place of each string ID. before is Mutagen's write of the copy as it was
-    // before the builder's changes: the text is taken from the subrecord of the same type and place there.
+    // before the builder's changes: the text is taken from the subrecord of the same type and place there. finished is its
+    // write of the copy as it is now.
     static List<(string Sig, byte[] Data)> WithText(List<(string Sig, byte[] Data)> donor, List<(string Sig, byte[] Data)> before,
+        List<(string Sig, byte[] Data)> finished,
         StringsFolderLookupOverlay tables, string name, string donorName, List<string> notes)
     {
         var result = donor.ToList();
         var written = before.ToLookup(s => s.Sig, s => s.Data);
+        var after = finished.ToLookup(s => s.Sig, s => s.Data);
         foreach (var places in Enumerable.Range(0, donor.Count).GroupBy(i => donor[i].Sig))
         {
             var pairs = places.Zip(written[places.Key], (at, text) => (At: at, Id: donor[at].Data, Text: text)).ToList();
@@ -98,7 +101,8 @@ public static partial class RecordCopy
                 var read = TextEncoding.GetString(text is [.., 0] ? text.AsSpan(0, text.Length - 1) : text);
                 var inTables = new[] { StringsSource.Normal, StringsSource.DL, StringsSource.IL }.Any(t => tables.TryLookup(t, Language.English, id, out var stored) && stored == read);
                 if (!inTables && !(inPlace && read == "" && text.Length < 2)) continue;
-                if (!inTables && id != 0)
+                // No note when the builder's change put a text there.
+                if (!inTables && id != 0 && after[places.Key].Any(d => d.AsSpan().SequenceEqual(text)))
                     notes.Add($"  BuildKit: note: {name}: {GameData.Printable(places.Key)} holds the string ID {id:X8}, which has no English text in {donorName}'s string tables, so the copy has an empty text there");
                 result[at] = (places.Key, text);
             }

@@ -303,4 +303,41 @@ public class LocalizedDonorTests
         raw.Write(master);
         Assert.Contains("BaseTerminal): its activate text (ATTX) is a string ID", Assert.Throws<InvalidOperationException>(() => Build(temp.Path, master, [entry])).Message);
     }
+
+    // A copy keeps the master's record header, so a header field the builder set isn't a reason to stop.
+    [Theory]
+    [InlineData("BaseLamp", false)]
+    [InlineData("BaseNoText", false)]
+    [InlineData("BaseNpc", true)]
+    public void AHeaderFieldTheBuilderSetDoesNotStopTheCopy(string edid, bool uncompress)
+    {
+        using var temp = new TempDir();
+        var master = Master(temp.Path);
+        var path = Build(temp.Path, master, [Entry(master, edid)], (mod, _) =>
+        {
+            var r = mod.EnumerateMajorRecords<IStarfieldMajorRecord>().Single();
+            r.FormVersion = 570;
+            r.Version2 = 3;
+            r.VersionControl = 0x1234;
+            if (uncompress) r.MajorRecordFlagsRaw &= ~0x40000;
+        });
+        Assert.Equal(Stored(master, edid).Bytes[8..24], Stored(path, edid).Bytes[8..24]);
+    }
+
+    [Fact]
+    public void ATextTheBuilderSetsInPlaceOfALostOneGivesNoNote()
+    {
+        using var temp = new TempDir();
+        var master = Master(temp.Path);
+        var entry = Entry(master, "BaseLost");
+        var (path, old, report) = ("", Console.Out, new StringWriter());
+        Console.SetOut(report);
+        try
+        {
+            path = Build(temp.Path, master, [entry], (mod, plan) => { mod.MiscItems.Single().Name = "Found lamp"; plan.Declare(entry.FormKey, "FULL"); });
+        }
+        finally { Console.SetOut(old); }
+        SameButForFull(Stored(master, "BaseLost"), Stored(path, "BaseLost"), "Found lamp");
+        Assert.DoesNotContain("has an empty text there", report.ToString());
+    }
 }
