@@ -259,6 +259,18 @@ public class LocalizedDonorTests
         var message = Refused(temp.Path, master, cell, [Base], "Later.esm").Message;
         Assert.Contains("BaseCell) is also in Later.esm, which you opened after Base.esm, as a partial form with only its FULL", message);
         Assert.DoesNotContain("Copy the record from", message);
+        // The way out that the message gives: a partial form from the later plugin, with the builder's change to its field.
+        Assert.Contains("To change only what Later.esm holds, name Later.esm as the donor", message);
+        using var data = new GameData(temp.Path);
+        data.Open("Later.esm");
+        var partial = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        var plan = RecordCopy.Override(partial, data, Path.Combine(temp.Path, "Later.esm"), [cell]);
+        partial.Cells.Records.Single().SubBlocks.Single().Cells.Single().Name = "Pump room";
+        plan.Declare(cell.FormKey, "FULL");
+        var stored = Stored(PluginWriter.Write(partial, Path.Combine(temp.Path, "out"), data, Fixtures.NoGapCheck), "BaseCell");
+        Assert.NotEqual(0u, stored.Flags & 0x4000);
+        Assert.Equal(["EDID", "FULL"], stored.Subrecords().Select(s => s.Sig));
+        Assert.Equal("Pump room\0"u8.ToArray(), stored.Subrecords().Single(s => s.Sig == "FULL").Data);
     }
 
     // The item's value is the same number as the FormID the master stores for its keyword, so it's renumbered with the

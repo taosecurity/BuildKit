@@ -63,7 +63,7 @@ public static partial class RecordCopy
                 {
                     var own = partial.Subrecords().Select(s => s.Sig).Where(s => s != "EDID").Distinct().Select(GameData.Printable).ToList();
                     if (own.Count == 0) continue;
-                    throw new InvalidOperationException($"{also}, as a partial form with only its {string.Join(", ", own)}. A copy of {donor.ModKey.FileName}'s record could undo that, and {later.ModKey.FileName} doesn't hold the rest of the record, so BuildKit can't copy it from either; leave it out of the list");
+                    throw new InvalidOperationException($"{also}, as a partial form with only its {string.Join(", ", own)}. A copy of {donor.ModKey.FileName}'s record could undo that. To change only what {later.ModKey.FileName} holds, name {later.ModKey.FileName} as the donor; the copy is then a partial form, too. To change another field, leave the record out of the list: BuildKit can't combine the two");
                 }
                 throw new InvalidOperationException($"{also}; a copy of {donor.ModKey.FileName}'s record would undo that plugin's change. Copy the record from {later.ModKey.FileName} instead");
             }

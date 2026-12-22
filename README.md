@@ -669,7 +669,10 @@ and keep everything else as the game stores it:
   see that text for the records you copied.
 - **A later plugin's change.** The build stops when a plugin you opened in `game` after the donor also holds the record,
   because your copy would undo that change. A plugin that holds only the record's EditorID, as a partial form, doesn't
-  count: DLCs store a master's cell or quest that way when they only add records under it. Only plugins opened in `game`
+  count: DLCs store a master's cell or quest that way when they only add records under it. When a partial form holds more,
+  such as the script data (VMAD) that SFBGS050.esm holds for some companion quests, you can change those fields: name
+  that plugin as the donor instead. Your copy is then a partial form with the same fields, so the game takes the rest
+  from the master. BuildKit can't combine the two records to change another field. Only plugins opened in `game`
   are checked: a DLC or mod you never open isn't. The donor must be open there too. BuildKit opens it for you when you
   list records of its own; when you list only its overrides of another master's records, open it yourself first.
 - **Some texts are empty.** A string ID that is in none of the donor's tables, as on some of the game's armor, gives an
