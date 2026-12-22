@@ -437,6 +437,20 @@ with a few placed objects: Mutagen 0.55.0 drops a quest's scenes and topics when
    your plugin lists the masters in another order) and checks every copy against the donor. A change you didn't
    declare stops the build and names the record and subrecord.
 
+A copied topic keeps the donor's line list (`TIFL`, and its count `TIFC`), also when you add a line of
+your own under it, so your line would be missing from the list. When you add a line, set the topic's `TopicInfoList`
+to every line it should list, yours included, and declare both subrecords:
+
+```csharp
+topic.Responses.Add(myLine);                                               // topic: the copied topic in your mod
+topic.TopicInfoList ??= [];                                                // null when the donor's topic has no list
+topic.TopicInfoList.Add(new FormLink<IDialogResponsesGetter>(myLine.FormKey));   // after the donor's lines
+plan.Declare(topic.FormKey, "TIFL");
+plan.Declare(topic.FormKey, "TIFC");
+```
+
+A list you set but don't declare stops the build.
+
 A made-up example. The first two blocks make a master and a donor that overrides its two globals; the third is the
 builder:
 

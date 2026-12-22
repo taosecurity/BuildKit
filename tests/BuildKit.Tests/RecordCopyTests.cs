@@ -594,4 +594,73 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
         using var back = game.OpenPlugin(path);
         Assert.Equal([f.Extra, f.Shared], back.FormLists.Single().Items.Select(l => l.FormKey));
     }
+
+    // ---- A line added under a copied topic: the topic's line list (TIFL, one FormID per line, and TIFC, their count) ---------------
+
+    /// <summary>DonorT.esm in dir: BaseQuest overridden, with BaseTopic listing its two lines.</summary>
+    string TopicListDonor(string dir)
+    {
+        using var game = new GameData(f.Dir);
+        var donor = Plugin.New("DonorT.esm", PluginStyle.Full, "test", "donor with a topic line list");
+        var q = game.Open("Base.esm").Quests.First().DeepCopy();
+        q.DialogTopics.Single(d => d.FormKey == f.Topic).TopicInfoList =
+            [new FormLink<IDialogResponsesGetter>(f.Line1), new FormLink<IDialogResponsesGetter>(f.Line2)];
+        donor.Quests.Add(q);
+        return PluginWriter.Write(donor, dir, game, Fixtures.NoGapCheck);
+    }
+
+    /// <summary>Copies BaseTopic from DonorT.esm, adds a line of the mod's own under it, and writes the plugin.
+    /// Returns the line's stored FormID and the written topic's subrecords.</summary>
+    (uint Line, List<(string Sig, byte[] Data)> Topic) AddLine(string dir, bool setList, params string[] declare)
+    {
+        var donorPath = TopicListDonor(dir);
+        using var game = new GameData(f.Dir);
+        var mod = NewMod();
+        var plan = RecordCopy.Override(mod, game, donorPath,
+        [
+            new CopyRecord(f.Quest, "QUST", "BaseQuest", IsParent: true), new CopyRecord(f.Topic, "DIAL", "BaseTopic", f.Quest, IsParent: true),
+            new CopyRecord(f.Line1, "INFO", "BaseLine1", f.Topic), new CopyRecord(f.Line2, "INFO", "BaseLine2", f.Topic),
+        ]);
+        var topic = mod.Quests.Single().DialogTopics.Single();
+        var line = new DialogResponses(mod) { EditorID = "BejOwnLine" };
+        topic.Responses.Add(line);
+        if (setList) (topic.TopicInfoList ??= []).Add(new FormLink<IDialogResponsesGetter>(line.FormKey));
+        foreach (var sig in declare) plan.Declare(f.Topic, sig);
+        var path = PluginWriter.Write(mod, dir, game, Fixtures.NoGapCheck);
+        var own = RawPlugin.Read(path).Records().Single(r => r.Type == "INFO" && r.FormId != f.Line1.ID && r.FormId != f.Line2.ID);
+        return (own.FormId, Stored(path, "DIAL", f.Topic.ID).Subrecords().ToList());
+    }
+
+    static uint[] Values(List<(string Sig, byte[] Data)> subs, string sig) =>
+        subs.Single(s => s.Sig == sig).Data.Chunk(4).Select(b => BitConverter.ToUInt32(b)).ToArray();
+
+    [Fact]
+    public void LineAddedToACopiedTopicIsInItsListWhenSetAndDeclared()
+    {
+        using var temp = new TempDir();
+        var (line, topic) = AddLine(temp.Path, setList: true, "TIFL", "TIFC");
+        Assert.Equal([f.Line1.ID, f.Line2.ID, line], Values(topic, "TIFL"));   // Base.esm is master 0
+        Assert.Equal([3u], Values(topic, "TIFC"));
+    }
+
+    [Fact]
+    public void LineAddedToACopiedTopicStopsTheBuildWhenTheListIsNotDeclared()
+    {
+        using var temp = new TempDir();
+        foreach (var declare in new string[][] { [], ["TIFL"], ["TIFC"] })
+        {
+            var e = Assert.Throws<InvalidOperationException>(() => AddLine(temp.Path, setList: true, declare));
+            Assert.Contains($"DIAL {f.Topic} (BaseTopic): ", e.Message);
+            Assert.Contains("CopyPlan.Declare", e.Message);
+        }
+    }
+
+    [Fact]
+    public void LineAddedToACopiedTopicWithoutTheListKeepsTheDonorsList()
+    {
+        using var temp = new TempDir();
+        var (_, topic) = AddLine(temp.Path, setList: false);
+        Assert.Equal([f.Line1.ID, f.Line2.ID], Values(topic, "TIFL"));
+        Assert.Equal([2u], Values(topic, "TIFC"));
+    }
 }
