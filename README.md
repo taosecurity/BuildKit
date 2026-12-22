@@ -1014,6 +1014,12 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `GameplayOptions.Group` checks its name before it adds the group, but not its options list: a null list, or a null entry in it, throws `NullReferenceException` after the group is already in the plugin. Don't write the plugin after that error.
 - `PluginWriter.GapCheck` passes an empty `mastersDir` on to sf-mod-check as an empty `--masters-dir` folder, while `WriteOptions.GapCheckMastersDir` treats an empty value as not set. Pass null to `GapCheck` when there is no folder.
 
+Three limits of [copying records](#copying-records):
+
+- A placed object's keyword count (KSIZ) of 1 can become a wrong number, with no message, when its snap link count is also 1 and your plugin lists a master before the donor's first master. A plugin that starts with Starfield.esm, as plugins do, is not affected. 0.10.1 does this too.
+- A changed or `AsNew` copy of a container, person or leveled list with an item that has an owner (COED) stops with "Object reference not set to an instance of an object", a message that names no record and no way out. 0.10.1 does this too.
+- Copying many records can be much slower than with 0.10.1, now that every link is checked. In one run, 3,727 records of one large file took 4 minutes 16 seconds, against 53 seconds with 0.10.1. 1,886 records of another file took about 20 seconds with both.
+
 ## Found a mistake?
 
 Open an issue: https://github.com/taosecurity/BuildKit/issues
