@@ -27,7 +27,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.10.1
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.10.2
 ```
 
 ## 4. Prove the install works

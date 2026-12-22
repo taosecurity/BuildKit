@@ -409,7 +409,7 @@ written under Stop: False
 output folder. Only when every check has passed, the gap check included, does it move the plugin and its string files
 into place and delete the temporary folder (since 0.10.2). So when a build stops, the files of the last good build are
 still there, unchanged, and a line on standard error says that the plugin wasn't written. If there was no earlier build,
-there is no plugin.
+there is no plugin. A build that is killed can leave its `buildkit-tmp-` folder behind; delete it.
 
 When another program holds one of the files open, `Write` waits up to 2 seconds for it, then throws `IOException`, which
 names the file. Close that program (xEdit or the Creation Kit, for example) and build again.
@@ -606,7 +606,7 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   snap data (SNTP, SNBH and DEFL) on the record types where Mutagen has none.
 - Since 0.10.2, in the components of the record types whose components Mutagen doesn't read (84, such as PACK and
   PHZD): every link by xEdit's definitions, apart from the two fields below that stop the build.
-- Since 0.10.2, among other values: what a book teaches (DNAM), an enchantment's base and worn restrictions (ENIT), the
+- Since 0.10.2, among other values: an enchantment's base and worn restrictions (ENIT), the
   keyword of a condition that runs on a linked reference (CTDA), the traversals of a placed object or cell (XTV2), a
   reference in an NPC's RDSA, the last link in a projectile's PROD, the second filter of a display case (DCSD), the
   pattern swaps of a surface tree after the first (DAT2), and the worldspace in a location's ACEC and RCEC.
