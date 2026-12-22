@@ -572,7 +572,7 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
 - An impact's NAM2 and NAM3, and a line's TPIC.
 - A destructible object's DSDL, and the curve tables in its DAMC.
 - A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
-- In the planet content properties of PKIN, PCBN, PCCN and LVLP records: UNAM, NAM5, NAM6 and NAM7.
+- In planet content properties: UNAM, NAM5, NAM6 and NAM7 (until 0.10.1 only those of PKIN, PCBN, PCCN and LVLP records).
 - Since 0.10.1, in placed objects and people: a Ship Arrival target (XSAD), snap links (XSL1), the first two fields of
   volume data (XVL2), and a placed person's GNAM, HNAM and JNAM.
 - Since 0.10.1, in other records: the items and the disallowed keywords of a legendary item (FNAM, KNAM, JNAM and INAM),
@@ -583,13 +583,23 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   of a race, NNAM and TNAM of a load screen, NAM2 and NAM3 of an object mod (OMOD), SNAM and HNAM of a star (STDT), HNAM
   of a snap template (STMP), WTFM of a terminal, INAM of a water type (WATR), and the first parameter of the conditions
   GetIsUsedItemEquipType and IsLevelGreaterThanGameplayOption (CTDA).
+- Since 0.10.2 also: a line's TROI, the target of a scene's camera action (ALLA), KNAM and VNAM of an OSWP record, MDOB of
+  a spell, NTRM of a terminal, INAM of a message, DMDS of a destructible object, XLRL of a placed trap or projectile, and
+  snap data (SNTP, SNBH and DEFL) on the record types where Mutagen has none.
+- Since 0.10.2, in the components of the record types whose components Mutagen doesn't read (84, such as PACK and
+  PHZD): every link that is a field of its own, and the keywords (KWDA).
 
 In a condition that uses aliases or package data, a parameter can be a record or a number. BuildKit takes a number below
 800 (hexadecimal) for an alias or a package data index and leaves it as it is.
 
-This list may not be complete. A link in a field that neither Mutagen nor this list has keeps the donor's number, with no
-message, when your plugin lists that master at another place than the donor does. When your plugin's masters start with the
-donor's, in the same order, an `Override` copy's numbers all stay right.
+A test puts a link in every field that is one FormID by xEdit's definitions, for every record type (3,825 fields), and
+copies it into a plugin with another master order. 187 of them can't be copied, and the build stops there: Mutagen has no
+class for 8 record types, `Override` takes no navmesh, and Mutagen can't read 7 single fields. The rest come out right. A
+copy that you change stops for 12 more, which Mutagen can't write.
+
+For fields that hold a FormID among other values, this list may not be complete. A link in a field that neither Mutagen nor
+this list has keeps the donor's number, with no message, when your plugin lists that master at another place than the donor
+does. When your plugin's masters start with the donor's, in the same order, an `Override` copy's numbers all stay right.
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
@@ -598,7 +608,7 @@ still holds the donor's FormID.
 
 Mutagen can't write some of these fields at all: an impact's NAM2 and NAM3, the GNAM of an AVMD record, a placed
 person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8, a package's
-KWDA, and the fields listed above for 0.10.2 (but not the conditions). The copy keeps the donor's, also when you change
+KWDA, and the fields listed above for 0.10.2 (but not the conditions, a message's INAM, DMDS and a scene's ALLA). The copy keeps the donor's, also when you change
 something else in it (since 0.10.1). Don't declare such a field: the copy is then written without it, and the build
 prints a note.
 

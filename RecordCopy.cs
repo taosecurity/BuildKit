@@ -517,12 +517,18 @@ public static partial class RecordCopy
                     throw new InvalidOperationException($"{name}: its activate text (ATTX) is a string ID that Mutagen can't read, so a copy would show wrong text; change this terminal in the Creation Kit or xEdit");
                 var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), o.Subrecords(), tables, name, donorName, notes);
                 // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
+                var unread = plan.Snapshots[c.FormKey].GetType().GetProperty("Components")?.PropertyType != typeof(Noggog.ExtendedList<AComponent>);
+                IEnumerable<(string Place, string Sig, byte[] Data)> InPlaces(IEnumerable<(string Sig, byte[] Data)> subs)
+                {
+                    var place = new Place(d.Type, unread);
+                    foreach (var (sig, data) in subs) yield return (place.Of(sig, data), sig, data);
+                }
                 var unlisted = new Dictionary<uint, uint?>();
                 var unlistedLinks = new Dictionary<uint, FormKey>();
-                foreach (var (sig, data) in ds)
+                foreach (var (place, sig, data) in InPlaces(ds))
                     for (var s = 0; s + 4 <= data.Length; s++)
                     {
-                        if (!UnlistedLinkSits(d.Type, sig, data, s)) continue;
+                        if (!UnlistedLinkSits(place, sig, data, s)) continue;
                         var v = U32(data, s);
                         var from = c.DonorMasters.Append(ModKey.FromFileName(donorName)).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
                         if (v == 0 || from.IsNull) continue;
@@ -539,13 +545,13 @@ public static partial class RecordCopy
                 {
                     if (!watchedForms.TryGetValue(c.Set, out var watched))
                         watchedForms[c.Set] = watched = c.Set.Watched.Where(k => forms(k) >= FirstModId).ToDictionary(k => forms(k)!.Value);
-                    foreach (var byType in ds.Where(s => !declared.Contains(s.Sig)).GroupBy(s => s.Sig))
+                    foreach (var byType in InPlaces(ds).Where(s => !declared.Contains(s.Sig)).GroupBy(s => s.Sig))
                     {
                         // All of them in one message: declaring the subrecord takes every one as it is in the copy.
                         var hidden = new List<string>();
-                        foreach (var (_, data) in byType)
+                        foreach (var (sits, _, data) in byType)
                             for (var s = 0; s + 4 <= data.Length; s++)
-                                if (LinkCanSit(byType.Key, data, s) && !UnlistedLinkSits(d.Type, byType.Key, data, s) && watched.TryGetValue(U32(data, s), out var h) && !c.Links.Contains(h))
+                                if (LinkCanSit(byType.Key, data, s) && !UnlistedLinkSits(sits, byType.Key, data, s) && watched.TryGetValue(U32(data, s), out var h) && !c.Links.Contains(h))
                                     hidden.Add($"{h} at byte {s}");
                         if (hidden.Count > 0)
                             throw new InvalidOperationException($"{name}: {GameData.Printable(byType.Key)} holds {donorName}'s FormID of {string.Join(" and ", hidden)}, which Mutagen doesn't list as a link, so it can't follow the copy; " +
@@ -562,21 +568,24 @@ public static partial class RecordCopy
                 var asMutagen = new List<(string Sig, byte[] Data)>();
                 var wasRenumbered = false;
                 string? misplaced = null;   // for a changed copy placed with RecordEdits: what to say when it reads back otherwise
+                var at = new Place(d.Type, unread);
                 void Keep(string sig, byte[] data)
                 {
-                    var r = Renumbered(d.Type, sig, data, renumber, unlisted) ?? throw new InvalidOperationException(
+                    var place = at.Of(sig, data);
+                    var r = Renumbered(place, sig, data, renumber, unlisted) ?? throw new InvalidOperationException(
                         $"{name}: {GameData.Printable(sig)} links into a master {outName} doesn't list ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
                     if (!ReferenceEquals(r, data)) wasRenumbered = true;
                     result.Add((sig, r));
-                    asMutagen.Add((sig, Renumbered(d.Type, sig, data, renumber, null)!));
+                    asMutagen.Add((sig, Renumbered(place, sig, data, renumber, null)!));
                 }
                 void Take(string sig, byte[] data)
                 {
+                    var place = at.Of(sig, data);
                     asMutagen.Add((sig, data));
                     // Mutagen writes the count of snap links as a link into the donor's first master (IsSnapLink).
                     if ((d.Type, sig) == ("REFR", "XSL1") && data.Length >= 4 && data[3] != 0) (data = (byte[])data.Clone())[3] = 0;
                     for (var s = 0; s + 4 <= data.Length; s++)
-                        if (UnlistedLinkSits(d.Type, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
+                        if (UnlistedLinkSits(place, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
                             notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
                     result.Add((sig, data));
                 }
@@ -597,7 +606,7 @@ public static partial class RecordCopy
                     void NoteLost(string sig) => notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
                     // What Mutagen should write for the donor's subrecords: their links renumbered for this master order. Mutagen
                     // writes the links it doesn't list as the donor has them, so those are renumbered after the comparison.
-                    var stored = ds.Select(s => (s.Sig, Data: Renumbered(d.Type, s.Sig, s.Data, renumber, null))).ToList();
+                    var stored = InPlaces(ds).Select(s => (s.Sig, Data: Renumbered(s.Place, s.Sig, s.Data, renumber, null))).ToList();
                     if (Undeclared(stored, mine, declared, donorName, c.FormKey) is not { } undeclared)
                     {
                         foreach (var lost in ds.Select(s => s.Sig).Where(s => declared.Contains(s) && mine.All(m => m.Sig != s))) NoteLost(lost);
@@ -799,10 +808,25 @@ public static partial class RecordCopy
         return false;
     }
 
+    // Where a subrecord sits, for UnlistedLinkSits: the record's type, or inside component data (BFCB to BFCE) the component's
+    // class name, because a component's fields share their names with fields of the record. "unread " stands before the class
+    // where Mutagen's class for the record type has no components, and so lists none of their links. Of is asked about every
+    // subrecord of a record in turn.
+    sealed class Place(string type, bool unread)
+    {
+        string? component;
+        public string Of(string sig, byte[] data)
+        {
+            if (sig == "BFCB") component = (unread ? "unread " : "") + System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
+            else if (sig == "BFCE") component = null;
+            return component ?? type;
+        }
+    }
+
     // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes, can't read or doesn't list as a link:
     // in reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a
-    // hazard), a line's TPIC (a topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a
-    // curve table), a weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, planet content
+    // hazard), a line's TPIC (a topic), a destructible object's DSDL (a damage list), DMDS (a material swap) and the third field of
+    // each DAMC entry (a curve table), a weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, planet content
     // properties: UNAM (a global) and NAM5 to NAM7 (curve tables), an NPC's race overrides (ONA2, IsRaceOverrideLink) and five
     // of its package lists, a race's NAM8 (its morph race), a legendary item's costs (FNAM, KNAM and JNAM) and disallowed
     // keywords (INAM; 12 bytes an entry, the link last), a package's keywords and a location near a keyword's record (type 16),
@@ -811,24 +835,37 @@ public static partial class RecordCopy
     // a condition's parameters (IsParameterLink), and one field each of a few more types: LCRT DATA (an attraction rule), NPC_
     // FCPL (a package list) and CS3K (a sound's keyword), RACE SNMV (sneak movement), LSCR NNAM (the model) and TNAM (its
     // transform), OMOD NAM2 and NAM3 (morphable objects), STDT SNAM (the binary star) and HNAM (time of day data), STMP HNAM
-    // (the behavior), TERM WTFM (water) and WATR INAM (an image space).
+    // (the behavior), TERM WTFM (water) and WATR INAM (an image space), INFO TROI, MESG INAM, OSWP KNAM and VNAM, SPEL MDOB,
+    // TERM NTRM, the location of a placed trap or projectile (XLRL), and snap data (SNTP, SNBH, DEFL) on the types whose class
+    // in Mutagen lacks it. A scene's ALLA is the target of a camera action, and in other actions an alias number, which is small.
+    // Where Mutagen's class has no components ("unread"), every plain link of a component is here too.
     // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
     // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
     // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields, the package lists, XATR, XLMS and the
-    // few more types' fields) come from xEdit's definitions.
-    static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
+    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks field by field.
+    static bool UnlistedLinkSits(string place, string sig, byte[] data, int at) => (place, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
-        ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL") => at == 0,
+        ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL" or "DMDS") => at == 0,
         ("ACHR", "GNAM" or "HNAM" or "JNAM") or ("ACHR", "XATR") or ("RACE", "NAM8" or "SNMV") => at == 0,
         ("NPC_", "OCOR" or "GWOR" or "RCLR" or "RPLD" or "RPLI" or "FCPL" or "CS3K") or ("LCRT", "DATA") or ("LSCR", "NNAM" or "TNAM") => at == 0,
         ("OMOD", "NAM2" or "NAM3") or ("STDT", "SNAM" or "HNAM") or ("STMP", "HNAM") or ("TERM", "WTFM") or ("WATR", "INAM") => at == 0,
+        ("INFO", "TROI") or ("MESG", "INAM") or ("OSWP", "KNAM" or "VNAM") or ("SPEL", "MDOB") or ("TERM", "NTRM") => at == 0,
+        ("PARW" or "PBAR" or "PBEA" or "PCON" or "PFLA" or "PGRE" or "PHZD" or "PMIS", "XLRL") => at == 0,
+        ("AMMO" or "AOPF" or "BMMO" or "HAZD" or "LGDI" or "LVLB" or "NOTE" or "PROJ" or "SECH" or "STND", "SNTP" or "SNBH" or "DEFL") => at == 0,
+        ("LVLI" or "NPC_" or "TERM", "SNBH" or "DEFL") or ("MISC", "SNTP" or "SNBH") or ("PDCL", "SNTP" or "DEFL") => at == 0,
         ("REFR", "XVL2") => at is 0 or 4,
         ("REFR", "XSL1") => IsSnapLink(data, at),
+        ("SCEN", "ALLA") => at == 0 && U32(data, 0) >= FirstModId,
         (_, "PLDT" or "PLVD") => at == 4 && U32(data, 0) == 16,
         (_, "CTDA") => IsParameterLink(data, at),
-        ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
-        ("WTHR", "HNAM") or ("PACK", "KWDA") or ("ACHR", "XLMS") => at % 4 == 0,
+        ("BGSPlanetContentManagerContentProperties_Component" or "unread BGSPlanetContentManagerContentProperties_Component", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
+        ("unread BGSPlanetContentManagerContentProperties_Component", "NAM2") or ("unread BGSWorldSpaceOverlay_Component", "BNAM") => at == 0,
+        ("unread BGSExternalComponentDataSource_Component", "EXDC" or "EXCI") or ("unread BGSFormLinkData_Component", "FLKW" or "FLFM") => at == 0,
+        ("unread BGSLinkedVoiceType_Component", "FCTF") or ("unread BGSSoundTag_Component", "STCP") or ("unread BGSSpaceshipAIActor_Component", "SAIA") => at == 0,
+        ("unread BGSSpawnOnDestroy_Component", "SODA") or ("unread BGSAddToInventoryOnDestroy_Component", "INAM") => at == 0,
+        ("unread BGSVehicleConfig", "VCMT") or ("unread TESImageSpaceModifiableForm_Component", "MNAM") => at == 0,
+        ("WTHR", "HNAM") or ("PACK" or "unread BGSKeywordForm_Component", "KWDA") or ("ACHR", "XLMS") => at % 4 == 0,
         ("NPC_", "ONA2") => IsRaceOverrideLink(data, at),
         (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM" or "INAM") => at % 12 == 8,
         _ => false,
@@ -910,11 +947,11 @@ public static partial class RecordCopy
     // renumbered as well (only when the plugin lists that master at another place than the donor does).
     // At the places where Mutagen misses a link (UnlistedLinkSits), unlisted is used instead; null leaves them as they are and
     // gives the bytes as Mutagen writes them. The other numbers of snap links (XSL1) aren't links, but Mutagen writes the count as one.
-    static byte[]? Renumbered(string type, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted)
+    static byte[]? Renumbered(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted)
     {
         byte[]? r = null;
         for (var s = 0; s + 4 <= a.Length; s++)
-            if ((UnlistedLinkSits(type, sig, a, s) ? unlisted : IsReflection(a) || (type, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            if ((UnlistedLinkSits(place, sig, a, s) ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
             {
                 if (to is not uint t) return null;
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);
