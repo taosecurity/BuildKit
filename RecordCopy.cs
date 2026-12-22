@@ -402,7 +402,7 @@ public static class RecordCopy
     /// version-control stamp, form version) is always the donor's, with the FormID as this plugin stores it. Records
     /// the copy didn't touch keep Mutagen's bytes. A copy made as a new record (AsNew) is the donor's subrecords with its
     /// new EditorID and the links to its set's records changed to their copies; its bytes may hold no FormID of a watched
-    /// record that Mutagen doesn't see as a link, and an unchanged one is read back from the written file and must equal
+    /// record that Mutagen doesn't see as a link, at a place where a link can sit, and an unchanged one is read back from the written file and must equal
     /// the copy in memory. The file is written once. Returns the summary, a line per kind of copy.</summary>
     /// <exception cref="InvalidOperationException">A copied record can't be found or mapped, or differs from the
     /// donor's in a way not declared; the message names the record and the subrecord.</exception>
@@ -452,10 +452,10 @@ public static class RecordCopy
                 if (c.Set != null)
                 {
                     if (!watchedForms.TryGetValue(c.Set, out var watched))
-                        watchedForms[c.Set] = watched = c.Set.Watched.Where(k => forms(k) != null).ToDictionary(k => forms(k)!.Value);
+                        watchedForms[c.Set] = watched = c.Set.Watched.Where(k => forms(k) >= FirstModId).ToDictionary(k => forms(k)!.Value);
                     foreach (var (sig, data) in ds.Where(s => !declared.Contains(s.Sig)))
                         for (var s = 0; s + 4 <= data.Length; s++)
-                            if (watched.TryGetValue(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(s)), out var hidden) && !c.Links.Contains(hidden))
+                            if (LinkCanSit(sig, data, s) && watched.TryGetValue(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(s)), out var hidden) && !c.Links.Contains(hidden))
                                 throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds {donorName}'s FormID of {hidden} at byte {s}, which Mutagen doesn't list as a link, so it can't follow the copy; " +
                                     $"if it is only a number, declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\"), else set it in the copy and declare it");
                     // The new EditorID, in the place of the donor's (first when it has none).
@@ -581,6 +581,23 @@ public static class RecordCopy
 
     // True when the record is as Override copied it (Mutagen's own deep equality; child records left out).
     static bool Unchanged(IMajorRecordGetter now, IMajorRecordGetter snapshot) => WithoutChildren(now).Equals(snapshot);
+
+    // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
+    // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.
+    const uint FirstModId = 0x800;
+
+    // Whether a link can sit at this place of a subrecord, for the two subrecords where other data often looks like a
+    // FormID. In script data (VMAD) an object value is two zero bytes, the alias ID and the FormID, and a property name's
+    // last two letters with its type and status 1 make a FormID of a plugin with one master ("st", 1, 1 = 01017473).
+    // A condition (CTDA) is made of 4-byte fields, and the first is the operator byte with padding that can hold anything.
+    // Measured on five real plugins: every link to a record of 800 or more sat at such a place (14,859 places in all),
+    // and none of the 1,096 other matches in the two did.
+    static bool LinkCanSit(string sig, byte[] data, int at) => sig switch
+    {
+        "VMAD" => at >= 4 && data[at - 4] == 0 && data[at - 3] == 0,
+        "CTDA" => at > 0 && at % 4 == 0,
+        _ => true,
+    };
 
     // The subrecord data with every 4 bytes that hold the donor's stored FormID of a link in renumber replaced by this
     // plugin's (read from the donor's bytes, at every offset); null when it holds a link whose master this plugin

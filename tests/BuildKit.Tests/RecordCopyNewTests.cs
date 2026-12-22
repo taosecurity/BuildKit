@@ -322,6 +322,87 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(0x01000000u | f.Unlinked.ID, (uint)back.MiscItems.Single().Value);
     }
 
+    // A donor made up for the two tests below: an override of a master's record with the reserved ID 7 (the player's in the
+    // game), keywords whose stored FormIDs are 01017473 ("st", type 1, status 1 in script data), 01017400, 01012345 (the
+    // quest's script links to it) and 012345FF (that link's bytes read one byte early), and the quest and misc item the
+    // test fills in.
+    static string OddDonor(string dir, Action<Quest, MiscItem> fill)
+    {
+        var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+        var g = b.Globals.AddNew("BaseGlobal");
+        using (var game = new GameData(dir)) PluginWriter.Write(b, dir, game, Fixtures.NoGapCheck);
+        using (var game = new GameData(dir))
+        {
+            var d = Plugin.New("Odd.esm", PluginStyle.Full, "test", "donor");
+            game.Open("Base.esm");
+            d.Keywords.Add(new Keyword(new FormKey(b.ModKey, 7), StarfieldRelease.Starfield) { EditorID = "BaseSeven" });
+            foreach (var id in new uint[] { 0x17473, 0x17400, 0x12345, 0x2345FF })
+                d.Keywords.Add(new Keyword(new FormKey(d.ModKey, id), StarfieldRelease.Starfield) { EditorID = $"DonorWord{id:X}" });
+            var q = d.Quests.AddNew("DonorQuest"); q.VirtualMachineAdapter = new QuestAdapter();
+            q.VirtualMachineAdapter.Scripts.Add(new ScriptEntry { Name = "DonorQuestScript", Properties =
+            {
+                new ScriptObjectProperty { Name = "NextQuest", Object = new FormLink<IStarfieldMajorRecordGetter>(g.FormKey) },
+                new ScriptObjectProperty { Name = "OtherWord", Alias = -1, Object = new FormLink<IStarfieldMajorRecordGetter>(new FormKey(d.ModKey, 0x12345)) },
+            } });
+            fill(q, d.MiscItems.AddNew("DonorMisc"));
+            return PluginWriter.Write(d, dir, game, Fixtures.NoGapCheck);
+        }
+    }
+
+    static string WriteCopiesOf(string dir, string donorPath)
+    {
+        using var game = new GameData(dir);
+        game.Open("Base.esm");
+        var list = new List<(CopyRecord, string)>();
+        using (var donor = game.OpenPlugin(donorPath))
+            foreach (var r in donor.EnumerateMajorRecords())
+                list.Add((new CopyRecord(r.FormKey, r is IKeywordGetter ? "KYWD" : r is IQuestGetter ? "QUST" : "MISC", r.EditorID), $"Bej{r.EditorID}"));
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");
+        RecordCopy.AsNew(mod, game, donorPath, list);
+        return PluginWriter.Write(mod, dir, game, Fixtures.NoGapCheck);
+    }
+
+    [Fact]
+    public void NumbersWhereNoLinkCanSitDontStopTheBuild()
+    {
+        using var temp = new TempDir();
+        var donorPath = OddDonor(temp.Path, (q, m) =>
+        {
+            m.Value = 7;   // a small number, not the master's record 7
+            // A condition's padding after its operator byte, left over by the tool that wrote it.
+            q.DialogConditions.Add(new ConditionFloat { Unknown1 = new byte[] { 0x74, 0x01, 0x01 }, Data = new GetValueConditionData(), ComparisonValue = 1 });
+        });
+        var quest = Stored(donorPath, "DonorQuest").Subrecords();
+        Assert.Equal(0x01017400u, BitConverter.ToUInt32(quest.Single(s => s.Sig == "CTDA").Data));
+        Assert.Contains("st\u0001\u0001", Encoding.Latin1.GetString(quest.Single(s => s.Sig == "VMAD").Data));
+        var path = WriteCopiesOf(temp.Path, donorPath);
+        // The donor's bytes, but for the name and the script's link to the copied keyword.
+        var copy = Stored(path, "BejDonorQuest").Subrecords();
+        Assert.Equal(quest.Where(s => s.Sig is not ("EDID" or "VMAD")), copy.Where(s => s.Sig is not ("EDID" or "VMAD")), (x, y) => x.Sig == y.Sig && x.Data.SequenceEqual(y.Data));
+        using var game = new GameData(temp.Path);
+        game.Open("Base.esm");
+        using var back = game.OpenPlugin(path);
+        Assert.Equal(back.Keywords.Single(k => k.EditorID == "BejDonorWord12345").FormKey,
+            ((IScriptObjectPropertyGetter)back.Quests.Single().VirtualMachineAdapter!.Scripts.Single().Properties[1]).Object.FormKey);
+    }
+
+    [Theory]
+    [InlineData("VMAD")]
+    [InlineData("CTDA")]
+    public void AFormIdInALinksPlaceStillStopsTheBuild(string sig)
+    {
+        using var temp = new TempDir();
+        var donorPath = OddDonor(temp.Path, (q, m) =>
+        {
+            // Two numbers that look like an object property's value (no alias, then the FormID).
+            if (sig == "VMAD") q.VirtualMachineAdapter!.Scripts[0].Properties.Add(new ScriptIntListProperty { Name = "Numbers", Data = { unchecked((int)0xFFFF0000), 0x01017400 } });
+            else q.DialogConditions.Add(new ConditionFloat { Data = new GetStageDoneConditionData { SecondParameter = 0x01017400 }, ComparisonValue = 1 });
+        });
+        var e = Assert.Throws<InvalidOperationException>(() => WriteCopiesOf(temp.Path, donorPath));
+        Assert.Contains($"{sig} holds Odd.esm's FormID of 017400:Odd.esm", e.Message);
+    }
+
     [Fact]
     public void ANumberEqualToALinksFormIdIsNotRenumberedWithIt()
     {
