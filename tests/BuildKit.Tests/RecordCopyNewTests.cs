@@ -1024,7 +1024,7 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
             var d = Plugin.New("Bones.esm", PluginStyle.Full, "test", "donor");
             bone = d.BoneModifiers.AddNew("DonorBone").FormKey;
             var a = d.ArmorAddons.AddNew("DonorAddon"); addon = a.FormKey;
-            a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>?>(null, [new FormLink<IBoneModifierGetter>(bone)]);
+            a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>>(null!, [new FormLink<IBoneModifierGetter>(bone)]);
             donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
         }
         using var data = new GameData(temp.Path);
@@ -1109,7 +1109,7 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
                 {
                     bone = b.BoneModifiers.AddNew("SecondBone").FormKey;
                     var a = b.ArmorAddons.AddNew("SecondAddon"); addon = a.FormKey;
-                    a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>?>([new FormLink<IBoneModifierGetter>(bone)], null);
+                    a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>>([new FormLink<IBoneModifierGetter>(bone)], null!);
                 }
                 PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
             }

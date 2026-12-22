@@ -290,11 +290,11 @@ public class QuestHelpersTests
         var vq = Quests.Basic(master, "QT_Vanilla");
         Quests.FindAlias(vq, "A", kw);
         Quests.FindAlias(vq, "B", kw);
-        Quests.Scene(master, vq, "QT_Vanilla_Scene", vq.Aliases.OfType<QuestReferenceAlias>().First(), vq.Aliases.OfType<QuestReferenceAlias>().Last(), [new(0, "Hi.")]);
+        Quests.Scene(master, vq, "QT_Vanilla_Scene", vq.Aliases!.OfType<QuestReferenceAlias>().First(), vq.Aliases!.OfType<QuestReferenceAlias>().Last(), [new(0, "Hi.")]);
         var mod = Plugin.New("Mod.esm", PluginStyle.Light, "test", "quests");
         var o = mod.Quests.GetOrAddAsOverride((IQuestGetter)vq);
-        var a = o.Aliases.OfType<QuestReferenceAlias>().First();
-        var b = o.Aliases.OfType<QuestReferenceAlias>().Last();
+        var a = o.Aliases!.OfType<QuestReferenceAlias>().First();
+        var b = o.Aliases!.OfType<QuestReferenceAlias>().Last();
         var e = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, o, "QT_New_Scene", a, b, [new(0, "Hello.")]));
         Assert.Contains("Master.esm", e.Message);
         Assert.Empty(o.Scenes);
