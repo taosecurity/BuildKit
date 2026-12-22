@@ -38,7 +38,8 @@ public static partial class RecordCopy
 
     // The builder's changes: the subrecords Start to End (not included) of the donor's give way to From to To of Mutagen's
     // write of the changed copy. before is its write of the unchanged one, and its undeclared subrecords are the same as
-    // after's. The edits are null when one falls among subrecords that before has in another order than the donor.
+    // after's. The edits are null when one falls among subrecords that before has in another order than the donor, or takes
+    // the place of subrecords with one between them that Mutagen can't write.
     // Rewritten holds the subrecord types from the first difference between donor and before to the last.
     static (List<(int Start, int End, int From, int To)>? Edits, List<string> Rewritten) Edits(List<(string Sig, byte[]? Data)> donor,
         List<(string Sig, byte[] Data)> before, List<(string Sig, byte[] Data)> after, IReadOnlySet<string> declared)
@@ -48,7 +49,10 @@ public static partial class RecordCopy
         while (front < shorter && Same(donor[front], before[front])) front++;
         while (back < shorter - front && Same(donor[^(back + 1)], before[^(back + 1)])) back++;
         var rewritten = donor.Take(donor.Count - back).Skip(front).Select(s => s.Sig).Concat(before.Take(before.Count - back).Skip(front).Select(s => s.Sig)).Distinct().ToList();
-        var sameTypes = donor.Select(s => s.Sig).SequenceEqual(before.Select(s => s.Sig));
+        // The place among the donor's of each of before's, when before only lacks the types Mutagen can't write.
+        var types = before.Select(s => s.Sig).ToHashSet();
+        var places = Enumerable.Range(0, donor.Count).Where(i => types.Contains(donor[i].Sig)).ToList();
+        var aligned = places.Select(i => donor[i].Sig).SequenceEqual(before.Select(s => s.Sig));
         var edits = new List<(int, int, int, int)>();
         for (int b = 0, a = 0; ; b++, a++)
         {
@@ -61,11 +65,14 @@ public static partial class RecordCopy
             while (start < end && from < to && Same(before[end - 1], after[to - 1])) { end--; to--; }
             if (start < end || from < to)
             {
-                int shift;
-                if (sameTypes || end <= front) shift = 0;
-                else if (start >= before.Count - back) shift = donor.Count - before.Count;
+                int at;
+                if (aligned && (start == end || places[end - 1] - places[start] == end - 1 - start)) at = start < end ? places[start] : start == 0 ? 0 : places[start - 1] + 1;
+                else if (end <= front) at = start;
+                else if (start >= before.Count - back) at = start + donor.Count - before.Count;
                 else return (null, rewritten);
-                edits.Add((start + shift, end + shift, from, to));
+                // The one added field known to belong after some that Mutagen can't write: an NPC's combat package list.
+                if (start == end && after[from].Sig == "ECOR") while (at < donor.Count && donor[at].Sig is "OCOR" or "GWOR") at++;
+                edits.Add((at, at + end - start, from, to));
             }
             if (b == before.Count) return (edits, rewritten);
         }
@@ -95,11 +102,15 @@ public static partial class RecordCopy
         });
         // A link into a master the finished plugin doesn't need is one the builder took out. It can't be written, so it
         // points at a record nothing else links to, and counts as changed.
-        var gone = Free();
+        var gone = new Lazy<FormKey>(() =>
+        {
+            var own = mod.EnumerateMajorRecords().Select(r => r.FormKey).ToHashSet();
+            FormKey k; do k = Free(); while (own.Contains(k)); return k;
+        });
         foreach (var snapshot in plan.Snapshots.Values)
         {
             var r = snapshot;
-            var taken = Links(r).Where(k => k.ModKey != mod.ModKey && !order.Contains(k.ModKey)).Distinct().ToDictionary(k => k, _ => gone);
+            var taken = Links(r).Where(k => k.ModKey != mod.ModKey && !order.Contains(k.ModKey)).Distinct().ToDictionary(k => k, _ => gone.Value);
             var compressed = (r.MajorRecordFlagsRaw & (int)RawRecord.Compressed) != 0;
             if (taken.Count > 0 || compressed) r = r.DeepCopy();
             if (taken.Count > 0) Remap((IMajorRecord)r, taken);

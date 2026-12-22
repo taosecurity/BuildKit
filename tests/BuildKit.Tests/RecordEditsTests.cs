@@ -140,6 +140,40 @@ public class RecordEditsTests
         else Assert.Equal(1.5f, ((IPackageDataFloatGetter)data[1]).Data);
     }
 
+    /// <summary>The donor again, with its package owned by a quest of Second.esm (its only link there), and the package's
+    /// subrecords.</summary>
+    static (string Donor, List<(string Sig, byte[] Data)> Stored) OwnedDonor(string dir)
+    {
+        FormKey quest;
+        using (var game = new GameData(dir))
+        {
+            var s = Plugin.New("Second.esm", PluginStyle.Full, "test", "second master");
+            quest = s.Quests.AddNew("SecondQuest").FormKey;
+            PluginWriter.Write(s, dir, game, Fixtures.NoGapCheck);
+        }
+        var donor = Donor(dir, sameTypes: false);
+        // The donor again, with Second.esm as a master and the package owned by its quest.
+        var raw = RawPlugin.Read(donor);
+        var moved = raw.Records().Single(r => r.Type == "PACK").Subrecords();
+        using (var game = new GameData(dir))
+        {
+            game.Open("Base.esm"); game.Open("Second.esm");
+            Package p;
+            using (var old = game.OpenPlugin(donor)) p = old.Packages.Single().DeepCopy();
+            p.OwnerQuest.SetTo(quest);
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Packages.Add(p);
+            PluginWriter.Write(d, dir, game, Fixtures.NoGapCheck);
+        }
+        raw = RawPlugin.Read(donor);
+        var written = raw.Records().Single(r => r.Type == "PACK");
+        var owner = written.Subrecords().FindIndex(s => s.Sig == "QNAM");
+        moved.Insert(owner, written.Subrecords()[owner]);
+        raw.Splice(new Dictionary<uint, RawRecord> { [written.FormId] = written.WithSubrecords(moved) });
+        raw.Write(donor);
+        return (donor, moved);
+    }
+
     // The change takes out the only link into Second.esm, so the plugin has no such master, and the copy as it was before
     // the change can't be written with that link.
     [Theory]
@@ -148,34 +182,7 @@ public class RecordEditsTests
     public void AChangeThatTakesOutAMastersOnlyLinkPasses(bool declared)
     {
         using var temp = new TempDir();
-        FormKey quest;
-        using (var game = new GameData(temp.Path))
-        {
-            var s = Plugin.New("Second.esm", PluginStyle.Full, "test", "second master");
-            quest = s.Quests.AddNew("SecondQuest").FormKey;
-            PluginWriter.Write(s, temp.Path, game, Fixtures.NoGapCheck);
-        }
-        var donor = Donor(temp.Path, sameTypes: false);
-        // The donor again, with Second.esm as a master and the package owned by its quest.
-        var raw = RawPlugin.Read(donor);
-        var moved = raw.Records().Single(r => r.Type == "PACK").Subrecords();
-        using (var game = new GameData(temp.Path))
-        {
-            game.Open("Base.esm"); game.Open("Second.esm");
-            Package p;
-            using (var old = game.OpenPlugin(donor)) p = old.Packages.Single().DeepCopy();
-            p.OwnerQuest.SetTo(quest);
-            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
-            d.Packages.Add(p);
-            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
-        }
-        raw = RawPlugin.Read(donor);
-        var written = raw.Records().Single(r => r.Type == "PACK");
-        var owner = written.Subrecords().FindIndex(s => s.Sig == "QNAM");
-        moved.Insert(owner, written.Subrecords()[owner]);
-        raw.Splice(new Dictionary<uint, RawRecord> { [written.FormId] = written.WithSubrecords(moved) });
-        raw.Write(donor);
-
+        var (donor, moved) = OwnedDonor(temp.Path);
         static void Change(Package p) => p.OwnerQuest.Clear();
         if (!declared)
         {
@@ -185,6 +192,97 @@ public class RecordEditsTests
         var path = Build(temp.Path, donor, Change, "QNAM");
         Assert.Equal(["Base.esm"], GameData.HeaderMasters(path));
         Assert.Equal(moved.Where(s => s.Sig != "QNAM"), Stored(path).Where(s => s.Sig != "QNAM"), SameSubrecord);
+    }
+
+    // The same link pointed at a record of the plugin's own, whatever its FormID.
+    [Fact]
+    public void AMastersOnlyLinkCanPointAtAnyOwnRecord()
+    {
+        using var temp = new TempDir();
+        var (donor, _) = OwnedDonor(temp.Path);
+        for (var i = 0; i < 6; i++)
+        {
+            using var game = new GameData(temp.Path);
+            var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+            var own = Enumerable.Range(0, 6).Select(n => mod.Quests.AddNew($"OwnQuest{n}").FormKey).ToList();
+            var plan = RecordCopy.Override(mod, game, donor, [Entry]);
+            mod.Packages.Single().OwnerQuest.SetTo(own[i]);
+            plan.Declare(Entry.FormKey, "QNAM");
+            var path = PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), game, Fixtures.NoGapCheck);
+            Assert.Equal(own[i].ID, BitConverter.ToUInt32(Stored(path).Single(s => s.Sig == "QNAM").Data) & 0xFFFFFF);
+        }
+    }
+
+    // A placed person with a pack-in group, which Mutagen can't write, and a rotation of -0.0, which it writes as 0: the change
+    // lies between the two.
+    [Fact]
+    public void AChangeBetweenADroppedFieldAndARewrittenOneIsPlaced()
+    {
+        using var temp = new TempDir();
+        FormKey cell, person;
+        string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            var c = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BaseCell", Flags = Cell.Flag.IsInteriorCell };
+            var p = new PlacedNpc(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BasePerson" };
+            p.Base.SetTo(b.Npcs.AddNew("BaseNpc").FormKey);
+            p.Layer.SetTo(b.Layers.AddNew("BaseLayer").FormKey);
+            c.Temporary.Add(p);
+            RecordCopyMastersPlainByteTests.AddCell(b, c);
+            (cell, person) = (c.FormKey, p.FormKey);
+            donor = PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var raw = RawPlugin.Read(donor);
+        var r = raw.Records().Single(x => x.Type == "ACHR");
+        var subs = r.Subrecords();
+        BitConverter.GetBytes(-0f).CopyTo(subs.Single(s => s.Sig == "DATA").Data, 12);
+        subs.InsertRange(subs.FindIndex(s => s.Sig == "XLYR"), [("XWPK", []), ("GNAM", new byte[4]), ("LNAM", new byte[4]), ("XWPK", [])]);
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(subs) });
+        raw.Write(donor);
+
+        using var open = new GameData(temp.Path);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        var plan = RecordCopy.Override(mod, open, donor, [new CopyRecord(cell, "CELL", "BaseCell") { IsParent = true },
+            new CopyRecord(person, "ACHR", "BasePerson") { Parent = cell }], [Base]);
+        mod.EnumerateMajorRecords().OfType<PlacedNpc>().Single().Scale = 1.5f;
+        plan.Declare(person, "XSCL");
+        var ours = RawPlugin.Read(PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), open, Fixtures.NoGapCheck)).Records().Single(x => x.Type == "ACHR").Subrecords();
+        var added = ours.FindIndex(s => s.Sig == "XSCL");
+        Assert.Equal("XLYR", ours[added - 1].Sig);
+        ours.RemoveAt(added);
+        Assert.Equal(subs, ours, SameSubrecord);
+    }
+
+    // An NPC's five package lists that Mutagen can't write stand on both sides of the one it can.
+    [Fact]
+    public void AnNpcsCombatPackageListGoesBetweenTheOthers()
+    {
+        using var temp = new TempDir();
+        string donor;
+        FormKey npc, list;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            var n = b.Npcs.AddNew("BaseNpc");
+            (npc, list) = (n.FormKey, b.FormLists.AddNew("BaseList").FormKey);
+            n.SpectatorOverridePackageList.SetTo(list);
+            donor = PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var raw = RawPlugin.Read(donor);
+        var r = raw.Records().Single(x => x.Type == "NPC_");
+        var subs = r.Subrecords();
+        subs.InsertRange(subs.FindIndex(s => s.Sig == "SPOR") + 1, new[] { "OCOR", "GWOR", "RCLR", "RPLD", "RPLI" }.Select(s => (s, BitConverter.GetBytes(list.ID))));
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(subs) });
+        raw.Write(donor);
+
+        using var open = new GameData(temp.Path);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        var plan = RecordCopy.Override(mod, open, donor, [new CopyRecord(npc, "NPC_", "BaseNpc")], [Base]);
+        mod.Npcs.Single().CombatOverridePackageList.SetTo(list);
+        plan.Declare(npc, "ECOR");
+        var ours = RawPlugin.Read(PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), open, Fixtures.NoGapCheck)).Records().Single().Subrecords();
+        Assert.Equal(["SPOR", "OCOR", "GWOR", "ECOR", "RCLR", "RPLD", "RPLI"], ours.Select(s => s.Sig).Where(s => s is "SPOR" or "ECOR" or "OCOR" or "GWOR" or "RCLR" or "RPLD" or "RPLI"));
     }
 
     [Fact]

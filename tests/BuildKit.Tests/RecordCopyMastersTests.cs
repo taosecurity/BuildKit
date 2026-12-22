@@ -180,7 +180,7 @@ public class RecordCopyMastersPlainByteTests
 
     static byte[] Cost(uint item) => [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(25u), .. BitConverter.GetBytes(item)];
 
-    static void AddCell(StarfieldMod m, Cell c)
+    internal static void AddCell(StarfieldMod m, Cell c)
     {
         var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
         sub.Cells.Add(c);
