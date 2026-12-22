@@ -622,7 +622,7 @@ In a condition that uses aliases or package data, a parameter can be a record or
 BuildKit can't renumber the links in a few fields that Mutagen doesn't read: the script data (VMAD) of CELL, GWED and LMSW
 records, the object templates (OBTS) of CONT and TERM, the navmesh map (NVMI of NAVI), and stored traversals (STRD) and the
 vehicle material table (VMRT) in the components of the 84 types. Since 0.10.2 the build stops at such a field when one of
-its numbers would have to change, and names the way out. In the same master order the record copies as before.
+its numbers would have to change, and names the way out. Otherwise the record copies as before.
 
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
@@ -631,8 +631,9 @@ The rest come out right. A copy that you change, or make as a new record, stops 
 writes at another place, such as an item's owner (COED). The test names them all.
 
 A field that xEdit's definitions don't have as a link isn't tested. If neither Mutagen nor this list has it either, it keeps
-the donor's number, with no message, when your plugin lists that master at another place than the donor does. When your
-plugin's masters start with the donor's, in the same order, an `Override` copy's numbers all stay right.
+the donor's number, with no message, also where your plugin stores that record under another one. When your plugin's
+masters start with the donor's, in the same order, an `Override` copy's links to those masters all stay right. The number
+of a link to one of the donor's own records depends on where your plugin lists the donor itself.
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
