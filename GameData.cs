@@ -359,16 +359,31 @@ public sealed class GameData : IDisposable
     static List<string> HeaderMastersCore(Stream s, string path)
     {
         var br = new BinaryReader(s);
-        if (new string(br.ReadChars(4)) != "TES4") throw new InvalidDataException($"{Printable(path)} is not a plugin");
+        string Type() => System.Text.Encoding.ASCII.GetString(br.ReadBytes(4));
+        if (Type() != "TES4") throw new InvalidDataException($"{Printable(path)} is not a plugin");
         var size = br.ReadUInt32();
         br.ReadBytes(16);
         var end = s.Position + size;
+        void Need(long bytes)
+        {
+            if (s.Position + bytes > end) throw new EndOfStreamException("a field runs past the end of the header");
+        }
         var list = new List<string>();
         while (s.Position < end)
         {
-            var type = new string(br.ReadChars(4));
-            var len = br.ReadUInt16();
-            var data = br.ReadBytes(len);
+            Need(6);
+            var type = Type();
+            uint len = br.ReadUInt16();
+            if (type == "XXXX")   // the next field is over 65535 bytes: its real size is here, and its own size says 0
+            {
+                if (len != 4) throw new EndOfStreamException("an XXXX size field isn't 4 bytes");
+                Need(10);
+                len = br.ReadUInt32();
+                type = Type();
+                br.ReadUInt16();
+            }
+            Need(len);
+            var data = br.ReadBytes((int)len);
             if (type == "MAST") list.Add(System.Text.Encoding.UTF8.GetString(data).TrimEnd('\0'));
         }
         return list;

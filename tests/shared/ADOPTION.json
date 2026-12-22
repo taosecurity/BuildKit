@@ -39,7 +39,5 @@
     "u-unc-typed": "A network path typed as the Data folder is the caller's choice and is not tested against a share.",
     "u-unc-from-file": "BuildKit reads no path from a file; a master name that is a network path is refused (set 3, SharedTest-MasterOutside)."
   },
-  "known_limits": {
-    "SharedTest-Oversize.esm": "C: GameData.HeaderMasters does not follow an XXXX size marker in the TES4 header, which only a hand-made plugin has (the Creation Kit never writes one)."
-  }
+  "known_limits": {}
 }

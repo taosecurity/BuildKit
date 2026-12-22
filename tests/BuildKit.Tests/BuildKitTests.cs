@@ -1525,6 +1525,52 @@ public class MasterNameTests
         Assert.Equal(["Starfield.esm", "Base.esm"], GameData.HeaderMasters(p));
     }
 
+    static byte[] Field(string type, byte[] data) =>
+        [.. System.Text.Encoding.ASCII.GetBytes(type), .. BitConverter.GetBytes((ushort)data.Length), .. data];
+
+    static byte[] Mast(string name) => Field("MAST", System.Text.Encoding.UTF8.GetBytes(name + "\0"));
+
+    /// A field over 65535 bytes as the Creation Kit stores it: XXXX holds the real size, the field itself says 0.
+    static byte[] BigField(string type, byte[] data) =>
+        [.. Field("XXXX", BitConverter.GetBytes((uint)data.Length)), .. System.Text.Encoding.ASCII.GetBytes(type), 0, 0, .. data];
+
+    static string WriteHeaderFields(TempDir t, params byte[][] fields)
+    {
+        var p = Path.Combine(t.Path, "Header.esm");
+        var body = fields.SelectMany(f => f).ToArray();
+        File.WriteAllBytes(p, [.. "TES4"u8, .. BitConverter.GetBytes((uint)body.Length), .. new byte[16], .. body]);
+        return p;
+    }
+
+    [Fact]
+    public void HeaderMastersReadsPastABigField()
+    {
+        using var t = new TempDir();
+        var onam = Enumerable.Range(0, 70000).Select(i => (byte)(i * 7)).ToArray();   // FormIDs: any byte value, not text
+        var p = WriteHeaderFields(t, Mast("Starfield.esm"), BigField("ONAM", onam), Mast("Base.esm"));
+        Assert.Equal(["Starfield.esm", "Base.esm"], GameData.HeaderMasters(p));
+    }
+
+    public static TheoryData<string, byte[]> BadHeaderEnds() => new()
+    {
+        { "a big size past the header", [.. Field("XXXX", BitConverter.GetBytes(1000000u)), .. "ONAM"u8, 0, 0, 1, 2, 3, 4] },
+        { "a size marker that isn't 4 bytes", [.. Field("XXXX", [1, 0]), .. "ONAM"u8, 0, 0, 1] },
+        { "a size marker with no field after it", Field("XXXX", BitConverter.GetBytes(70000u)) },
+        { "a plain field past the header", [.. "ONAM"u8, 200, 0, 1, 2, 3, 4] },
+        { "a field cut inside its name", [.. "ONA"u8] },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadHeaderEnds))]
+    public void HeaderMastersCallsABadFieldSizeDamage(string what, byte[] end)
+    {
+        using var t = new TempDir();
+        var p = WriteHeaderFields(t, Mast("Starfield.esm"), end);
+        File.AppendAllText(p, new string('G', 500));   // records follow, so reading on wouldn't hit the end of the file
+        var e = Assert.Throws<InvalidDataException>(() => GameData.HeaderMasters(p));
+        Assert.True(e.Message.Contains("Header.esm") && e.Message.Contains("is damaged"), $"{what}: {e.Message}");
+    }
+
     [Fact]
     public void LocateRefusesAPath()
     {
