@@ -263,6 +263,26 @@ public class QuestHelpersTests
     // Mutagen 0.55.0 leaves a quest's scenes out of GetOrAddAsOverride, so an override can't tell the master's scene
     // numbers or names: Scene refuses a quest this plugin didn't make (0.8.0 code-review round 2).
     [Fact]
+    public void SceneRefusesAnEndStageItCantStoreAndAddsNothing()
+    {
+        // A scene stores its end stage as a signed 16-bit number, while a quest stage goes up to 65535.
+        var mod = Plugin.New("QuestTest.esm", PluginStyle.Light, "test", "quests");
+        var kw = mod.Keywords.AddNew("QT_Kw").ToLink();
+        var q = Quests.Basic(mod, "QT_Q");
+        Quests.Stage(mod, q, 32767);
+        Quests.Stage(mod, q, 32768);
+        var a = Quests.FindAlias(q, "A", kw);
+        var b = Quests.FindAlias(q, "B", kw);
+        var before = mod.EnumerateMajorRecords().Count();
+        var e = Assert.Throws<ArgumentException>(() => Quests.Scene(mod, q, "S", a, b, [new(0, "Hi.")], endStage: 32768));
+        Assert.Contains("stage 32768", e.Message);
+        Assert.Contains("32767", e.Message);
+        Assert.Equal(before, mod.EnumerateMajorRecords().Count());
+        Assert.Empty(q.Scenes);
+        Assert.Equal((short)32767, Quests.Scene(mod, q, "S", a, b, [new(0, "Hi.")], endStage: 32767).SetParentQuestStage!.OnEnd);
+    }
+
+    [Fact]
     public void SceneRefusesAQuestFromAMaster()
     {
         var master = Plugin.New("Master.esm", PluginStyle.Full, "test", "quests");

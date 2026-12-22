@@ -83,6 +83,27 @@ public class GameplayOptionsTests
     }
 
     [Fact]
+    public void AnEmptyRowDescriptionOnALocalizedPluginIsStringIdZero()
+    {
+        // As Bethesda's own localized options store it (SFBGS00D); before 0.10.0 each was an ID of an empty string.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("LocRows.esm", PluginStyle.Light, "test", "test", localized: true);
+        GameplayOptions.Debug(mod, "OPT_Option_Debug", "lines");
+        GameplayOptions.Number(mod, "OPT_Option_Count", "Count", "How many.", 1, 3, 1, 1);
+        var path = PluginWriter.Write(mod, t.Path, game, Fixtures.NoGapCheck);
+        var options = BethesdaFieldsTests.Records(path).Where(r => r.Sig == "GPOF").ToList();
+        Assert.Equal([2, 3], options.Select(o => o.Subs.Count(s => s.Item1 == "VOVS")));
+        foreach (var s in options.SelectMany(o => o.Subs))
+        {
+            if (s.Item1 == "VOVS") Assert.Equal(new byte[4], s.Item2);
+            if (s.Item1 == "RESN") Assert.NotEqual(0u, BitConverter.ToUInt32(s.Item2));
+        }
+        using var back = game.OpenPlugin(path);
+        Assert.Equal(["DISABLE", "ENABLE", "1", "2", "3"], back.GameplayOptions.SelectMany(o => o.Rewards).Select(r => r.Name!.String));
+    }
+
+    [Fact]
     public void BoolOptionHasOffThenOnRows()
     {
         var mod = Plugin.New("Options.esm", PluginStyle.Light, "test", "test");

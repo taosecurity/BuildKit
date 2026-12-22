@@ -62,9 +62,14 @@ public static class GameplayOptions
     /// get Localized.Text.</summary>
     public static GameplayOptionReward[] BoolRows(StarfieldMod mod) =>
     [
-        new() { Description = Localized.For(mod, ""), SettingValue = 0f, Name = Localized.For(mod, "DISABLE"), RewardValue = 0f },
-        new() { Description = Localized.For(mod, ""), SettingValue = 1f, Name = Localized.For(mod, "ENABLE"), RewardValue = 0f },
+        new() { Description = NoText(mod), SettingValue = 0f, Name = Localized.For(mod, "DISABLE"), RewardValue = 0f },
+        new() { Description = NoText(mod), SettingValue = 1f, Name = Localized.For(mod, "ENABLE"), RewardValue = 0f },
     ];
+
+    /// <summary>An empty row description (VOVS). On a localized plugin it is a text with no language, which Mutagen writes
+    /// as string ID 0, as Bethesda's own localized options store it (SFBGS00D); before 0.10.0 it was the ID of an empty
+    /// string.</summary>
+    static TranslatedString NoText(StarfieldMod mod) => mod.UsingLocalization ? new TranslatedString(Language.English) : "";
 
     /// <summary>The line a multi-choice or number option's description ends with:
     /// "&lt;label&gt;: Default value of this option.", with the label in the same font tag as <see cref="DefaultNote(bool)"/>.</summary>
@@ -194,7 +199,7 @@ public static class GameplayOptions
         o.Data = new FloatGameplayOptionData { Value1 = values[defaultRow], Value2 = values[defaultRow], Min = lo, Max = hi, Step = by };
         o.Rewards.Clear();
         for (var i = 0; i < values.Length; i++)
-            o.Rewards.Add(new GameplayOptionReward { Description = Localized.For(mod, ""), SettingValue = values[i], Name = Localized.For(mod, labels[i]), RewardValue = 0f });
+            o.Rewards.Add(new GameplayOptionReward { Description = NoText(mod), SettingValue = values[i], Name = Localized.For(mod, labels[i]), RewardValue = 0f });
         if (key != null) mod.GameplayOptions.Add(o);
         return o;
     }

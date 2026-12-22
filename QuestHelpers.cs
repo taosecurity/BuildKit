@@ -215,7 +215,7 @@ public static partial class Quests
     /// gets its own scene topic (DIAL, category Scene, subtype CustomScene) with one response (INFO) holding the text.
     /// beginOnQuestStart = the scene starts when the quest does (otherwise start it from a fragment with
     /// <c>Scene.Start()</c>); it always stops when the quest stops. endStage = the quest stage set when the scene ends
-    /// (it must exist on the quest). key = a fixed FormID for the scene (the topics and responses get the next free
+    /// (it must exist on the quest and be at most 32767). key = a fixed FormID for the scene (the topics and responses get the next free
     /// ones, with the EditorIDs <c>&lt;editorId&gt;_Line01</c> and <c>&lt;editorId&gt;_Line01_Info</c> and so on, so
     /// <see cref="IdLock"/> can lock them; a name already in the plugin, in any case, is refused); text = how to make
     /// the text (default: <see cref="Localized.For"/>).</summary>
@@ -241,6 +241,7 @@ public static partial class Quests
             throw new ArgumentException($"Line \"{bad.Text}\" has actor {bad.Actor}: use 0 (first) or 1 (second).", nameof(lines));
         if (endStage is { } es && !quest.Stages.Any(s => s.Index == es))
             throw new ArgumentException($"{quest.EditorID} has no stage {es}: add it with Quests.Stage first.", nameof(endStage));
+        if (endStage is { } high) CheckSceneStage(high, "the end stage", editorId, nameof(endStage));
         // The scene's name and the topic and response names made below are new in the whole plugin, ignoring case,
         // as IdLock checks them (Round 7 K2).
         var names = new List<string> { editorId };
@@ -292,6 +293,14 @@ public static partial class Quests
                 $"{mod.ModKey.FileName} already has a record named {GameData.Printable(taken.EditorID!)} ({taken.GetType().Name}), a name " +
                 $"{helper} \"{GameData.Printable(editorId)}\" would give its scene or one of its lines (EditorIDs must differ even in " +
                 "case): pick another scene EditorID.", nameof(editorId));
+    }
+
+    /// <summary>Refuses a stage above 32767: scenes and responses store the stage they set as a signed 16-bit number.</summary>
+    static void CheckSceneStage(ushort stage, string what, string editorId, string param)
+    {
+        if (stage > short.MaxValue)
+            throw new ArgumentException($"Scene \"{GameData.Printable(editorId)}\": {what} is stage {stage}, but a scene can only set " +
+                $"stages up to {short.MaxValue}: give that quest stage a lower number.", param);
     }
 
     /// <summary>One line of a scene: a scene topic of <paramref name="quest"/> (DIAL, category Scene, subtype
