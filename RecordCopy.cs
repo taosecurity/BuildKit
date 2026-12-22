@@ -1007,16 +1007,21 @@ public static partial class RecordCopy
         var function = BitConverter.ToUInt16(data, 8);
         if (function is 479 or 961 or 967) return at == 12;
         if ((data[0] & 0x0A) == 0) return false;
-        if (at == 12 ? function is 14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960 : function == 576) return false;
+        if (IsListedWithAliases(function, at)) return false;
         return data[at + 3] != 0 || RecordParameters.Value.Contains((function, at));
     }
 
-    // The links of a condition that Mutagen doesn't read at all: the global it compares with (flag 4), its parameters, and the
-    // reference it runs on (2). The keyword of a linked reference (4) is in IsParameterLink, because Mutagen misses it everywhere.
+    static bool IsListedWithAliases(int function, int at) =>
+        at == 12 ? function is 14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960 : function == 576;
+
+    // The links of a condition that Mutagen doesn't read at all: the global it compares with (flag 4), its parameters (but not an
+    // alias number or a package data index, as above), and the reference it runs on (2). The keyword of a linked reference (4)
+    // is in IsParameterLink, because Mutagen misses it everywhere.
     static bool IsConditionLink(byte[] data, int at) => data.Length >= 28 && at switch
     {
         4 => (data[0] & 4) != 0,
-        12 or 16 => RecordParameters.Value.Contains((BitConverter.ToUInt16(data, 8), at)),
+        12 or 16 => RecordParameters.Value.Contains((BitConverter.ToUInt16(data, 8), at))
+            && ((data[0] & 0x0A) == 0 || U32(data, at) >= FirstModId || IsListedWithAliases(BitConverter.ToUInt16(data, 8), at)),
         24 => U32(data, 20) == 2,
         _ => false,
     };

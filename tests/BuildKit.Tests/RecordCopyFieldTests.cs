@@ -195,6 +195,31 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    // An alias number or a package data index in a condition is no record, on every type and in every component that has
+    // conditions. GetValue's actor value (14) is a record there too, as Mutagen has it, and a small one is common.
+    [Theory]
+    [InlineData(2, 560, 5, 5)]
+    [InlineData(8, 560, 5, 5)]
+    [InlineData(2, 14, 5, 0x01000005)]
+    [InlineData(0, 560, 5, 0x01000005)]
+    public void SmallNumberInAConditionIsReadTheSameOnEveryType(byte flags, uint function, uint parameter, uint expected)
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        byte[] Condition(uint first) => new uint[] { flags, 0, function, first, 0, 0, 0, 0xFFFFFFFF }.SelectMany(BitConverter.GetBytes).ToArray();
+        var conditions = Read().Trials.Where(t => t.Subrecords[t.Link].Sig == "CTDA" && TypeStop(t.Type, "override") == null && FieldStop(t.Name, "override") == null)
+            .GroupBy(t => t.Type + " " + string.Join(" ", t.Subrecords.Select(s => s.Sig == "BFCB" ? Encoding.ASCII.GetString(s.Data) : s.Sig))).Select(g => g.First())
+            .Select(t => t with { Subrecords = With(t, Condition(parameter)), Expected = With(t, Condition(expected)) }).ToList();
+        static List<(string, byte[])> With(Trial t, byte[] data) => t.Subrecords.Select((s, i) => i == t.Link ? (s.Sig, data) : s).ToList();
+        // PACK's components are among those that Mutagen doesn't read, and it has no conditions on a terminal.
+        Assert.Contains(conditions, t => t.Type == "TERM" && !t.Subrecords.Any(s => s.Sig == "BFCB"));
+        Assert.Contains(conditions, t => t.Type == "PACK" && t.Subrecords.Any(s => s.Sig == "BFCB"));
+        // One record a copy: a link that Mutagen lists elsewhere in a record is renumbered in all of it.
+        var wrong = conditions.AsParallel().Select(t => (t.Name, Result: Copy(masters.Path, version, [t], "override").Single())).Where(o => o.Result != null).Select(o => $"{o.Name}: {o.Result}").ToList();
+        output.WriteLine($"{conditions.Count} places with conditions");
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {conditions.Count} wrong:\n{string.Join("\n", wrong)}");
+    }
+
     const uint Target = 0x01000800, FirstRecord = 0x01000900, Parent = 0x01000801, Topic = 0x01000802, DonorsOwn = 0x02000900;
 
     /// <summary>A record to copy: the subrecords after its EditorID, which of them has the links, and their places in it.</summary>
