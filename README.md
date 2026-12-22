@@ -416,7 +416,8 @@ When another program holds one of the files open, `Write` waits up to 2 seconds 
 names the file. Close that program (xEdit or the Creation Kit, for example) and build again.
 
 Each build makes new files instead of writing into the old ones. If you made a hard link to a built plugin, it keeps the
-old version: copy the plugin, or make the link again.
+old version: copy the plugin, or make the link again. If the plugin in the output folder is itself a symbolic link, the
+build replaces the link with a normal file, and the file it pointed at keeps the old version.
 
 ### The gap check
 
@@ -617,12 +618,15 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   sounds ACSH and ALSH of a terminal, ECHL of SECH, WED0 of a star and WSLD of a weather.
 
 In a condition that uses aliases or package data, a parameter can be a record or a number. BuildKit takes a number below
-800 (hexadecimal) for an alias or a package data index and leaves it as it is.
+800 (hexadecimal) for an alias or a package data index and leaves it as it is. Eleven functions have a parameter that is
+always a record, such as GetValue's actor value, and BuildKit renumbers that one whatever its size.
 
 BuildKit can't renumber the links in a few fields that Mutagen doesn't read: the script data (VMAD) of CELL, GWED and LMSW
 records, the object templates (OBTS) of CONT and TERM, the navmesh map (NVMI of NAVI), and stored traversals (STRD) and the
 vehicle material table (VMRT) in the components of the 84 types. Since 0.10.2 the build stops at such a field when one of
-its numbers would have to change, and names the way out. Otherwise the record copies as before.
+its numbers would have to change, and names the way out. Otherwise the record copies as before. Numbers below 800
+(hexadecimal) don't count there, because most are counts or alias numbers. A link to one of Starfield.esm's reserved
+records, such as the player, is one of them, so keep Starfield.esm as your plugin's first master, as the game has it.
 
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
