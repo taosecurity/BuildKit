@@ -1032,10 +1032,11 @@ public static partial class RecordCopy
         _ => false,
     };
 
-    // The condition parameters that hold a record, by the types Mutagen gives them (a voice type's has a name of its own).
+    // The condition parameters that hold a record, by the types Mutagen gives them (a voice type's and
+    // GetEventData's, 576, have names of their own).
     // xEdit's table of the functions names the same ones, and those IsParameterLink lists itself.
     static readonly Lazy<HashSet<(int Function, int At)>> RecordParameters = new(() => Enum.GetValues<Condition.Function>()
-        .SelectMany(f => new[] { ("FirstParameter", 12), ("VoiceTypeOrList", 12), ("SecondParameter", 16) }
+        .SelectMany(f => new[] { ("FirstParameter", 12), ("VoiceTypeOrList", 12), ("SecondParameter", 16), ("Record", 16) }
             .Where(p => typeof(Condition).Assembly.GetType($"Mutagen.Bethesda.Starfield.{f}ConditionData")?.GetProperty(p.Item1)?.PropertyType.Name.StartsWith("IFormLink") == true)
             .Select(p => ((int)f, p.Item2))).ToHashSet());
 

@@ -222,6 +222,28 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("CELL", "empty object", [("VMAD", data)], 0, [])], "override")));
     }
 
+    // Every condition parameter that is a record, where Mutagen doesn't read the condition: on a terminal, and in a component.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]   // the condition uses aliases
+    public void EveryRecordParameterFollowsWhereMutagenReadsNoCondition(byte flags)
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        var parameters = RecordCopyMastersPlainByteTests.RecordParameters();
+        foreach (var (type, component) in new[] { ("TERM", false), ("PACK", true) })
+        {
+            var place = Read().Trials.First(t => t.Type == type && t.Subrecords[t.Link].Sig == "CTDA" && t.Subrecords.Any(s => s.Sig == "BFCB") == component && FieldStop(t.Name, "override") == null);
+            var trials = parameters.Select(p =>
+            {
+                var data = new uint[] { flags, 0, p.Function, p.At == 12 ? Target : 0, p.At == 16 ? Target : 0, 0, 0, 0xFFFFFFFF }.SelectMany(BitConverter.GetBytes).ToArray();
+                return place with { Name = $"{type} {p}", Subrecords = place.Subrecords.Select((s, i) => i == place.Link ? (s.Sig, data) : s).ToList(), Places = [p.At] };
+            }).ToList();
+            var wrong = trials.Zip(Copy(masters.Path, version, trials, "override")).Where(o => o.Second != null).Select(o => $"{o.First.Name}: {o.Second}").ToList();
+            Assert.True(wrong.Count == 0, $"{wrong.Count} of {trials.Count} wrong:\n{string.Join("\n", wrong)}");
+        }
+    }
+
     // An alias number or a package data index in a condition is no record, on every type and in every component that has
     // conditions. GetValue's actor value (14) is a record there too, as Mutagen has it, and a small one is common.
     [Theory]
