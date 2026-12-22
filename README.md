@@ -572,16 +572,21 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
 - A destructible object's DSDL, and the curve tables in its DAMC.
 - A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
 - In the planet content properties of PKIN, PCBN, PCCN and LVLP records: UNAM, NAM5, NAM6 and NAM7.
-- A placed object's Ship Arrival target (XSAD), the items in a legendary item's cost lists (FNAM, KNAM and JNAM), and
-  the links in an NPC's race overrides (ONA2), such as its unarmed weapon (since 0.10.1).
+- Since 0.10.1, in placed objects and people: a Ship Arrival target (XSAD), snap links (XSL1), the first two fields of
+  volume data (XVL2), and a placed person's GNAM, HNAM and JNAM.
+- Since 0.10.1, in other records: the items and the disallowed keywords of a legendary item (FNAM, KNAM, JNAM and INAM),
+  an NPC's race overrides (ONA2, such as its unarmed weapon) and five of its package lists (OCOR, GWOR, RCLR, RPLD and
+  RPLI), a race's morph race (NAM8), a package's keywords (KWDA), a package or vendor location of type 16 (PLDT, PLVD),
+  and the parameters of a condition that uses aliases or calls GetGamePlayOptionCurrentValue (CTDA).
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
 still holds the donor's FormID.
 
-Mutagen can't write three of these fields at all: an impact's NAM2 and NAM3, and the GNAM of an AVMD record. The copy
-keeps the donor's, also when you change something else in it (since 0.10.1). Don't declare such a field: the copy is
+Mutagen can't write some of these fields at all: an impact's NAM2 and NAM3, the GNAM of an AVMD record, a placed
+person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8 and a package's
+KWDA. The copy keeps the donor's, also when you change something else in it (since 0.10.1). Don't declare such a field: the copy is
 then written without it, and the build prints a note.
 
 Mutagen writes some records differently from the donor even where you changed nothing. For example, it sorts a package's

@@ -163,7 +163,7 @@ public class RecordCopyMastersTests(RecordCopyMastersFixture f) : IClassFixture<
     }
 }
 
-// More links Mutagen keeps as plain bytes: a placed object's Ship Arrival target (XSAD), the items of a legendary
+// More links Mutagen keeps as plain bytes or can't write: a placed object's Ship Arrival target (XSAD), the items of a legendary
 // item's costs (FNAM, KNAM, JNAM; 12 bytes an entry: rank slot, count, item), and an NPC's race overrides (ONA2). The donor lists A.esm and B.esm, so B's
 // records are 01xxxxxx there; the plugin being built lists B.esm first, so they must come out as 00xxxxxx.
 public class RecordCopyMastersPlainByteTests
@@ -341,6 +341,142 @@ public class RecordCopyMastersPlainByteTests
             var expected = (byte[])theirs.Clone();
             foreach (var at in links) BitConverter.GetBytes(weapon.ID).CopyTo(expected, at);
             Assert.Equal(expected, Stored(path, "NPC_", "ONA2"));
+        }
+    }
+
+    static byte[] U(params uint[] values) => values.SelectMany(BitConverter.GetBytes).ToArray();
+
+    // A condition: flags (4 = the parameters are alias numbers, 0x02), the value, the function, two parameters, run on.
+    static byte[] Condition(byte flags, uint function, uint first, uint second) => U(flags, 0, function, first, second, 0, 0, 0xFFFFFFFF);
+
+    // A record of B.esm with these subrecords added in the donor, where B is the second master, and the places of the
+    // links to B's keyword in the last one.
+    public static TheoryData<string, string, int[]> PlainLinks => new()
+    {
+        { "LGDI", "INAM", [8, 20] },
+        { "NPC_", "OCOR", [0] },
+        { "NPC_", "GWOR", [0] },
+        { "NPC_", "RCLR", [0] },
+        { "NPC_", "RPLD", [0] },
+        { "NPC_", "RPLI", [0] },
+        { "RACE", "NAM8", [0] },
+        { "PACK", "KWDA", [0, 4] },
+        { "PACK", "PLDT", [4] },
+        { "CNDF", "CTDA alias", [16] },
+        { "CNDF", "CTDA twice", [16] },
+        { "CNDF", "CTDA option", [12] },
+        { "ACHR", "GNAM", [0] },
+        { "ACHR", "HNAM", [0] },
+        { "ACHR", "JNAM", [0] },
+        { "REFR", "XVL2", [0, 4] },
+        { "REFR", "XSL1", [4, 28, 36] },
+    };
+
+    static (string Sig, byte[] Data)[] Added(string field, uint link) => field switch
+    {
+        "INAM" => [("INAM", U(1, 0, link, 2, 0, link))],
+        "KWDA" => [("KSIZ", U(2)), ("KWDA", U(link, link))],
+        "PLDT" => [("PLDT", U(16, link, 0, 0))],   // near a keyword's record, a type Mutagen doesn't know
+        "CTDA alias" => [("CTDA", Condition(2, 650, 5, link))],   // IsLinkedTo: alias 5, and a keyword Mutagen takes for an alias too
+        "CTDA twice" => [("CTDA", Condition(0, 560, link, 0)), ("CTDA", Condition(2, 650, 5, link))],   // the keyword as a link Mutagen lists too
+        "CTDA option" => [("CTDA", Condition(0, 961, link, 0))],   // a function Mutagen doesn't know
+        "XVL2" => [("XVL2", [.. U(link, link), .. new byte[77]])],
+        "XSL1" => [("XSL1", U(3, link, 2, 7, 8, 9, 10, link, 0, link, 1, 11, 12))],   // three links with 2, 0 and 1 node pairs
+        _ => [(field, U(link))],
+    };
+
+    [Theory]
+    [MemberData(nameof(PlainLinks))]
+    public void LinkMutagenDoesNotListFollowsTheMastersOrder(string type, string field, int[] links)
+    {
+        using var temp = new TempDir();
+        ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm"), cm = ModKey.FromFileName("C.esm");
+        FormKey target, cell;
+        var ids = new Dictionary<string, FormKey>();
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "C.esm" })
+            {
+                var m = Plugin.New(name, PluginStyle.Full, "test", name);
+                m.Globals.AddNew("Global" + name[0]);
+                PluginWriter.Write(m, temp.Path, game, NoGap);
+            }
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            target = b.Keywords.AddNew("BTarget").FormKey;
+            ids["LGDI"] = b.LegendaryItems.AddNew("BRecord").FormKey;
+            var npc = b.Npcs.AddNew("BRecord2");
+            ids["NPC_"] = npc.FormKey;
+            ids["RACE"] = b.Races.AddNew("BRecord3").FormKey;
+            ids["PACK"] = b.Packages.AddNew("BRecord4").FormKey;
+            ids["CNDF"] = b.ConditionRecords.AddNew("BRecord5").FormKey;
+            var c = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BCell", Flags = Cell.Flag.IsInteriorCell };
+            var placed = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BRecord6" };
+            placed.Base.SetTo(b.Statics.AddNew("BStatic").FormKey);
+            var person = new PlacedNpc(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BRecord7" };
+            person.Base.SetTo(npc.FormKey);
+            c.Temporary.Add(placed);
+            c.Temporary.Add(person);
+            AddCell(b, c);
+            (ids["REFR"], ids["ACHR"], cell) = (placed.FormKey, person.FormKey, c.FormKey);
+            PluginWriter.Write(b, temp.Path, game, NoGap);
+        }
+        // The donor: B's record as an override, then the subrecords put in as another tool would store them.
+        var made = new CopyRecord(ids[type], type, null);
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        List<CopyRecord> List(string? editorId) => type is "REFR" or "ACHR"
+            ? [new CopyRecord(cell, "CELL", "BCell") { IsParent = true }, made with { EditorId = editorId, Parent = cell }] : [made with { EditorId = editorId }];
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("A.esm");
+            var from = game.Open("B.esm");
+            made = made with { EditorId = from.EnumerateMajorRecords().Single(r => r.FormKey == made.FormKey).EditorID };
+            var donor = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            RecordCopy.Override(donor, game, Path.Combine(temp.Path, "B.esm"), List(made.EditorId), [am, bm]);
+            PluginWriter.Write(donor, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [am, bm] });
+        }
+        var raw = RawPlugin.Read(donorPath);
+        var record = raw.Records().Single(r => r.Type == type);
+        var added = Added(field, 0x01000000 | target.ID);
+        raw.Splice(new Dictionary<uint, RawRecord> { [record.FormId] = record.WithSubrecords(record.Subrecords().Concat(added)) });
+        raw.Write(donorPath);
+
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "B.esm", "C.esm" }) game.Open(name);
+            var mod = NewMod();
+            RecordCopy.Override(mod, game, donorPath, List(made.EditorId), [am, bm]);
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [am, cm, bm] });
+            var expected = (byte[])added[^1].Data.Clone();
+            foreach (var at in links) BitConverter.GetBytes(0x02000000 | target.ID).CopyTo(expected, at);
+            Assert.Equal(expected, RawPlugin.Read(path).Records().Single(r => r.Type == type).Subrecords().Last(s => s.Sig == added[^1].Sig).Data);
+        }
+    }
+
+    // Mutagen's comparison of two records throws when neither has this field, as nearly all snap templates in the game.
+    [Theory]
+    [InlineData("STMP", false)]
+    [InlineData("STMP", true)]
+    [InlineData("WTHR", false)]
+    public void RecordWithoutAFieldMutagenCannotCompareIsCopied(string type, bool change)
+    {
+        using var temp = new TempDir();
+        FormKey key;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            if (type == "STMP") { var s = b.SnapTemplates.AddNew("BRecord"); (s.BNAM, s.NextNodeID, key) = (null, 3, s.FormKey); }
+            else { var w = b.Weathers.AddNew("BRecord"); (w.NAM4, key) = (null, w.FormKey); }
+            PluginWriter.Write(b, temp.Path, game, NoGap);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("B.esm");
+            var mod = NewMod();
+            var plan = RecordCopy.Override(mod, game, Path.Combine(temp.Path, "B.esm"), [new CopyRecord(key, type, "BRecord")], [key.ModKey]);
+            if (change) { mod.SnapTemplates.Single().NextNodeID = 4; plan.Declare(key, "INAM"); }
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [key.ModKey] });
+            if (type == "STMP") Assert.Equal(U(change ? 4u : 3u), Stored(path, type, "INAM"));
+            else Assert.Equal(RawPlugin.Read(Path.Combine(temp.Path, "B.esm")).Records().Single().Bytes, RawPlugin.Read(path).Records().Single().Bytes);
         }
     }
 }

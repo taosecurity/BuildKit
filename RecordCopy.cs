@@ -722,8 +722,25 @@ public static partial class RecordCopy
         return k => p.TryLookupModKey(k.ModKey, true, out var style, out var index) ? FormID.Factory(style, index, k.ID).Raw : null;
     }
 
-    // True when the record is as Override copied it (Mutagen's own deep equality; child records left out).
-    static bool Unchanged(IMajorRecordGetter now, IMajorRecordGetter snapshot) => WithoutChildren(now).Equals(snapshot);
+    // True when the record is as Override copied it (Mutagen's own deep equality; child records left out). Mutagen 0.55.0's
+    // equality throws when neither record has the one field below, so both get an empty one for the comparison.
+    static bool Unchanged(IMajorRecordGetter now, IMajorRecordGetter snapshot)
+    {
+        var a = WithoutChildren(now);
+        if (a is SnapTemplate { BNAM: null } s && snapshot is ISnapTemplateGetter { BNAM: null })
+        {
+            var b = (SnapTemplate)snapshot.DeepCopy();
+            (s.BNAM, b.BNAM) = (new float[6], new float[6]);
+            return s.Equals(b);
+        }
+        if (a is Weather { NAM4: null } w && snapshot is IWeatherGetter { NAM4: null })
+        {
+            var b = (Weather)snapshot.DeepCopy();
+            (w.NAM4, b.NAM4) = (new float[32], new float[32]);
+            return w.Equals(b);
+        }
+        return a.Equals(snapshot);
+    }
 
     // A copy of the record with the other's header fields: a copied record keeps the donor's, whatever the builder set.
     static IMajorRecord WithHeaderOf(IMajorRecordGetter r, IMajorRecordGetter header)
@@ -777,21 +794,31 @@ public static partial class RecordCopy
         return false;
     }
 
-    // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes or doesn't list as a link: in
-    // reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
-    // topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table), a
-    // weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, and planet content properties: UNAM (a global)
-    // and NAM5 to NAM7 (curve tables), a placed object's Ship Arrival target (XSAD), an NPC's race overrides (ONA2, IsRaceOverrideLink), and the items of a legendary item's
-    // costs (FNAM, KNAM and JNAM; 12 bytes an entry: rank slot, count, item). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
-    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5, XSAD, ONA2, the legendary item costs) come from xEdit's definitions.
+    // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes, can't read or doesn't list as a link:
+    // in reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a
+    // hazard), a line's TPIC (a topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a
+    // curve table), a weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, planet content
+    // properties: UNAM (a global) and NAM5 to NAM7 (curve tables), an NPC's race overrides (ONA2, IsRaceOverrideLink) and five
+    // of its package lists, a race's NAM8 (its morph race), a legendary item's costs (FNAM, KNAM and JNAM) and disallowed
+    // keywords (INAM; 12 bytes an entry, the link last), a package's keywords and a location near a keyword's record (type 16),
+    // a placed person's pack-in links (GNAM, HNAM, JNAM), a placed object's Ship Arrival target (XSAD), snap links (XSL1,
+    // IsSnapLink) and volume data (XVL2), and a condition's parameters (IsParameterLink).
+    // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
+    // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
+    // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields and the package lists) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
         ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL") => at == 0,
+        ("ACHR", "GNAM" or "HNAM" or "JNAM") or ("RACE", "NAM8") or ("NPC_", "OCOR" or "GWOR" or "RCLR" or "RPLD" or "RPLI") => at == 0,
+        ("REFR", "XVL2") => at is 0 or 4,
+        ("REFR", "XSL1") => IsSnapLink(data, at),
+        (_, "PLDT" or "PLVD") => at == 4 && U32(data, 0) == 16,
+        (_, "CTDA") => IsParameterLink(data, at),
         ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
-        ("WTHR", "HNAM") => at % 4 == 0,
+        ("WTHR", "HNAM") or ("PACK", "KWDA") => at % 4 == 0,
         ("NPC_", "ONA2") => IsRaceOverrideLink(data, at),
-        (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM") => at % 12 == 8,
+        (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM" or "INAM") => at % 12 == 8,
         _ => false,
     };
 
@@ -809,6 +836,21 @@ public static partial class RecordCopy
         return Size(3, 8) > 0 && at == weapon + 4
             || Size(6, 106) > 0 && at - general is 0 or 36 or 40 or 76 or 80 or 84 or 88 or 92;
     }
+
+    // A placed object's snap links: a count, then for each the linked object, a count of node pairs and the pairs (8 bytes each).
+    // Mutagen 0.55.0 reads the first count as the object.
+    static bool IsSnapLink(byte[] data, int at)
+    {
+        for (long o = 4; o <= at && o + 8 <= data.Length; o += 8 + 8L * U32(data, (int)o + 4))
+            if (o == at) return true;
+        return false;
+    }
+
+    // A condition's two parameters, where Mutagen misses a link: it takes both for alias numbers when the condition uses aliases
+    // (flag 2) or package data (flag 8), and doesn't know function 961 (GetGamePlayOptionCurrentValue). An alias number is
+    // small, so only a parameter with a first byte counts.
+    static bool IsParameterLink(byte[] data, int at) =>
+        at is 12 or 16 && data[at + 3] != 0 && ((data[0] & 0x0A) != 0 || at == 12 && BitConverter.ToUInt16(data, 8) == 961);
 
     // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
     // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.
