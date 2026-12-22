@@ -787,8 +787,10 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
             var d = Plugin.New("Numbers.esm", PluginStyle.Full, "test", "donor");
             word = d.Keywords.AddNew("DonorWord").FormKey;
             var other = d.Keywords.AddNew("DonorOther").FormKey;
-            // A link to the keyword, then two numbers: the keyword's FormID and that of a keyword that isn't copied.
-            refl = [.. Refl(word.ID), .. BitConverter.GetBytes(word.ID), .. BitConverter.GetBytes(other.ID)];
+            // The class table's entry for a field of the link's type, whose offset and size look like the keyword's FormID;
+            // then the data: a link to the keyword, and two numbers, the keyword's FormID and that of one that isn't copied.
+            byte[] Chunk(string name, params uint[] values) => [.. System.Text.Encoding.ASCII.GetBytes(name), .. BitConverter.GetBytes(4 * values.Length), .. values.SelectMany(BitConverter.GetBytes)];
+            refl = [.. Chunk("BETH", 4, 3), .. Chunk("CLAS", 0xA6, 0xFFFFFF0D, word.ID), .. Chunk("OBJT", 0xFFFFFF0D, word.ID, word.ID, other.ID)];
             if (sig == "RDIF")
             {
                 var w = d.WeatherSettings.AddNew("DonorHolder"); holder = w.FormKey;
@@ -806,7 +808,7 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var mod = NewMod();
         for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
         var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(holder, sig == "RDIF" ? "WTHS" : "MISC", "DonorHolder"), "BejHolder"), (new CopyRecord(word, "KYWD", "DonorWord"), "BejWord")]);
-        BitConverter.GetBytes(plan.NewKey("BejWord").ID).CopyTo(refl, 8);
+        BitConverter.GetBytes(plan.NewKey("BejWord").ID).CopyTo(refl, refl.Length - 12);
         Assert.Equal(refl, Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejHolder").Subrecords().Single(s => s.Sig == sig).Data);
     }
 
@@ -1089,9 +1091,11 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
 
     // An effect the builder adds to a copied spell needs a MUID like any other; the donor's own effects stay as they are.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AnEffectAddedToACopiedSpellGetsItsMuid(bool asNew)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void AnEffectAddedToACopiedSpellGetsItsMuid(bool asNew, bool replace)
     {
         using var temp = new TempDir();
         FormKey effect, spell;
@@ -1119,11 +1123,12 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.DoesNotContain("MUID", Sigs(Write()));
 
         var copy = mod.Spells.Single();
+        if (replace) copy.Effects.Clear();
         copy.Effects.Add(Effects.New(effect.ToLink<IMagicEffectGetter>(), 2));
         foreach (var sig in new[] { "EFID", "EFIT", "EFIF" }) plan.Declare(copy.FormKey, sig);
         Assert.Contains("MUID", Assert.Throws<InvalidOperationException>(Write).Message);
         plan.Declare(copy.FormKey, "MUID");
-        Assert.Equal(2, Sigs(Write()).Count(s => s == "MUID"));
+        Assert.Equal(replace ? 1 : 2, Sigs(Write()).Count(s => s == "MUID"));
     }
 
     // Mutagen has no field for these, so its write of a changed copy leaves them out.

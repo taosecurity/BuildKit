@@ -640,18 +640,18 @@ public static class RecordCopy
     // The FormIDs a donor stores, its own new records' included. A light or medium plugin stores those either in
     // Bethesda's form (FE or FD and its place after its light or medium masters, as the Creation Kit does) or as a full
     // plugin would; Mutagen assumes one of the two by the plugin's name. A record of the donor's own found in the file
-    // decides (CopiedRecord.DonorOwn); stored holds the records of the copied types.
-    static Func<FormKey, uint?> DonorForms(string path, Func<FormKey, uint?> forms, CopiedRecord copy, Dictionary<uint, RawRecord> stored)
+    // decides (CopiedRecord.DonorOwn); copied holds the records of the copied types.
+    static Func<FormKey, uint?> DonorForms(string path, Func<FormKey, uint?> forms, CopiedRecord copy, Dictionary<uint, RawRecord> copied)
     {
         var (own, masters) = (copy.DonorOwn, copy.DonorMasters);
-        if (own.IsNull || stored.ContainsKey(forms(own)!.Value)) return forms;
-        stored = RawPlugin.Read(path).ByFormId();
-        if (stored.ContainsKey(forms(own)!.Value)) return forms;
+        if (own.IsNull || copied.ContainsKey(forms(own)!.Value)) return forms;
+        var stored = RawPlugin.Read(path).Records().Select(r => r.FormId).ToHashSet();
+        if (stored.Contains(forms(own)!.Value)) return forms;
         var self = own.ModKey;
         foreach (var (style, marker) in new[] { (MasterStyle.Small, 0xFEu), (MasterStyle.Medium, 0xFDu) })
         {
             var place = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 == marker);
-            if (stored.ContainsKey(FormID.Factory(style, place, own.ID).Raw))
+            if (stored.Contains(FormID.Factory(style, place, own.ID).Raw))
                 return k => k.ModKey == self ? FormID.Factory(style, place, k.ID).Raw : forms(k);
         }
         var full = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 is not (0xFE or 0xFD));
@@ -704,15 +704,24 @@ public static class RecordCopy
     // image spaces and sun presets, and the PTCL of particle systems (impacts, projectiles).
     static bool IsReflection(byte[] data) => data.AsSpan().StartsWith("BETH"u8);
 
+    // Whether a place in reflection data is in its class table (CLAS), which describes the fields: there the type is
+    // followed by the field's offset and size, not by a value. The data is chunks: four letters, a size, that many bytes.
+    static bool InClassTable(byte[] data, int at)
+    {
+        for (long o = 0, next; o + 8 <= at; o = next)
+            if ((next = o + 8 + U32(data, (int)o + 4)) > at) return data.AsSpan((int)o).StartsWith("CLAS"u8);
+        return false;
+    }
+
     // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes or doesn't list as a link: in
-    // reflection data after the type FFFFFF0D, in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
+    // reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
     // topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table), a
     // weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, and planet content properties: UNAM (a global)
     // and NAM5 to NAM7 (curve tables). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
     // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
-        _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D,
+        _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
         ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or (_, "DSDL") => at == 0,
         ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
         ("WTHR", "HNAM") => at % 4 == 0,

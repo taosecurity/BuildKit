@@ -271,6 +271,23 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
     }
 
     [Fact]
+    public void AFormIdStoredTwiceElsewhereInTheDonorDoesNotStopTheCopy()
+    {
+        using var temp = new TempDir();
+        var raw = RawPlugin.Read(f.DonorPath);
+        RawGroup Holder(IEnumerable<IRawItem> items) => items.OfType<RawGroup>().Select(g => g.Items.OfType<RawRecord>().Any(r => r.FormId == f.Placed1.ID) ? g : Holder(g.Items)).FirstOrDefault(g => g != null)!;
+        var cell = Holder(raw.Groups);
+        cell.Items.Add(cell.Items.OfType<RawRecord>().First(r => r.FormId == f.Placed1.ID));
+        var donor = Path.Combine(temp.Path, "Donor.esm");
+        raw.Write(donor);
+        using var game = new GameData(f.Dir);
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, donor, [new CopyRecord(f.List2, "FLST", "BaseList2")]);
+        using var back = game.OpenPlugin(PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Equal([f.Extra], back.FormLists.Single().Items.Select(l => l.FormKey));
+    }
+
+    [Fact]
     public void RefusesAWorldspaceCellAndItsPlacedObjects()
     {
         Assert.Contains("worldspace BaseWorld", Refused(new CopyRecord(f.WorldTop, "CELL", "BaseWorldTop")).Message);

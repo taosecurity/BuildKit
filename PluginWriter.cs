@@ -31,7 +31,7 @@ public sealed class WriteOptions
     public OverriddenFormsOption OverriddenForms { get; init; } = OverriddenFormsOption.Iterate;
     /// <summary>Write on one thread so the same build gives the same bytes (string IDs and tables included).</summary>
     public bool Deterministic { get; init; } = true;
-    /// <summary>Fill EFIF/MUID on every effect entry before writing (Effects.FixAll; a copied record only when an effect was added to it).</summary>
+    /// <summary>Fill EFIF/MUID on every effect entry before writing (Effects.FixAll; a copied record only when the builder added or changed an effect that has no MUID).</summary>
     public bool FixEffects { get; init; } = true;
     /// <summary>Fill a blank SubtypeName (SNAM) on every dialogue topic from its Subtype before writing
     /// (DialogTopics.FixSubtypeNames).</summary>

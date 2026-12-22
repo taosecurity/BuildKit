@@ -41,15 +41,13 @@ public static class Effects
     }
 
     /// <summary>Fix on every spell, object effect (enchantment) and ingestible in the plugin. A record copied with
-    /// RecordCopy stays the donor's, unless the builder added an effect without a MUID to it.</summary>
+    /// RecordCopy stays the donor's, unless it has an effect without a MUID that the builder added or changed.</summary>
     public static int FixAll(StarfieldMod mod)
     {
         var donors = RecordCopy.PlanFor(mod)?.Snapshots;
         int FixOwn<T>(IEnumerable<T> records, Func<T, IList<Effect>> effects) where T : IMajorRecordGetter => records
-            .Where(r => donors?.GetValueOrDefault(r.FormKey) is not T donor || Blank(effects(r)) > Blank(effects(donor)))
+            .Where(r => donors?.GetValueOrDefault(r.FormKey) is not T donor || effects(r).Any(e => e.MUID == null && !effects(donor).Contains(e)))
             .Sum(r => Fix(effects(r)));
         return FixOwn(mod.Spells, s => s.Effects) + FixOwn(mod.ObjectEffects, o => o.Effects) + FixOwn(mod.Ingestibles, i => i.Effects);
     }
-
-    static int Blank(IList<Effect> effects) => effects.Count(e => e.MUID == null);
 }
