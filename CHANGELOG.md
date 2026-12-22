@@ -13,6 +13,9 @@
 - A parameter of a condition that uses aliases or package data, or calls GetGamePlayOptionCurrentValue, is renumbered also when it is a record of the donor's first master and your plugin lists that master at another place. This is the case that 0.10.1 left; 0.9.0, 0.9.1 and 0.10.0 have it too. A quest stage or another plain number in such a condition stays as it is.
 - The numbers in a placed object's snap links (XSL1), such as the count, stay as they are when the donor's first master moves to another place. Before, a count of 1 could become 01000001. 0.9.0, 0.9.1, 0.10.0 and 0.10.1 have this bug.
 - A builder can now stop where 0.10.1 went on: when one of these links points into a plugin that isn't one of your plugin's masters, the build asks you to name it in `WriteOptions.Masters`.
+- A build that stops leaves the plugin and the string files of the last good build as they were. Before, `PluginWriter.Write` wrote over them first, so a build stopped by the gap check or by the check of copied records left the rejected plugin in the output folder; 0.9.0, 0.9.1, 0.10.0 and 0.10.1 do this. Now the plugin is written and checked in a temporary folder inside the output folder and moved into place at the end. A line on standard error says when the plugin wasn't written, and the gap check's messages say so too. To get a plugin that fails the gap check anyway, set `WriteOptions.FailOnGapErrors` to false. The written bytes don't change.
+- `PluginWriter.Write` waits up to 2 seconds for a file that another program, such as a virus scanner, holds open. Before, a build could stop with "being used by another process" on the file it had just written (seen with 0.10.1). When the file stays open, the message names it and says what to do.
+- Each build now makes new files instead of writing into the old ones, so a hard link to a built plugin keeps the old version. Copy the plugin instead, or make the link again.
 
 ## 0.10.1 (2026-12-22)
 

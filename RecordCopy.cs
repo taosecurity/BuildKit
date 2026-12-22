@@ -468,7 +468,9 @@ public static partial class RecordCopy
     {
         var outName = Path.GetFileName(path);
         var now = mod.EnumerateMajorRecords().Where(r => plan.Snapshots.ContainsKey(r.FormKey)).ToDictionary(r => r.FormKey);
-        var written = RawPlugin.Read(path);
+        RawPlugin? read = null;
+        PluginWriter.WhenFree(() => read = RawPlugin.Read(path));
+        var written = read!;
         var ours = written.ByFormId();
         var writtenMasters = GameData.HeaderMasters(path);
         var ourForms = Forms(path, game);
@@ -703,7 +705,7 @@ public static partial class RecordCopy
         written.Splice(replace);
         if (readBack.Count > 0)
         {
-            // From memory, so the file is written once: a second write right after a read can meet a virus scanner's lock.
+            // From memory, so the file is written once.
             using var back = game.OpenBytes(written.ToBytes(), mod.ModKey);
             var inFile = back.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
             using var mutagens = asWritten == null ? null : game.OpenBytes(asWritten, mod.ModKey);
@@ -712,7 +714,7 @@ public static partial class RecordCopy
                 if (!inFile.TryGetValue(key, out var r) || !Unchanged(r, WithHeaderOf(expected, r)) && !(orWritten && Unchanged(r, WithHeaderOf(inWrite![key], r)))) throw new InvalidOperationException(problem);
         }
         written.Splice(afterReadBack);
-        written.Write(path);
+        PluginWriter.WhenFree(() => written.Write(path));
         var lines = new List<string>();
         if (overrides > 0)
             lines.Add($"  BuildKit: copied {overrides} records from {string.Join(", ", donorNames)}: {verbatim} kept as the donor's stored bytes, " +

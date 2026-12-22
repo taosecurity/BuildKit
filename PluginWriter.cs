@@ -2,8 +2,9 @@
 // Kit (OverriddenFormsOption.Iterate; Mutagen 0.54.4 and 0.55.0 default to none, and the game then ignores edits of vanilla
 // temporary references), master flags from the open masters, masters listed in load order, one-thread writing,
 // light and medium plugins' own records in Bethesda's FE/FD FormID form, records copied with RecordCopy put
-// back as the donor's bytes with the byte proof, and then (when the script is present) the Mutagen gap check on the
-// written file.
+// back as the donor's bytes with the byte proof, and then (when sf-mod-check is found) the Mutagen gap check on the
+// written file. All of that happens in a temporary folder inside the output folder (since 0.10.2): only a finished
+// build's files are moved into place, so a build that stops leaves the last good plugin and its string files alone.
 using System.Diagnostics;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
@@ -136,7 +137,10 @@ public static class PluginWriter
     /// <summary>Environment variable that names the sf-mod-check exe.</summary>
     public const string GapCheckExeVariable = "BUILDKIT_SFMODCHECK";
 
-    /// <summary>Writes mod to outDir\FileName and returns the path.</summary>
+    /// <summary>Writes mod to outDir\FileName and returns the path. A build that stops leaves the files in outDir as
+    /// they were (since 0.10.2).</summary>
+    /// <exception cref="IOException">A file in outDir can't be replaced, because another program has it open or it is
+    /// read-only.</exception>
     public static string Write(StarfieldMod mod, string outDir, GameData game, WriteOptions? options = null)
     {
         options ??= new WriteOptions();
@@ -202,8 +206,6 @@ public static class PluginWriter
             if (style != PluginStyle.Full)
                 Console.WriteLine($"  BuildKit: own records written in Mutagen's full-master FormID form (BethesdaFormIds off)");
         }
-        Directory.CreateDirectory(outDir);
-        var outPath = Path.Combine(outDir, mod.ModKey.FileName);
         var defaults = new BinaryWriteParameters();
         var parameters = new BinaryWriteParameters
         {
@@ -217,17 +219,44 @@ public static class PluginWriter
             // localized plugin: 2 plugin and 4 string-table variants in 6 runs). One thread = the same bytes every time.
             Parallel = options.Deterministic ? new ParallelWriteParameters { MaxDegreeOfParallelism = 1 } : new ParallelWriteParameters(),
         };
-        mod.WriteToBinary(outPath, parameters);
-        if (options.XEditRecordCount && SetHeaderRecordCount(outPath) is (var countBefore, var countAfter))
+        Directory.CreateDirectory(outDir);
+        var outPath = Path.Combine(outDir, mod.ModKey.FileName);
+        var temp = Path.Combine(outDir, $"buildkit-tmp-{Guid.NewGuid():N}"[..21]);
+        try
+        {
+            var written = Directory.CreateDirectory(Path.Combine(temp, "new")).FullName;
+            WriteAndCheck(mod, Path.Combine(written, mod.ModKey.FileName), outPath, game, options, parameters);
+            MoveIntoPlace(written, outDir, mod.ModKey.FileName);
+        }
+        catch
+        {
+            Console.Error.WriteLine($"  BuildKit: {outPath} wasn't written{(File.Exists(outPath) ? "; the one there is from an earlier build" : "")}");
+            throw;
+        }
+        finally
+        {
+            try { if (Directory.Exists(temp)) WhenFree(() => Directory.Delete(temp, true)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"  BuildKit: the temporary folder {temp} couldn't be deleted ({e.Message}); delete it yourself");
+            }
+        }
+        return outPath;
+    }
+
+    // Writes the plugin at path, a temporary one, and does all that can stop a build. Messages name outPath.
+    static void WriteAndCheck(StarfieldMod mod, string path, string outPath, GameData game, WriteOptions options, BinaryWriteParameters parameters)
+    {
+        mod.WriteToBinary(path, parameters);
+        if (options.XEditRecordCount && SetHeaderRecordCount(path) is (var countBefore, var countAfter))
         {
             mod.ModHeader.Stats.NumRecords = countAfter;
             if (countBefore != countAfter)
                 Console.WriteLine($"  BuildKit: header record count set to {countAfter} (records + groups, as xEdit writes it; Mutagen wrote {countBefore})");
         }
         // Records copied with RecordCopy: the donor's stored bytes back, and the byte proof (since 0.9.0). It
-        // only replaces records, so the count above stays right. After the count, which opens the file for itself alone:
-        // that failed in the tests right after this write ("being used by another process"; a virus scanner, most likely).
-        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod, game, parameters));
+        // only replaces records, so the count above stays right.
+        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(path, plan, mod, game, parameters));
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");
@@ -235,17 +264,59 @@ public static class PluginWriter
                 Console.Error.WriteLine($"  gap check: NOT RUN ({GapCheckExeName} was not found). {InstallHint}, or set {GapCheckExeVariable} or WriteOptions.GapCheckExe to its path.");
             else
             {
-                var (exit, reported) = RunGapCheck(outPath, game.DataDir, GapCheckMastersDirs(options.GapCheckMastersDir, game.ExtraDirs), exe);
+                // The output folder comes first: sf-mod-check itself looks for masters only beside the temporary file.
+                var mastersDirs = GapCheckMastersDirs([Path.GetDirectoryName(Path.GetFullPath(outPath)), options.GapCheckMastersDir, .. game.ExtraDirs]);
+                var (exit, reported) = RunGapCheck(path, game.DataDir, mastersDirs, exe, outPath);
                 var old = OldGapCheckWarning(reported) != null
                     ? $" This {GapCheckExeName} is {reported}, older than {MinGapCheckVersion}: an ONAM ERROR for a plugin with light or medium masters may be false, so update it first and build again."
                     : "";
                 if (exit != 0 && options.FailOnGapErrors)
                     throw new Exception(exit == 1
-                        ? $"{GapCheckExeName} gap found errors in {outPath} (see above); fix them before handing the plugin over.{old}"
-                        : $"{GapCheckExeName} gap could not check {outPath} (exit {exit}, see above): a missing master, or an {GapCheckExeName} older than 0.15.0 with no gap command?");
+                        ? $"{GapCheckExeName} gap found errors (see above), so {outPath} wasn't written. Fix them, or set WriteOptions.FailOnGapErrors = false to write it anyway.{old}"
+                        : $"{GapCheckExeName} gap could not check the plugin (exit {exit}, see above), so {outPath} wasn't written: a missing master, or an {GapCheckExeName} older than 0.15.0 with no gap command?");
             }
         }
-        return outPath;
+    }
+
+    // Moves a finished build's files from the temporary folder over the old ones, the plugin last. When one can't be
+    // replaced, the string files already replaced go back, so the old plugin never meets new string files.
+    static void MoveIntoPlace(string written, string outDir, string plugin)
+    {
+        var files = Directory.EnumerateFiles(written, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(written, f))
+            .OrderBy(f => f == plugin).ThenBy(f => f, StringComparer.Ordinal).ToList();
+        string Old(string f) => Path.Combine(written, "..", "old", f);
+        string Target(string f) => Path.GetFullPath(Path.Combine(outDir, f));
+        var moved = new List<string>();
+        foreach (var f in files)
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Target(f))!);
+                if (f != plugin && File.Exists(Target(f)))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Old(f))!);
+                    WhenFree(() => File.Copy(Target(f), Old(f), true));
+                }
+                WhenFree(() => File.Move(Path.Combine(written, f), Target(f), true));
+                moved.Add(f);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                foreach (var m in moved)
+                    if (File.Exists(Old(m))) WhenFree(() => File.Move(Old(m), Target(m), true));
+                    else WhenFree(() => File.Delete(Target(m)));
+                throw new IOException($"{Target(f)} couldn't be replaced, so nothing was written: {e.Message} If another program has it open " +
+                    "(xEdit, the Creation Kit or the game, for example), close that program and build again. If it is read-only, make it writable.", e);
+            }
+    }
+
+    /// <summary>Runs an action on a file, and waits up to 2 seconds while another program has the file open: a virus scanner
+    /// or an indexer often opens a new file for a moment. Windows says "denied" for some of these cases.</summary>
+    internal static void WhenFree(Action action)
+    {
+        for (var since = Stopwatch.StartNew(); ; Thread.Sleep(50))
+            try { action(); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && since.ElapsedMilliseconds < 2000
+                && e is not (FileNotFoundException or DirectoryNotFoundException or PathTooLongException)) { }
     }
 
     /// <summary>Sets the written plugin's HEDR record count to the records plus groups after its header (a compressed
@@ -253,7 +324,9 @@ public static class PluginWriter
     /// or null (nothing changed) when the file doesn't start with an uncompressed TES4 header holding a 12-byte HEDR.</summary>
     static (uint Before, uint After)? SetHeaderRecordCount(string path)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        FileStream? opened = null;
+        WhenFree(() => opened = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
+        using var fs = opened!;
         Span<byte> head = stackalloc byte[24];
         if (fs.Length < 24) return null;
         fs.ReadExactly(head);
@@ -314,17 +387,17 @@ public static class PluginWriter
     /// this returns only the exit code, so a caller that acts on exit 1 should read the warning. exe = the full path of the sf-mod-check program (null = the BUILDKIT_SFMODCHECK variable, else
     /// PATH, as <see cref="ResolveSfModCheck"/>; throws when none is found).</summary>
     public static int GapCheck(string pluginPath, string dataDir, string? mastersDir = null, string? exe = null)
-        => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe).Exit;
+        => RunGapCheck(pluginPath, dataDir, mastersDir == null ? [] : [mastersDir], exe, pluginPath).Exit;
 
-    /// <summary>The folders Write hands the gap check, each as its own --masters-dir: GapCheckMastersDir first (the
-    /// builder named it for the gap check), then every GameData extra folder in GameData's order, so a master
-    /// GameData found in an extra folder is found by the gap check too. A folder named twice goes in once.</summary>
-    internal static List<string> GapCheckMastersDirs(string? gapCheckMastersDir, IEnumerable<string> extraDirs)
+    /// <summary>The folders Write hands the gap check, each as its own --masters-dir: the output folder first, then
+    /// GapCheckMastersDir (the builder named it for the gap check), then every GameData extra folder in GameData's order,
+    /// so a master GameData found in an extra folder is found by the gap check too. A folder named twice goes in once.</summary>
+    static List<string> GapCheckMastersDirs(IEnumerable<string?> folders)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var seen = new HashSet<string>(comparer);
         var dirs = new List<string>();
-        foreach (var dir in new[] { gapCheckMastersDir }.Concat(extraDirs))
+        foreach (var dir in folders)
         {
             if (string.IsNullOrWhiteSpace(dir)) continue;
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
@@ -334,8 +407,8 @@ public static class PluginWriter
     }
 
     /// <summary>Runs the gap check and returns its exit code and the sf-mod-check version its credit line named
-    /// (null when it printed none).</summary>
-    static (int Exit, Version? Reported) RunGapCheck(string pluginPath, string dataDir, IEnumerable<string> mastersDirs, string? exe)
+    /// (null when it printed none). Its report shows shownPath where it names the plugin's path.</summary>
+    static (int Exit, Version? Reported) RunGapCheck(string pluginPath, string dataDir, IEnumerable<string> mastersDirs, string? exe, string shownPath)
     {
         exe = ResolveSfModCheck(exe, "exe") ?? throw new FileNotFoundException(
             $"{GapCheckExeName} was not found on PATH. {InstallHint}, or set {GapCheckExeVariable} to its full path");
@@ -349,17 +422,18 @@ public static class PluginWriter
         Version? reported = null;
         while ((line = p.StandardOutput.ReadLine()) != null)
         {
-            Console.WriteLine($"  gap check: {line}");
+            Console.WriteLine($"  gap check: {Shown(line)}");
             reported ??= ReportedVersion(line);
         }
         p.WaitForExit();
         foreach (var l in err.Result.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
-            Console.Error.WriteLine($"  gap check: {l.TrimEnd()}");
+            Console.Error.WriteLine($"  gap check: {Shown(l.TrimEnd())}");
             reported ??= ReportedVersion(l.TrimEnd());   // sf-mod-check prints its credit line on standard error
         }
         if (OldGapCheckWarning(reported) is { } warning) Console.Error.WriteLine($"  gap check: {warning}");
         return (p.ExitCode, reported);
+        string Shown(string text) => text.Replace(Path.GetFullPath(pluginPath), Path.GetFullPath(shownPath));
     }
 
     /// <summary>The oldest sf-mod-check whose gap check BuildKit trusts: 0.30.0 fixed a false ONAM ERROR for plugins

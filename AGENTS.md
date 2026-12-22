@@ -110,7 +110,8 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
 ## 6. Inputs, outputs, exit codes, log
 
 - Inputs: the `mod` your builder made; masters read from the Data folder you give `GameData`.
-- Output: `<out>\<ModName>.esm`. Nothing else is written, apart from `ids.lock.json` when you call `IdLock.Apply`.
+- Output: `<out>\<ModName>.esm`, and its `Strings` files when the plugin is localized. Nothing else is left behind, apart from `ids.lock.json` when you call `IdLock.Apply`.
+  A build that stops leaves the files of the last good build in `<out>` as they were (since 0.10.2), so check the exit code, not whether the file exists.
   (The proof program in step 4 also makes an empty `data` folder itself.)
 - Exit codes: BuildKit is a library and never exits the process. Problems are exceptions whose message names the
   file or records involved; let them reach your `Main` so the builder exits non-zero.

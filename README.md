@@ -118,7 +118,7 @@ Mutagen version to the same project.
 |---|---|
 | `GameData` | Opens masters from the Data folder (and optional extra folders searched first). Each master's own masters are opened before it, with their light, medium or full flags, so FormIDs resolve correctly. Gives EditorID lookups (`Get<T>`, where a later master wins), a link cache, and `OpenPlugin` to read back a plugin you just wrote. |
 | `Plugin` | `Plugin.New(fileName, style, author, description, localized)` makes a master plugin with the Creation Kit's header (Master plus Light or Medium flag, form version 582). `IdRange(style)` gives the FormIDs a style may use. |
-| `PluginWriter` | `Write(mod, outDir, game, options)` fills effect data, writes ONAM like the Creation Kit, takes master flags from the open masters, lists masters in load order and writes on one thread, so the same build gives the same bytes. See the options below. |
+| `PluginWriter` | `Write(mod, outDir, game, options)` fills effect data, writes ONAM like the Creation Kit, takes master flags from the open masters, lists masters in load order and writes on one thread, so the same build gives the same bytes. A build that stops leaves the plugin and the string files of the last good build as they were (since 0.10.2; see "When a build stops" below). See the options below. |
 | `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
@@ -340,7 +340,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `NextFormId` | Mutagen's | `NoCheck` keeps the Next Object ID you set in the header instead of recomputing it. |
 | `GapCheck` | `true` | After writing, run `sf-mod-check gap` on the plugin if sf-mod-check is found (see below). |
 | `GapCheckExe` | none | Path to `sf-mod-check.exe` (or `sf-mod-check` on Linux). |
-| `GapCheckMastersDir` | none | A masters folder for the gap check, searched before `GameData`'s extra folders (which it always gets) and after the written plugin's own folder. Needed only for a folder `GameData` wasn't given. |
+| `GapCheckMastersDir` | none | A masters folder for the gap check, searched before `GameData`'s extra folders (which it always gets) and after the output folder. Needed only for a folder `GameData` wasn't given. |
 | `FailOnGapErrors` | `true` | Throw when the gap check exits nonzero (it found errors, or it could not check the plugin). |
 | `TextFit` | `Warn` | What to do with text that may not fit on the screen: `Warn` prints a line and builds, `Stop` throws before anything is written, `Off` doesn't check (since 0.10.1). |
 | `AidDescriptionLimit` | `140` | The most characters an Aid item's description may have. |
@@ -403,6 +403,20 @@ Shorten the text, or change the limit or WriteOptions.TextFit.
 written under Stop: False
 ```
 
+### When a build stops
+
+`PluginWriter.Write` writes and checks the plugin in a temporary folder (`buildkit-tmp-` and 8 characters) inside the
+output folder. Only when every check has passed, the gap check included, does it move the plugin and its string files
+into place and delete the temporary folder (since 0.10.2). So when a build stops, the files of the last good build are
+still there, unchanged, and a line on standard error says that the plugin wasn't written. If there was no earlier build,
+there is no plugin.
+
+When another program holds one of the files open, `Write` waits up to 2 seconds for it, then throws `IOException`, which
+names the file. Close that program (xEdit or the Creation Kit, for example) and build again.
+
+Each build makes new files instead of writing into the old ones. If you made a hard link to a built plugin, it keeps the
+old version: copy the plugin, or make the link again.
+
 ### The gap check
 
 The gap check compares a written plugin with its masters. It reports data Mutagen is known to lose on write (0.55.0 still loses the same fields as 0.54.4),
@@ -427,10 +441,10 @@ A path named by the option or the variable must be a full path to an existing pr
 If it finds none, it prints one line on standard error naming the fix (`gap check: NOT RUN (sf-mod-check was not
 found). Install it ...`) and the build still succeeds, so a missing check is never silent. When it runs, BuildKit
 prints the exe it uses and relays the output, and any nonzero exit (errors found, or the plugin couldn't be checked)
-throws unless `FailOnGapErrors` is off.
+throws unless `FailOnGapErrors` is off. The plugin isn't written then.
 
 The Data folder you gave `GameData` is passed as `--data`. Each masters folder is passed as its own `--masters-dir`:
-`GapCheckMastersDir` first, if you set it, then every `GameData` extra folder in `GameData`'s order (a folder named
+the output folder first, then `GapCheckMastersDir`, if you set it, then every `GameData` extra folder in `GameData`'s order (a folder named
 twice goes in once). A master that `GameData` found in an extra folder is therefore found by the gap check too.
 
 The gap check searches for each master in this order: the folder the plugin was

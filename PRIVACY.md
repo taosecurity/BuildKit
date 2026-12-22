@@ -21,7 +21,8 @@ Only the files your builder points it at:
 
 ## What it writes
 
-- the plugin (and, for a localized plugin, its `Strings` files) in the output folder you pass to `PluginWriter.Write`;
+- the plugin (and, for a localized plugin, its `Strings` files) in the output folder you pass to `PluginWriter.Write`,
+  first in a temporary folder there, which it deletes;
 - the ID lock file you pass to `IdLock.Apply`, when a record is added.
 
 It prints progress lines to the console.
@@ -29,7 +30,7 @@ It prints progress lines to the console.
 ## Other programs it starts
 
 When the optional `sf-mod-check` program is found (README, "The gap check"), BuildKit runs it on your computer, with the
-path of the plugin just written, your Data folder and any extra folders of masters. Nothing else is started.
+path of the plugin just written, your output folder, your Data folder and any extra folders of masters. Nothing else is started.
 
 ## Personal data
 

@@ -438,8 +438,7 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Contains("(BejMisc, copied from", e.Message);
         Assert.Contains("read back from Out.esm it isn't the copy made from Donor.esm", e.Message);
         Assert.Contains("write these differently: DATA)", e.Message);
-        // The read-back is done in memory, before the file is replaced: it still holds Mutagen's write, the number unchanged.
-        Assert.Equal(0x01000000u | f.Word.ID, Values(Stored(Path.Combine(temp.Path, "Out.esm"), "BejMisc"), "DATA")[0]);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "Out.esm")));   // since 0.10.2 a stopped build leaves no plugin
         plan.Declare(plan.NewKey("BejMisc"), "DATA");
         var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
         using var back = game.OpenPlugin(path);

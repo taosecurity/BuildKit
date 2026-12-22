@@ -1237,7 +1237,7 @@ public class GapCheckTests
     /// A stub "sf-mod-check" that records its arguments next to itself, prints one line (and, when version is given,
     /// the credit line "sf-mod-check {version} by ..." on standard error, where sf-mod-check prints it) and exits
     /// with exitCode.
-    static string Stub(string dir, int exitCode, string? version = null)
+    internal static string Stub(string dir, int exitCode, string? version = null)
     {
         Directory.CreateDirectory(dir);
         var credit = version == null ? "" : $"sf-mod-check {version} by Test - GPL-3.0";
@@ -1276,7 +1276,7 @@ public class GapCheckTests
     }
 
     [Fact]
-    public void EveryExtraFolderGoesToTheGapCheckAfterGapCheckMastersDir()
+    public void TheOutputFolderAndEveryExtraFolderGoToTheGapCheck()
     {
         // 0.6.2 passed only GapCheckMastersDir, so a build whose masters sat in two GameData extra folders was written
         // and then failed its gap check with a missing master.
@@ -1293,15 +1293,16 @@ public class GapCheckTests
         static int Count(string s, string part) => s.Split(part).Length - 1;
 
         var args = Run(m);
-        Assert.Equal(3, Count(args, "--masters-dir"));
+        Assert.Equal(4, Count(args, "--masters-dir"));
+        var io = args.IndexOf($"--masters-dir {Path.Combine(t.Path, "out")} ", StringComparison.Ordinal);   // since 0.10.2 the plugin is checked in a temporary folder
         var (im, ia, ib) = (args.IndexOf(m, StringComparison.Ordinal), args.IndexOf(a, StringComparison.Ordinal), args.IndexOf(b, StringComparison.Ordinal));
-        Assert.True(im >= 0 && ia > im && ib > ia, args);
+        Assert.True(io >= 0 && im > io && ia > im && ib > ia, args);
 
         args = Run(null);   // the extra folders alone
-        Assert.Equal(2, Count(args, "--masters-dir"));
+        Assert.Equal(3, Count(args, "--masters-dir"));
 
         args = Run(a + Path.DirectorySeparatorChar);   // a folder named twice goes in once
-        Assert.Equal(2, Count(args, "--masters-dir"));
+        Assert.Equal(3, Count(args, "--masters-dir"));
     }
 
     [Theory]
