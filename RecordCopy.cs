@@ -418,7 +418,7 @@ public static partial class RecordCopy
         foreach (var (e, r) in sources)
             plan.Add((set == null
                 ? new CopiedRecord(e.FormKey, e.Type, e.EditorId, Path.GetFullPath(donorPath), donorMasters,
-                    Links(r).ToHashSet())
+                    Links(r, nested: false).ToHashSet())
                 : new CopiedRecord(set.Keys[e.FormKey], e.Type, newNames![e.FormKey], Path.GetFullPath(donorPath), donorMasters,
                     Links(r, nested: false).ToHashSet())
                 { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn, Localized = donor.UsingLocalization });

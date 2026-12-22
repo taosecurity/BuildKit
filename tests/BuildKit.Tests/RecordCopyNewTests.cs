@@ -1033,6 +1033,49 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Contains("Patch.esm has Out.esm, the plugin being built, as a master", e.Message);
     }
 
+    // The links of a quest's lines aren't the quest's: a number in the quest that equals one of them is only a number.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANumberInAQuestThatEqualsALinkOfItsLineStays(bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey global, quest, topic, line; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var a = Plugin.New("Extra.esm", PluginStyle.Full, "test", "the donor's first master");
+            a.Globals.AddNew("ExtraGlobal");
+            PluginWriter.Write(a, temp.Path, game, Fixtures.NoGapCheck);
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "a master");
+            global = b.Globals.AddNew("BaseGlobal").FormKey;
+            var q = b.Quests.AddNew("BaseQuest"); quest = q.FormKey;
+            var t = new DialogTopic(b) { EditorID = "BaseTopic" }; t.Quest.SetTo(q); q.DialogTopics.Add(t); topic = t.FormKey;
+            var i = new DialogResponses(b) { EditorID = "BaseLine" }; t.Responses.Add(i); line = i.FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var number = 0x01000000 | (int)global.ID;   // the global's FormID in the donor
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Globals.Add(game.Open("Extra.esm").Globals.Single().DeepCopy());
+            var q = game.Open("Base.esm").Quests.Single().DeepCopy();
+            q.VirtualMachineAdapter = new QuestAdapter { Scripts = [new ScriptEntry { Name = "BaseScript", Properties = [new ScriptIntProperty { Name = "Number", Data = number }] }] };
+            q.DialogTopics.Single().Responses.Single().ResetGlobal.SetTo(global);
+            d.Quests.Add(q);
+            donor = PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = ["Extra.esm", "Base.esm"] });
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        CopyRecord[] list = [new(quest, "QUST", "BaseQuest"), new(topic, "DIAL", "BaseTopic", quest), new(line, "INFO", "BaseLine", topic)];
+        if (asNew) RecordCopy.AsNew(mod, data, donor, list.Select(e => (e, "Bej" + e.EditorId)));
+        else RecordCopy.Override(mod, data, donor, list);
+        var path = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = ["Base.esm"] });
+        using var back = data.OpenPlugin(path);
+        var copy = back.Quests.Single();
+        Assert.Equal(number, ((IScriptIntPropertyGetter)copy.VirtualMachineAdapter!.Scripts.Single().Properties.Single()).Data);
+        Assert.Equal(global, copy.DialogTopics.Single().Responses.Single().ResetGlobal.FormKey);
+    }
+
     // A copy keeps the donor's record header, so a header field the builder set isn't a change to its subrecords.
     [Fact]
     public void ACopyWhoseFormVersionTheBuilderSetIsWritten()
