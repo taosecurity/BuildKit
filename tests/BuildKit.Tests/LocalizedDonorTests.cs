@@ -193,7 +193,7 @@ public class LocalizedDonorTests
         }
 
         // The worldspace's own copy would bring the cells in it.
-        Assert.Contains("is a worldspace with records in it in Base.esm", Refused(temp.Path, master, Entry(master, "BaseWorld"), [Base]).Message);
+        Assert.Contains("holds other records in Base.esm", Refused(temp.Path, master, Entry(master, "BaseWorld"), [Base]).Message);
 
         // Tables in other languages only would give every copy blank text.
         foreach (var english in Directory.GetFiles(Path.Combine(temp.Path, "Strings"), "*_en.*")) File.Delete(english);

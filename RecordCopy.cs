@@ -1,7 +1,7 @@
 // Copies records from another plugin (the donor) into a new plugin as overrides, in their groups. A quest brings only
 // the scenes, topics and dialogue branches listed with it, a topic only its listed lines, and an interior cell only
-// its listed placed objects, so a parent copied to hold a fix brings nothing the list didn't pick. The copy is refused, naming the
-// record and the fix, when a listed record isn't in the donor, is one of the donor's own new records (unless the donor is
+// its listed placed objects, so a parent copied to hold a fix brings nothing the list didn't pick; a worldspace that holds
+// records can't be copied. The copy is refused, naming the record and the fix, when a listed record isn't in the donor, is one of the donor's own new records (unless the donor is
 // named in masters), has another type, EditorID or parent than listed, sits in a worldspace, or points at a plugin outside the allowed masters; and
 // when a record listed as a parent holds no listed child. Each call registers a copy plan on the mod (CopyPlan), where
 // the builder declares the fields it changes on purpose.
@@ -138,8 +138,8 @@ public static partial class RecordCopy
     /// <summary>Copies each listed record of the donor plugin into <paramref name="mod"/> as an override, in its group:
     /// top-level records into their group, an interior cell into its block and sub-block (without its placed objects),
     /// listed placed objects into their copied cell (persistent or temporary as in the donor), scenes, topics and dialogue
-    /// branches under their copied quest (which keeps none of its own), lines under their copied topic. The
-    /// donor's masters are opened
+    /// branches under their copied quest (which keeps none of its own), lines under their copied topic. A worldspace
+    /// that holds records is refused (since 0.10.2, from every donor). The donor's masters are opened
     /// in <paramref name="game"/> first. Links in the copies may point only at <paramref name="masters"/> (default: the
     /// donor's masters) and at the mod itself. Returns the mod's copy plan (one per mod, shared by every call).
     /// <para>To change a record of a master itself, such as Starfield.esm, give the master as the donor and name it in
@@ -269,9 +269,10 @@ public static partial class RecordCopy
                 throw new InvalidOperationException($"{Name(e)} sits under {actual?.ToString() ?? "no parent"} in {donorName}, listed under {e.Parent?.ToString() ?? "none"}");
             if (newNames != null && r is ICellGetter or IPlacedGetter or IWorldspaceGetter or INavigationMeshGetter)
                 throw new InvalidOperationException($"{Name(e)} is a {Sig(r)}; cells, worldspaces and the records in them can't be copied as new records");
-            // Its copy would bring every cell and placed object in it, none of them listed.
-            if ((ofMaster || donor.UsingLocalization) && r is IWorldspaceGetter w && w.EnumerateMajorRecords().Any())
-                throw new InvalidOperationException($"{Name(e)} is a worldspace with records in it in {donorName}; BuildKit can't copy it without them, so change it in the Creation Kit or xEdit");
+            // Its copy would bring those records along, none of them listed: their bytes wouldn't be proved, and links in them
+            // that Mutagen doesn't list would keep the donor's numbers. The three types here are copied without theirs, below.
+            if (r is not (IQuestGetter or IDialogTopicGetter or ICellGetter) && r.EnumerateMajorRecords().Any())
+                throw new InvalidOperationException($"{Name(e)} holds other records in {donorName}, as a worldspace holds its cells; BuildKit can't copy it without them, so change it in the Creation Kit or xEdit");
             return r;
         }
 

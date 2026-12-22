@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2 (unreleased)
+
+### Fixed
+
+- `RecordCopy.Override` refuses a worldspace that holds records, whatever the donor. Before, a worldspace from an unlocalized donor brought all its cells and the records in them into your plugin, although you listed only the worldspace, and BuildKit didn't check them. When your plugin lists a master at another place than the donor does, some links in them, such as a placed object's Ship Arrival target (XSAD), kept the donor's number and pointed at the wrong record. Fields that Mutagen can't write, such as a placed person's GNAM, were left out. Neither gave a message. 0.9.0, 0.9.1, 0.10.0 and 0.10.1 have this bug. If you copied such a worldspace with one of them, treat every cell and placed object that came along as suspect: the links when your plugin's masters are in another order than the donor's, and missing fields in any case. Rebuild with 0.10.2, which stops at that worldspace, and make your change to it in the Creation Kit or xEdit instead. A worldspace without records in it still copies.
+
 ## 0.10.1 (2026-12-22)
 
 ### What's new

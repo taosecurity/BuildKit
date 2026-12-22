@@ -554,8 +554,9 @@ BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1
 ```
 
 `Override` refuses, naming the record and the fix: a record that isn't in the donor, or is one of the donor's own new
-records and the donor isn't named in `masters`; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
-marked `IsParent` with no listed child; and a link outside the allowed masters. It also refuses a localized plugin of
+records and the donor isn't named in `masters`; another type, EditorID or parent than you listed; a record in a worldspace; a
+worldspace that holds records (since 0.10.2 from every donor), because its copy would bring them all along unchecked; a
+record listed twice; a record marked `IsParent` with no listed child; and a link outside the allowed masters. It also refuses a localized plugin of
 yours: a localized plugin stores its text as string IDs into its own `.strings` files, so a copy would show wrong
 text. A localized donor is allowed since 0.10.1 (see "Changing a record of the game itself" below).
 
@@ -619,8 +620,8 @@ and keep everything else as the game stores it:
   list records of its own; when you list only its overrides of another master's records, open it yourself first.
 - **Some texts are empty.** A string ID that is in none of the donor's tables, as on some of the game's armor, gives an
   empty text, and the build prints a note.
-- Only the groups of the types you list are read. A record in a worldspace is refused, and so is a worldspace that has
-  records in it, because its copy would bring them all.
+- Only the groups of the types you list are read. A record in a worldspace is refused, and so is a worldspace that holds
+  records, as from every donor.
 
 A made-up example, with a small localized master in place of Starfield.esm:
 
