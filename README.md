@@ -282,7 +282,8 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
 - **`Fragments` and `Scene` work on your own quests only.** On an override of a master's quest (such as a vanilla
   quest taken with `GetOrAddAsOverride`) they refuse with a message that names the master, because the new fragment
   script would replace that quest's own stage fragments and fragment script. Write your stage code in your own quest or
-  your own script. `Scene` also refuses a scene name, or one of its `_LineNN` and `_LineNN_Info` names, that the plugin
+  your own script. `Fragments` refuses a quest copied with `RecordCopy.AsNew` that has its donor's stage fragments, for
+  the same reason. `Scene` also refuses a scene name, or one of its `_LineNN` and `_LineNN_Info` names, that the plugin
   already has, in any case.
 - **Run `IdLock.Apply` before `Quests.Fragments`.** The script name holds the quest's FormID (`QF_<EditorID>_<8 hex
   digits>`), and the quest record must agree with the compiled script. If `Fragments` runs first, the name holds the
@@ -515,9 +516,11 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
 A few links aren't known to Mutagen: those in reflection data (REFL, for example in weapons, activators and material
-swaps), an impact's NAM3 and a line's TPIC. BuildKit can't renumber them. When one points at a master that your plugin
-lists at another place than the donor does, the build stops (since 0.10.0) and names the masters to pass as
-`WriteOptions.Masters`.
+swaps), an impact's NAM3, a line's TPIC, and a destructible object's DSDL and the curve tables in its DAMC. Since
+0.10.0 BuildKit renumbers them itself, like every other link. Mutagen doesn't count them when it lists your plugin's
+masters, so when only such a link needs a master, the build stops and asks you to name it in `WriteOptions.Masters`.
+In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
+still holds the donor's FormID.
 
 Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
 differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
@@ -542,9 +545,10 @@ from its overrides. Have the donor author's permission first.
 - **Changing a copy** works as with `Override`: change it in `mod` and `Declare` the subrecord. A declared copy is
   compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
   real base form needed BUO4 and BODV besides its own).
-- **A FormID Mutagen doesn't list.** The build also stops when a subrecord holds a donor record's FormID that Mutagen
-  doesn't list as a link. If it is only a number, `Declare` that subrecord. If it is a link, as in the reflection data
-  (REFL) of a weapon that names the donor's own effect, set your own FormID there in the copy and `Declare` it. In six
+- **A FormID Mutagen doesn't list.** The links named above (REFL, NAM3, TPIC, DSDL, DAMC) follow the copies too. At
+  any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link,
+  and names every one in that subrecord. If they are only numbers, `Declare` the subrecord. If one is a link, set your
+  own FormID there in the copy and `Declare` it. In six
   real donors 4 of 5,631 records stopped the build, all for numbers (NVNM navmesh data and the TRDA of a dialogue line).
 - **Read back.** The build also stops when a copy read back from the written file isn't the copy in memory. That was
   seen only when a record below 800, such as the player, was itself copied.

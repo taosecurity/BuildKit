@@ -634,14 +634,14 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         data.Open("Base.esm");
         var mod = NewMod();
         RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "DonorFE.esm"), [(new CopyRecord(swap, "LMSW", "BaseSwap"), "BejSwap")]);
-        Assert.Contains("REFL holds DonorFE.esm's FormID of 000800:DonorFE.esm at byte 8",
+        Assert.Contains("REFL holds a link to 000800:DonorFE.esm that Mutagen doesn't list",
             Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ALinkMutagenKeepsAsBytesStopsTheBuildWhenItsMasterMoves(bool asNew)
+    public void ALinkMutagenKeepsAsBytesFollowsItsMaster(bool asNew)
     {
         using var temp = new TempDir();
         FormKey swap = default;
@@ -667,11 +667,188 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var entry = new CopyRecord(swap, "LMSW", "SecondSwap");
         if (asNew) RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "Donor.esm"), [(entry, "BejSwap")]);
         else RecordCopy.Override(mod, data, Path.Combine(temp.Path, "Donor.esm"), [entry]);
-        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck));
-        Assert.Contains("REFL holds a link to a record of Second.esm (01000800 at byte 8) that Mutagen doesn't list", e.Message);
-        Assert.Contains("WriteOptions.Masters: Base.esm, Second.esm", e.Message);
-        // The way out the message gives.
-        var path = PluginWriter.Write(mod, temp.Path, data, new WriteOptions { GapCheck = false, Masters = masters });
-        Assert.Equal(0x01000800u, BitConverter.ToUInt32(RawPlugin.Read(path).Records().Single().Subrecords().Single(s => s.Sig == "REFL").Data, 8));
+        uint Stored(string path) => BitConverter.ToUInt32(RawPlugin.Read(path).Records().Single().Subrecords().Single(s => s.Sig == "REFL").Data, 8);
+        if (asNew)
+        {
+            // Mutagen lists a plugin's masters by the links it knows, so nothing makes Second.esm a master here.
+            var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck));
+            Assert.Contains($"REFL holds a link to 000800:Second.esm that Mutagen doesn't list", e.Message);
+            Assert.Contains("WriteOptions.Masters", e.Message);
+        }
+        else Assert.Equal(0x00000800u, Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)));   // Second.esm is the only master
+        Assert.Equal(0x01000800u, Stored(PluginWriter.Write(mod, temp.Path, data, new WriteOptions { GapCheck = false, Masters = masters })));
+    }
+
+    // A donor whose misc item links to the keyword DonorWord in KWDA (Mutagen lists it) and, at places Mutagen keeps as
+    // bytes or numbers, to the same keyword (REFL) and to two globals (DAMC's third field, DSDL).
+    static (string Path, FormKey Word, FormKey Curve, FormKey List, FormKey Misc) HiddenLinkDonor(string dir)
+    {
+        using var game = new GameData(dir);
+        var d = Plugin.New("Hidden.esm", PluginStyle.Full, "test", "donor");
+        var w = d.Keywords.AddNew("DonorWord").FormKey;
+        var c = d.Globals.AddNew("DonorCurve").FormKey;
+        var l = d.Globals.AddNew("DonorDamageList").FormKey;
+        var m = d.MiscItems.AddNew("DonorMisc");
+        m.Name = "Donor name";
+        (m.Keywords ??= []).Add(new FormLink<IKeywordGetter>(w));
+        m.Components.Add(new EffectSequenceComponent { REFL = Refl(w.ID) });
+        m.Destructible = new Destructible { Data = new DestructableData(), DSDL = BitConverter.GetBytes(l.ID) };
+        for (var i = 0; i < 2; i++) (m.Destructible.Resistances ??= []).Add(new ResistanceDestructible { Value = 5, Unknown = i == 1 ? c.ID : 0 });
+        return (PluginWriter.Write(d, dir, game, Fixtures.NoGapCheck), w, c, l, m.FormKey);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LinksMutagenDoesNotListFollowTheCopiesToo(bool changed)
+    {
+        using var temp = new TempDir();
+        var h = HiddenLinkDonor(temp.Path);
+        using var game = new GameData(temp.Path);
+        var mod = NewMod();
+        for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
+        var plan = RecordCopy.AsNew(mod, game, h.Path, [
+            (new CopyRecord(h.Misc, "MISC", "DonorMisc"), "BejMisc"), (new CopyRecord(h.Word, "KYWD", "DonorWord"), "BejWord"),
+            (new CopyRecord(h.Curve, "GLOB", "DonorCurve"), "BejCurve"), (new CopyRecord(h.List, "GLOB", "DonorDamageList"), "BejDamageList")]);
+        if (changed)
+        {
+            mod.MiscItems.Single().Name = "My name";
+            plan.Declare(plan.NewKey("BejMisc"), "FULL");
+        }
+        var misc = Stored(PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck), "BejMisc");
+        byte[] Data(string sig) => misc.Subrecords().Single(s => s.Sig == sig).Data;
+        Assert.NotEqual(h.Word.ID, plan.NewKey("BejWord").ID);
+        Assert.Equal(plan.NewKey("BejWord").ID, Values(misc, "KWDA").Single());
+        Assert.Equal(plan.NewKey("BejWord").ID, BitConverter.ToUInt32(Data("REFL"), 8));
+        Assert.Equal(plan.NewKey("BejDamageList").ID, BitConverter.ToUInt32(Data("DSDL")));
+        Assert.Equal([0u, 5u, 0u, 0u, 5u, plan.NewKey("BejCurve").ID], Values(misc, "DAMC"));
+        Assert.Equal((changed ? "My name" : "Donor name") + "\0", Encoding.ASCII.GetString(Data("FULL")));
+    }
+
+    [Fact]
+    public void AnUnlistedLinkToARecordThatIsNotCopiedStopsTheBuild()
+    {
+        using var temp = new TempDir();
+        var h = HiddenLinkDonor(temp.Path);
+        using var game = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, game, h.Path, [
+            (new CopyRecord(h.Misc, "MISC", "DonorMisc"), "BejMisc"), (new CopyRecord(h.Word, "KYWD", "DonorWord"), "BejWord"),
+            (new CopyRecord(h.Curve, "GLOB", "DonorCurve"), "BejCurve")]);
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains($"DSDL holds a link to {h.List} that Mutagen doesn't list", e.Message);
+        Assert.Contains("list that record too", e.Message);
+    }
+
+    [Fact]
+    public void ADeclaredSubrecordThatStillHoldsTheDonorsLinkIsNamed()
+    {
+        using var temp = new TempDir();
+        var h = HiddenLinkDonor(temp.Path);
+        using var game = new GameData(temp.Path);
+        var mod = NewMod();
+        for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
+        var plan = RecordCopy.AsNew(mod, game, h.Path, [
+            (new CopyRecord(h.Misc, "MISC", "DonorMisc"), "BejMisc"), (new CopyRecord(h.Word, "KYWD", "DonorWord"), "BejWord"),
+            (new CopyRecord(h.Curve, "GLOB", "DonorCurve"), "BejCurve"), (new CopyRecord(h.List, "GLOB", "DonorDamageList"), "BejDamageList")]);
+        plan.Declare(plan.NewKey("BejMisc"), "DSDL");
+        var note = $"DSDL is declared and still holds {h.List.ID:X8}, Hidden.esm's FormID of {h.List}";
+        Assert.Contains(note, Printed(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck)));
+        mod.MiscItems.Single().Destructible!.DSDL = BitConverter.GetBytes(plan.NewKey("BejDamageList").ID);
+        Assert.DoesNotContain("is declared and still holds", Printed(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck)));
+    }
+
+    [Fact]
+    public void NumbersInReflectionDataAreLeftAlone()
+    {
+        using var temp = new TempDir();
+        FormKey word, misc; string donor; byte[] refl;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Numbers.esm", PluginStyle.Full, "test", "donor");
+            word = d.Keywords.AddNew("DonorWord").FormKey;
+            var other = d.Keywords.AddNew("DonorOther").FormKey;
+            var m = d.MiscItems.AddNew("DonorMisc"); misc = m.FormKey;
+            (m.Keywords ??= []).Add(new FormLink<IKeywordGetter>(word));
+            // A link to the keyword, then two numbers: the keyword's FormID and that of a keyword that isn't copied.
+            refl = [.. Refl(word.ID), .. BitConverter.GetBytes(word.ID), .. BitConverter.GetBytes(other.ID)];
+            m.Components.Add(new EffectSequenceComponent { REFL = refl });
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
+        var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(misc, "MISC", "DonorMisc"), "BejMisc"), (new CopyRecord(word, "KYWD", "DonorWord"), "BejWord")]);
+        BitConverter.GetBytes(plan.NewKey("BejWord").ID).CopyTo(refl, 8);
+        Assert.Equal(refl, Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejMisc").Subrecords().Single(s => s.Sig == "REFL").Data);
+    }
+
+    [Fact]
+    public void EveryFormIdMutagenDoesNotListInASubrecordIsNamedAtOnce()
+    {
+        using var temp = new TempDir();
+        FormKey[] globals; FormKey misc; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Two.esm", PluginStyle.Full, "test", "donor");
+            globals = [d.Globals.AddNew("DonorOne").FormKey, d.Globals.AddNew("DonorTwo").FormKey];
+            var m = d.MiscItems.AddNew("DonorMisc"); misc = m.FormKey;
+            m.Value = (int)globals[0].ID;
+            m.Weight = BitConverter.UInt32BitsToSingle(globals[1].ID);
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(misc, "MISC", "DonorMisc"), "BejMisc")]);
+        Assert.Contains($"DATA holds Two.esm's FormID of {globals[0]} at byte 0 and {globals[1]} at byte 4, which Mutagen doesn't list as a link",
+            Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)).Message);
+    }
+
+    [Fact]
+    public void ANewSceneOnACopiedQuestGetsAFreeSceneNumber()
+    {
+        using var temp = new TempDir();
+        FormKey quest; string donor; var scenes = new List<FormKey>();
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Scenes.esm", PluginStyle.Full, "test", "donor");
+            var q = d.Quests.AddNew("DonorQuest"); quest = q.FormKey;
+            for (uint i = 0; i < 3; i++)
+            {
+                var s = new Scene(d) { EditorID = $"DonorScene{i}", Index = i }; s.Quest.SetTo(q); q.Scenes.Add(s); scenes.Add(s.FormKey);
+            }
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(quest, "QUST", "DonorQuest"), "BejQuest"),
+            (new CopyRecord(scenes[1], "SCEN", "DonorScene1", quest), "BejScene1"), (new CopyRecord(scenes[2], "SCEN", "DonorScene2", quest), "BejScene2")]);
+        var mine = mod.Quests.Single();
+        var a = Quests.ForcedAlias(mine, "A", new FormLink<IPlacedGetter>(FormKey.Null)); var b = Quests.ForcedAlias(mine, "B", new FormLink<IPlacedGetter>(FormKey.Null));
+        Assert.Equal(3u, Quests.Scene(mod, mine, "BejTalk", a, b, [new SceneLine(0, "Hello.")]).Index);
+    }
+
+    [Fact]
+    public void FragmentsNeverReplaceTheStageFragmentsOfACopiedQuest()
+    {
+        using var temp = new TempDir();
+        FormKey quest; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Frags.esm", PluginStyle.Full, "test", "donor");
+            var q = d.Quests.AddNew("DonorQuest"); quest = q.FormKey;
+            Quests.Stage(d, q, 10);
+            Quests.Fragments(d, q).Line(10, "Debug.Trace(\"ten\")").Apply();
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(quest, "QUST", "DonorQuest"), "BejQuest")]);
+        var mine = mod.Quests.Single();
+        Assert.Contains("BejQuest already has stage fragments of the script Fragments:Quests:QF_DonorQuest_",
+            Assert.Throws<ArgumentException>(() => Quests.Fragments(mod, mine)).Message);
+        mine.VirtualMachineAdapter!.Fragments.Clear();
+        Quests.Fragments(mod, mine).Line(10, "Debug.Trace(\"mine\")").Apply();
+        Quests.Fragments(mod, mine);   // its own fragments don't stop it
     }
 }

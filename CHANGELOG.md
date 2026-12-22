@@ -15,7 +15,9 @@ BuildKit can now copy another plugin's records into yours as new records of your
 ### Changed
 
 - `RecordCopy.Override` copies a quest without its dialogue branches (DLBR), as it does without its scenes and topics, and takes a branch you list under its quest. Before, a copied quest brought all its branches along, and a listed branch was refused.
-- `RecordCopy.Override` stops the build when a copy holds a link Mutagen doesn't list (in reflection data, an impact's NAM3 or a line's TPIC) to a master that your plugin lists at another place than the donor does. Before, that link silently pointed at another plugin's record. The message names the masters to pass as `WriteOptions.Masters`.
+- `RecordCopy.Override` renumbers the links Mutagen doesn't list (in reflection data, an impact's NAM3, a line's TPIC, and a destructible object's DSDL and DAMC) when your plugin lists a master at another place than the donor does. Before, such a link silently pointed at another plugin's record. The build stops when such a link points at a plugin that isn't one of your plugin's masters. A number in reflection data that equals a link's FormID is left alone.
+- `Quests.Fragments` refuses a quest that already has stage fragments of another script, such as the donor's in a quest copied with `RecordCopy.AsNew`. Before, it replaced them.
+- `Quests.Scene` gives a new scene the number after the quest's highest scene number. Before, it used the number of scenes, which is the same unless scenes are missing.
 - `Quests.Scene` refuses an end stage above 32767 before it adds any record. Before, it threw `OverflowException` after adding some.
 - On a localized plugin, the empty row description (VOVS) of an on/off or number Gameplay Option is string ID 0, as in Bethesda's own plugins. A builder of a localized plugin with such an option gets new bytes, because later string IDs move down. All other builders get the same bytes as with 0.9.1.
 

@@ -137,7 +137,14 @@ public static partial class Quests
                 $"Quests.Fragments links stages only on quests this plugin makes; {GameData.Printable(quest.EditorID ?? "")} comes from " +
                 $"{GameData.Printable(quest.FormKey.ModKey.FileName)}, and its fragments would replace that quest's own stage fragments " +
                 "and fragment script. Write your stage code in your own quest or your own script.", nameof(quest));
-        return new(quest);
+        var made = new QuestFragments(quest);
+        // A quest copied with RecordCopy.AsNew has the donor's.
+        if (quest.VirtualMachineAdapter?.Fragments.FirstOrDefault(f => f.ScriptName != made.ScriptName) is { } other)
+            throw new ArgumentException(
+                $"{quest.EditorID} already has stage fragments of the script {GameData.Printable(other.ScriptName)}, which Quests.Fragments would " +
+                "replace: write your stage code in your own quest or your own script, or clear VirtualMachineAdapter.Fragments first " +
+                "if those stages should run nothing else.", nameof(quest));
+        return made;
     }
 
     /// <summary>Replaced in 0.8.2 by <see cref="Fragments(StarfieldMod, Quest)"/>, which refuses a master's quest.</summary>
@@ -278,10 +285,14 @@ public static partial class Quests
         scene.VNAM = SceneVnam;
         if (endStage is { } end) scene.SetParentQuestStage = new SceneSetParentQuestStage { OnBegin = -1, OnEnd = checked((short)end) };
         scene.BOLV = Array.Empty<byte>();
-        scene.Index = (uint)quest.Scenes.Count;
+        scene.Index = NextSceneIndex(quest);
         quest.Scenes.Add(scene);
         return scene;
     }
+
+    /// <summary>The next free scene number (XNAM) of <paramref name="quest"/>: one more than the highest (0 for none).
+    /// Not the count, because a quest copied with RecordCopy.AsNew can hold only some of its donor's scenes.</summary>
+    internal static uint NextSceneIndex(Quest quest) => quest.Scenes.Count == 0 ? 0 : quest.Scenes.Max(s => (uint?)s.Index ?? 0) + 1;
 
     /// <summary>Refuses when the plugin already has a record named one of <paramref name="names"/>, ignoring case, as
     /// IdLock checks them (Round 7 K2).</summary>
