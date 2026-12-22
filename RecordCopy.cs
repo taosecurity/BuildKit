@@ -11,6 +11,7 @@ using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
+using Noggog;
 
 namespace BuildKit;
 
@@ -105,7 +106,7 @@ public sealed class CopyPlan
             if (d != null) declared[to] = d;
             Snapshots[to] = snapshot.Duplicate(to);
         }
-        foreach (var c in copies.Values.Where(c => c.IsNew)) ((IMajorRecord)Snapshots[c.FormKey]).RemapLinks(remap);
+        foreach (var c in copies.Values.Where(c => c.IsNew)) RecordCopy.Remap((IMajorRecord)Snapshots[c.FormKey], remap);
         foreach (var set in copies.Values.Select(c => c.Set).OfType<CopySet>().Distinct())
             foreach (var (from, at) in set.Keys.ToList())
                 if (remap.TryGetValue(at, out var to)) set.Keys[from] = to;
@@ -370,12 +371,19 @@ public static class RecordCopy
             foreach (var (donorKey, d) in topics)
                 if (d.TopicInfoList?.FirstOrDefault(l => !l.IsNull && !set.Keys.ContainsKey(l.FormKey)) is { } left)
                     throw new InvalidOperationException($"{donorKey} ({GameData.Printable(all[donorKey].EditorID ?? "no EditorID")}) has the line {left.FormKey} in its line list, and that line isn't in the list to copy; a topic is copied as new only with every line it lists");
-            foreach (var c in copies) ((IMajorRecord)c).RemapLinks(set.Keys);
+            foreach (var c in copies) Remap((IMajorRecord)c, set.Keys);
         }
+        // The donor links to this plugin's records by their released FormIDs, and IdLock gives this build's records theirs
+        // only later, so such a link could end up at another record.
+        if (set != null)
+            foreach (var (e, r) in sources)
+                if (Links(r, nested: false).FirstOrDefault(l => l.ModKey == mod.ModKey && !set.Keys.ContainsKey(l)) is { IsNull: false } own)
+                    throw new InvalidOperationException($"{Name(e)} links to {own}, a record of the plugin being built, and records with such links can't be copied as new: " +
+                        "that record's FormID in this build is known only after IdLock.Apply; make this record in your builder instead");
         // Every link in a copy points at an allowed master or at the mod itself (a quest's links include its listed children's).
         var bad = new List<string>();
         foreach (var r in copies)
-            foreach (var l in r.EnumerateFormLinks().Where(l => !l.IsNull).Select(l => l.FormKey).Distinct())
+            foreach (var l in Links(r).Distinct())
                 if (l.ModKey != mod.ModKey && !allowed.Contains(l.ModKey))
                     bad.Add($"{GameData.Printable(r.EditorID ?? r.FormKey.ToString())} points at {l} ({(l.ModKey == donor.ModKey ? $"one of {donorName}'s own records{(set == null ? "" : "; list it too")}" : $"{l.ModKey.FileName} isn't an allowed master")})");
         if (bad.Count > 0)
@@ -386,9 +394,9 @@ public static class RecordCopy
         foreach (var (e, r) in sources)
             plan.Add((set == null
                 ? new CopiedRecord(e.FormKey, e.Type, e.EditorId, Path.GetFullPath(donorPath), donorMasters,
-                    r.EnumerateFormLinks().Where(l => !l.IsNull).Select(l => l.FormKey).ToHashSet())
+                    Links(r).ToHashSet())
                 : new CopiedRecord(set.Keys[e.FormKey], e.Type, newNames![e.FormKey], Path.GetFullPath(donorPath), donorMasters,
-                    r.EnumerateFormLinks(iterateNestedRecords: false).Where(l => !l.IsNull).Select(l => l.FormKey).ToHashSet())
+                    Links(r, nested: false).ToHashSet())
                 { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn });
         foreach (var c in copies) plan.Snapshots[c.FormKey] = WithoutChildren(c);
         return plan;
@@ -426,7 +434,7 @@ public static class RecordCopy
     /// version-control stamp, form version) is always the donor's, with the FormID as this plugin stores it. Records
     /// the copy didn't touch keep Mutagen's bytes. A copy made as a new record (AsNew) is the donor's subrecords with its
     /// new EditorID and the links to its set's records changed to their copies, those Mutagen doesn't list included; elsewhere its bytes may hold no FormID of a watched
-    /// record that Mutagen doesn't see as a link, at a place where a link can sit, and an unchanged one is read back from the written file and must equal
+    /// record that Mutagen doesn't see as a link, at a place where a link can sit, and an unchanged one is read back from the finished plugin (in memory, before the file is written) and must equal
     /// the copy in memory. Returns the summary, a line per kind of copy.</summary>
     /// <exception cref="InvalidOperationException">A copied record can't be found or mapped, or differs from the
     /// donor's in a way not declared; the message names the record and the subrecord.</exception>
@@ -604,21 +612,18 @@ public static class RecordCopy
             }
         }
         written.Splice(replace);
-        written.Write(path);
         if (readBack.Count > 0)
         {
-            using var back = game.OpenPlugin(path);
+            // From memory, so the file is written once: a second write right after a read can meet a virus scanner's lock.
+            using var back = game.OpenBytes(written.ToBytes(), mod.ModKey);
             var inFile = back.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
             foreach (var (c, name, donorName, differs) in readBack)
                 if (!inFile.TryGetValue(c.FormKey, out var r) || !Unchanged(r, plan.Snapshots[c.FormKey]))
                     throw new InvalidOperationException($"{name}: read back from {outName} it isn't the copy made from {donorName}. A number in it is probably the same as the FormID of a record it links to, and was changed with the link " +
                         $"(BuildKit and Mutagen write these differently: {(differs.Count == 0 ? "none" : string.Join(", ", differs))}); declare that subrecord with CopyPlan.Declare to take Mutagen's version");
         }
-        if (afterReadBack.Count > 0)
-        {
-            written.Splice(afterReadBack);
-            written.Write(path);
-        }
+        written.Splice(afterReadBack);
+        written.Write(path);
         var lines = new List<string>();
         if (overrides > 0)
             lines.Add($"  BuildKit: copied {overrides} records from {string.Join(", ", donorNames)}: {verbatim} kept as the donor's stored bytes, " +
@@ -665,6 +670,28 @@ public static class RecordCopy
     // The record flags Mutagen names only for some types.
     const int PartialForm = 0x4000, Deleted = 0x20;
 
+    /// <summary>The links of a record, an armor addon's bone modifiers included, which Mutagen 0.55.0 reads and writes
+    /// as links but leaves out of EnumerateFormLinks and RemapLinks.</summary>
+    static IEnumerable<FormKey> Links(IMajorRecordGetter r, bool nested = true) =>
+        r.EnumerateFormLinks(iterateNestedRecords: nested).Select(l => l.FormKey)
+            .Concat(r is IArmorAddonGetter { BoneDataModifiers: { } bones } ? new[] { bones.Male, bones.Female }.SelectMany(b => b ?? []).Select(l => l.FormKey) : [])
+            .Where(k => !k.IsNull);
+
+    /// <summary>Remaps the links <see cref="Links"/> gives.</summary>
+    internal static void Remap(IMajorRecord r, IReadOnlyDictionary<FormKey, FormKey> remap)
+    {
+        r.RemapLinks(remap);
+        if (r is ArmorAddon a) RemapBones(a, remap);
+    }
+
+    internal static void RemapBones(ArmorAddon a, IReadOnlyDictionary<FormKey, FormKey> remap)
+    {
+        if (a.BoneDataModifiers is not { } bones) return;
+        foreach (var list in new[] { bones.Male, bones.Female }.OfType<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>>())
+            for (var i = 0; i < list.Count; i++)
+                if (remap.TryGetValue(list[i].FormKey, out var to)) list[i] = new FormLink<IBoneModifierGetter>(to);
+    }
+
     static uint U32(byte[] data, int at) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at));
 
     // Whether a stored FormID is of the plugin whose record 0 is stored as first (FE and FD plugins share a first byte).
@@ -675,12 +702,17 @@ public static class RecordCopy
     static bool IsReflection(byte[] data) => data.AsSpan().StartsWith("BETH"u8);
 
     // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes or doesn't list as a link: in
-    // reflection data after the type FFFFFF0D, in an impact's NAM3 (an explosion), a line's TPIC (a topic), and a
-    // destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table).
+    // reflection data after the type FFFFFF0D, in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
+    // topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table), a
+    // weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, and planet content properties: UNAM (a global)
+    // and NAM5 to NAM7 (curve tables). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
+    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D,
-        ("IPCT", "NAM3") or ("INFO", "TPIC") or (_, "DSDL") => at == 0,
+        ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or (_, "DSDL") => at == 0,
+        ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
+        ("WTHR", "HNAM") => at % 4 == 0,
         (_, "DAMC") => at % 12 == 8,
         _ => false,
     };

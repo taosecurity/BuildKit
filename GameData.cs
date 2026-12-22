@@ -306,6 +306,10 @@ public sealed class GameData : IDisposable
     public IStarfieldModDisposableGetter OpenPlugin(string path, string? stringsDir = null) =>
         StarfieldMod.CreateFromBinaryOverlay(path, StarfieldRelease.Starfield, ReadParams(stringsDir));
 
+    /// <summary>As <see cref="OpenPlugin"/>, for a plugin's bytes that aren't in a file yet.</summary>
+    internal IStarfieldModDisposableGetter OpenBytes(byte[] plugin, ModKey modKey) =>
+        StarfieldMod.CreateFromBinaryOverlay(new MemoryStream(plugin), StarfieldRelease.Starfield, modKey, ReadParams(null));
+
     /// <summary>Master flags for writing (same information the read side uses).</summary>
     public LoadOrder<IModMasterStyledGetter> MasterStyles => new(order);
 

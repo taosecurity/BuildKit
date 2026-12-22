@@ -438,6 +438,8 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Contains("(BejMisc, copied from", e.Message);
         Assert.Contains("read back from Out.esm it isn't the copy made from Donor.esm", e.Message);
         Assert.Contains("write these differently: DATA)", e.Message);
+        // The read-back is done in memory, before the file is replaced: it still holds Mutagen's write, the number unchanged.
+        Assert.Equal(0x01000000u | f.Word.ID, Values(Stored(Path.Combine(temp.Path, "Out.esm"), "BejMisc"), "DATA")[0]);
         plan.Declare(plan.NewKey("BejMisc"), "DATA");
         var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
         using var back = game.OpenPlugin(path);
@@ -866,5 +868,191 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         mine.VirtualMachineAdapter!.Fragments.Clear();
         Quests.Fragments(mod, mine).Line(10, "Debug.Trace(\"mine\")").Apply();
         Quests.Fragments(mod, mine);   // its own fragments don't stop it
+    }
+
+    // The donor's name for a stage script is QF_ + EditorID + FormID, so a copy that keeps both would share the file.
+    [Fact]
+    public void FragmentsRefuseACopiedQuestWhoseScriptWouldHaveTheDonorsName()
+    {
+        using var temp = new TempDir();
+        FormKey quest; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Frags.esm", PluginStyle.Full, "test", "donor");
+            var q = d.Quests.AddNew("DonorQuest"); quest = q.FormKey;
+            Quests.Stage(d, q, 10);
+            Quests.Fragments(d, q).Line(10, "Debug.Trace(\"ten\")").Apply();
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(quest, "QUST", "DonorQuest"), "DonorQuest")]);
+        var mine = mod.Quests.Single();
+        Assert.Equal(quest.ID, mine.FormKey.ID);
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Contains("give the copy another EditorID", Assert.Throws<ArgumentException>(() => Quests.Fragments(mod, mine)).Message);
+            mine.VirtualMachineAdapter!.Fragments.Clear();   // clearing them doesn't change the script's name
+        }
+    }
+
+    [Fact]
+    public void FragmentsCanBeWrittenAgainAfterIdLockMovedTheQuest()
+    {
+        using var temp = new TempDir();
+        var lockPath = Path.Combine(temp.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{ \"BejOwnQuest\": \"900\" }");
+        var mod = NewMod();
+        var q = Quests.New(mod, "BejOwnQuest");
+        Quests.Stage(mod, q, 10);
+        Quests.Fragments(mod, q).Line(10, "Debug.Trace(\"ten\")").Apply();
+        IdLock.Apply(mod, lockPath);
+        q = mod.Quests.Single();
+        Quests.Fragments(mod, q).Line(10, "Debug.Trace(\"ten\")").Apply();
+        Assert.Equal("Fragments:Quests:QF_BejOwnQuest_00000900", q.VirtualMachineAdapter!.Fragments.Single().ScriptName);
+    }
+
+    [Fact]
+    public void ADonorsLinkToThePluginBeingBuiltIsRefused()
+    {
+        using var temp = new TempDir();
+        FormKey mine, list, over; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var o = NewMod();
+            mine = o.Globals.AddNew("BejMine").FormKey;
+            over = o.Globals.AddNew("BejOver").FormKey;
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+            var released = game.Open("Out.esm");
+            var d = Plugin.New("Patch.esm", PluginStyle.Full, "test", "a patch for Out.esm");
+            var l = d.FormLists.AddNew("PatchList"); list = l.FormKey;
+            l.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(over));
+            var l2 = d.FormLists.AddNew("PatchList2");
+            l2.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(mine));
+            d.Globals.Add(released.Globals.Single(g => g.FormKey == over).DeepCopy());
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var e = Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), data, donor, [(new CopyRecord(new FormKey(list.ModKey, list.ID + 1), "FLST", "PatchList2"), "BejList")]));
+        Assert.Contains($"links to {mine}", e.Message);
+        Assert.Contains("the plugin being built", e.Message);
+        // A link to a record that is copied with it follows the copy, so it is no problem.
+        var copies = NewMod();
+        var plan = RecordCopy.AsNew(copies, data, donor, [(new CopyRecord(list, "FLST", "PatchList"), "BejList"), (new CopyRecord(over, "GLOB", "BejOver"), "BejCopy")]);
+        Assert.Contains(plan.NewKey("BejCopy"), copies.FormLists.Single().Items.Select(l => l.FormKey));
+    }
+
+    // An armor addon's bone modifiers: Mutagen reads them as links but doesn't list or remap them.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArmorAddonsBoneModifiersFollowTheCopies(bool changed)
+    {
+        using var temp = new TempDir();
+        FormKey bone, addon; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Bones.esm", PluginStyle.Full, "test", "donor");
+            bone = d.BoneModifiers.AddNew("DonorBone").FormKey;
+            var a = d.ArmorAddons.AddNew("DonorAddon"); addon = a.FormKey;
+            a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>?>(null, [new FormLink<IBoneModifierGetter>(bone)]);
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        var lockPath = Path.Combine(temp.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{ \"BejBone\": \"900\" }");
+        var mod = NewMod();
+        var boneRec = (new CopyRecord(bone, "BMOD", "DonorBone"), "BejBone");
+        var addonRec = (new CopyRecord(addon, "ARMA", "DonorAddon"), "BejAddon");
+        Assert.Contains("one of Bones.esm's own records; list it too",
+            Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), data, donor, [addonRec])).Message);
+        var plan = RecordCopy.AsNew(mod, data, donor, [boneRec, addonRec]);
+        IdLock.Apply(mod, lockPath);
+        if (changed)
+        {
+            mod.ArmorAddons.Single().Race.SetTo(FormKey.Null);
+            plan.Declare(plan.NewKey("BejAddon"), "RNAM");
+        }
+        Assert.Equal([0x900u], Values(Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejAddon"), "BNAM"));
+    }
+
+    // Links Mutagen has no field for (an impact's hazard) or keeps as numbers (planet content properties).
+    [Theory]
+    [InlineData("IPCT", "NAM2")]
+    [InlineData("WTHR", "HNAM")]
+    [InlineData("WTHR", "CLDC")]
+    [InlineData("AVMD", "GNAM")]
+    [InlineData("PKIN", "UNAM")]
+    [InlineData("PKIN", "NAM5")]
+    [InlineData("PKIN", "NAM6")]
+    [InlineData("PKIN", "NAM7")]
+    public void LinksMutagenHasNoLinkFieldForFollowTheCopies(string type, string sig)
+    {
+        using var temp = new TempDir();
+        FormKey target, holder; string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Fields.esm", PluginStyle.Full, "test", "donor");
+            target = d.Globals.AddNew("DonorTarget").FormKey;
+            if (type == "IPCT") holder = d.Impacts.AddNew("DonorHolder").FormKey;
+            else if (type == "WTHR") holder = d.Weathers.AddNew("DonorHolder").FormKey;
+            else if (type == "AVMD") holder = d.ActorValueModulations.AddNew("DonorHolder").FormKey;
+            else
+            {
+                var p = d.PackIns.AddNew("DonorHolder"); holder = p.FormKey;
+                p.Components.Add(new PlanetContentManagerContentPropertiesComponent { UNAM = target.ID, NAM5 = target.ID, NAM6 = target.ID, NAM7 = target.ID });
+            }
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        if (type != "PKIN")
+        {
+            var raw = RawPlugin.Read(donor);
+            var r = raw.ByFormId()[holder.ID];
+            var link = BitConverter.GetBytes(target.ID);
+            // Mutagen can compare a weather only when it has every field, as real ones do.
+            (string Sig, int Size)[] weather = [("LNAM", 4), ("MNAM", 4), ("NNAM", 4), ("CLDC", 4), ("RNAM", 32), ("QNAM", 32), ("PNAM", 1024), ("JNAM", 1024),
+                ("NAM0", 608), ("NAM4", 128), ("FNAM", 72), ("DATA", 20), ("NAM1", 4), ("IMSP", 32), ("HNAM", 32), .. Enumerable.Repeat(("DALC", 24), 8), ("GNAM", 4), ("UNAM", 24), ("VNAM", 4), ("WNAM", 4)];
+            var subs = type == "WTHR"
+                ? r.Subrecords().Where(s => s.Sig == "EDID").Concat(weather.Select(s => (s.Sig, s.Sig == sig ? Enumerable.Repeat(link, s.Size / 4).SelectMany(b => b).ToArray() : new byte[s.Size])))
+                : r.Subrecords().Append((sig, link));
+            raw.Splice(new Dictionary<uint, RawRecord> { [holder.ID] = r.WithSubrecords(subs) });
+            raw.Write(donor);
+        }
+        using var data = new GameData(temp.Path);
+        var mod = NewMod();
+        for (var i = 0; i < 5; i++) mod.Globals.AddNew($"BejOwn{i}");
+        var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(holder, type, "DonorHolder"), "BejHolder"), (new CopyRecord(target, "GLOB", "DonorTarget"), "BejTarget")]);
+        Assert.NotEqual(target.ID, plan.NewKey("BejTarget").ID);
+        Assert.Equal(Enumerable.Repeat(plan.NewKey("BejTarget").ID, sig == "HNAM" ? 8 : 1), Values(Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "BejHolder"), sig));
+    }
+
+    [Fact]
+    public void AnOverriddenArmorAddonsBoneModifierFollowsItsMaster()
+    {
+        using var temp = new TempDir();
+        FormKey bone = default, addon = default;
+        foreach (var name in new[] { "Base.esm", "Second.esm" })
+            using (var game = new GameData(temp.Path))
+            {
+                var b = Plugin.New(name, PluginStyle.Full, "test", "master");
+                b.Globals.AddNew("Global" + name[..4]);
+                if (name == "Second.esm")
+                {
+                    bone = b.BoneModifiers.AddNew("SecondBone").FormKey;
+                    var a = b.ArmorAddons.AddNew("SecondAddon"); addon = a.FormKey;
+                    a.BoneDataModifiers = new GenderedItem<ExtendedList<IFormLinkGetter<IBoneModifierGetter>>?>([new FormLink<IBoneModifierGetter>(bone)], null);
+                }
+                PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+            }
+        ModKey[] masters = [ModKey.FromFileName("Base.esm"), bone.ModKey];
+        using var data = new GameData(temp.Path);
+        foreach (var m in masters) data.Open(m.FileName);
+        var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+        d.ArmorAddons.Add(data.Open("Second.esm").ArmorAddons.Single().DeepCopy());
+        var donor = PluginWriter.Write(d, temp.Path, data, new WriteOptions { GapCheck = false, Masters = masters });
+        Assert.Equal([0x01000000u | bone.ID], Values(Stored(donor, "SecondAddon"), "BNAM"));
+        var mod = NewMod();
+        RecordCopy.Override(mod, data, donor, [new CopyRecord(addon, "ARMA", "SecondAddon")]);
+        Assert.Equal([bone.ID], Values(Stored(PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck), "SecondAddon"), "BNAM"));   // Second.esm is the only master
     }
 }

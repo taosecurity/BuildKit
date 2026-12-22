@@ -139,7 +139,13 @@ public static partial class Quests
                 "and fragment script. Write your stage code in your own quest or your own script.", nameof(quest));
         var made = new QuestFragments(quest);
         // A quest copied with RecordCopy.AsNew has the donor's.
-        if (quest.VirtualMachineAdapter?.Fragments.FirstOrDefault(f => f.ScriptName != made.ScriptName) is { } other)
+        var donors = (RecordCopy.PlanFor(mod)?.Snapshots.GetValueOrDefault(quest.FormKey) as IQuestGetter)?.VirtualMachineAdapter?.Fragments
+            .Select(f => f.ScriptName).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        if (donors.Contains(made.ScriptName))
+            throw new ArgumentException(
+                $"{quest.EditorID} is a copy whose donor already has the stage script {GameData.Printable(made.ScriptName)}, so your compiled script " +
+                "would replace the donor's: give the copy another EditorID.", nameof(quest));
+        if (quest.VirtualMachineAdapter?.Fragments.FirstOrDefault(f => donors.Contains(f.ScriptName)) is { } other)
             throw new ArgumentException(
                 $"{quest.EditorID} already has stage fragments of the script {GameData.Printable(other.ScriptName)}, which Quests.Fragments would " +
                 "replace: write your stage code in your own quest or your own script, or clear VirtualMachineAdapter.Fragments first " +

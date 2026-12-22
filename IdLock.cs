@@ -100,6 +100,7 @@ public static class IdLock
             }
             foreach (var (_, copy, group, _) in copies) group.AddUntyped(copy);
             mod.RemapLinks(remap);
+            foreach (var a in mod.ArmorAddons) RecordCopy.RemapBones(a, remap);   // Mutagen leaves these links out
             RecordCopy.PlanFor(mod)?.Moved(remap);   // records copied with RecordCopy.AsNew
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
