@@ -11,11 +11,11 @@ This is a fix release for plugins with a very large list in their header. The do
 
 ### Example
 
-A plugin whose header holds an XXXX field could not be read before:
+0.9.0 refused some plugins whose header holds an XXXX field, depending on the bytes in the large list:
 
 ```csharp
 var masters = GameData.HeaderMasters(@"D:\Plugins\BigHeader.esm");
-// 0.9.0: InvalidDataException, "... is damaged: its header can't ..."
+// 0.9.0, for some plugins: InvalidDataException, "... is damaged: its header can't be read (...)"
 // 0.9.1: the plugin's masters, in order
 ```
 
@@ -23,7 +23,7 @@ To update a builder, change the BuildKit package version to 0.9.1 and rebuild.
 
 ### Fixes
 
-- XXXX header fix: a plugin with a very large header list was wrongly called damaged.
+- XXXX header fix: a plugin with a very large header list could be wrongly called damaged, and a master listed after that list was left out.
 - A header field that runs past the header is now refused as damaged, where 0.9.0 could read on into the records.
 
 ## 0.9.0 (2026-12-18)
