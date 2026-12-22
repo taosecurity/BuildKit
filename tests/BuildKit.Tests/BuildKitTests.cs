@@ -1547,6 +1547,20 @@ public class MasterNameTests
         Assert.Equal(["Starfield.esm", "Base.esm"], GameData.HeaderMasters(p));
     }
 
+    /// A header size of 0 made such a file look like a plugin with no masters. 24 bytes are a whole, empty header.
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(23, false)]
+    [InlineData(24, true)]
+    public void HeaderMastersRefusesAPluginCutOffInsideItsHeader(int length, bool whole)
+    {
+        using var t = new TempDir();
+        var p = Path.Combine(t.Path, "Short.esm");
+        File.WriteAllBytes(p, [.. "TES4"u8, .. new byte[length - 4]]);
+        if (whole) Assert.Empty(GameData.HeaderMasters(p));
+        else Assert.Contains("Short.esm is damaged: its header can't be read", Assert.Throws<InvalidDataException>(() => GameData.HeaderMasters(p)).Message);
+    }
+
     static byte[] Field(string type, byte[] data) =>
         [.. System.Text.Encoding.ASCII.GetBytes(type), .. BitConverter.GetBytes((ushort)data.Length), .. data];
 

@@ -366,7 +366,7 @@ public sealed class GameData : IDisposable
         string Type() => System.Text.Encoding.ASCII.GetString(br.ReadBytes(4));
         if (Type() != "TES4") throw new InvalidDataException($"{Printable(path)} is not a plugin");
         var size = br.ReadUInt32();
-        br.ReadBytes(16);
+        if (br.ReadBytes(16).Length < 16) throw new EndOfStreamException("the file ends inside its first 24 bytes");
         var end = s.Position + size;
         if (end > s.Length) throw new EndOfStreamException("the header runs past the end of the file");
         void Need(long bytes)
