@@ -1,0 +1,419 @@
+using System.Text;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Records;
+using Mutagen.Bethesda.Starfield;
+using Noggog;
+using Xunit;
+
+namespace BuildKit.Tests;
+
+// RecordCopy.AsNew (since 0.10.0): a donor's records copied as new records of the plugin. All plugins are made up by the
+// fixture (no game files).
+public sealed class RecordCopyNewFixture : IDisposable
+{
+    readonly TempDir temp = new();
+    public string Dir => temp.Path;
+    public string DonorPath => Path.Combine(Dir, "Donor.esm");
+    /// <summary>A light donor whose own records are stored in Bethesda's form (FE000800), as the Creation Kit writes them.</summary>
+    public string LightDonorPath => Path.Combine(Dir, "DonorFE.esm");
+    /// <summary>A light donor whose own records are stored in Mutagen's form (01000800).</summary>
+    public string LightDonorFullFormPath => Path.Combine(Dir, "DonorLF.esm");
+    public string LocalizedDonorPath => Path.Combine(Dir, "DonorL.esm");
+    public FormKey BaseGlobal, BaseList, BaseLine, BaseTopic, BaseQuest, Global, List, Quest, Scene, Topic, Line1, Line2, Word, Misc, Misc2, Unlinked, Cell, Placed;
+
+    // The donor is written without BuildKit's own fixes, as a plugin made by another tool may be.
+    static readonly WriteOptions Raw = new() { GapCheck = false, FixEffects = false, FixDialogSubtypes = false, FillBethesdaFields = false, CkFormVersion = false, CompressNpcs = false };
+
+    public RecordCopyNewFixture()
+    {
+        var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+        BaseGlobal = b.Globals.AddNew("BaseGlobal").FormKey;
+        BaseList = b.FormLists.AddNew("BaseList").FormKey;
+        var bq = b.Quests.AddNew("BaseQuest");
+        var bt = new DialogTopic(b) { EditorID = "BaseTopic" }; bq.DialogTopics.Add(bt);
+        var bl = new DialogResponses(b) { EditorID = "BaseLine" }; bt.Responses.Add(bl);
+        bt.TopicInfoList = [bl.ToLink<IDialogResponsesGetter>()];
+        (BaseQuest, BaseTopic, BaseLine) = (bq.FormKey, bt.FormKey, bl.FormKey);
+        using (var game = new GameData(Dir)) PluginWriter.Write(b, Dir, game, Raw);
+
+        // Donor.esm (master Base.esm): its own global, form list (its global, Base's global, itself), quest with a scene, a
+        // topic and two lines (the second without an EditorID), a script on the quest with an object property and a struct
+        // member that link to its own records, a keyword with empty fields, two misc items, a cell with a placed object;
+        // and overrides of BaseList (linking to its own global) and of BaseQuest with its topic and line.
+        using (var game = new GameData(Dir))
+        {
+            var bm = game.Open("Base.esm");
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var g = d.Globals.AddNew("DonorGlobal"); g.Data = 5; Global = g.FormKey;
+            Unlinked = d.Globals.AddNew("DonorUnlinked").FormKey;
+            var l = d.FormLists.AddNew("DonorList"); List = l.FormKey;
+            foreach (var k in new[] { Global, BaseGlobal, List }) l.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(k));
+            var q = d.Quests.AddNew("DonorQuest"); q.Name = "Donor quest"; Quest = q.FormKey;
+            (q.Aliases ??= new ExtendedList<AQuestAlias>()).Add(new QuestReferenceAlias { ID = 0, Name = "DonorAlias" });
+            q.VirtualMachineAdapter = new QuestAdapter();
+            q.VirtualMachineAdapter.Scripts.Add(new ScriptEntry
+            {
+                Name = "DonorQuestScript",
+                Properties =
+                {
+                    new ScriptObjectProperty { Name = "TheGlobal", Object = new FormLink<IStarfieldMajorRecordGetter>(Global) },
+                    new ScriptStructProperty
+                    {
+                        Name = "TheStruct",
+                        Members = { new ScriptEntry { Name = "Pair", Properties = { new ScriptObjectProperty { Name = "TheList", Object = new FormLink<IStarfieldMajorRecordGetter>(List) } } } },
+                    },
+                },
+            });
+            var s = new Scene(d) { EditorID = "DonorScene" }; s.Quest.SetTo(q); q.Scenes.Add(s); Scene = s.FormKey;
+            var t = new DialogTopic(d) { EditorID = "DonorTopic" }; t.Quest.SetTo(q); q.DialogTopics.Add(t); Topic = t.FormKey;
+            var i1 = new DialogResponses(d) { EditorID = "DonorLine1" }; t.Responses.Add(i1); Line1 = i1.FormKey;
+            var i2 = new DialogResponses(d); t.Responses.Add(i2); Line2 = i2.FormKey;
+            t.TopicInfoList = [i1.ToLink<IDialogResponsesGetter>(), i2.ToLink<IDialogResponsesGetter>()];
+            Word = d.Keywords.AddNew("DonorWord").FormKey;
+            // DonorMisc links to the keyword and its value is the FormID the plugin stores for that keyword; DonorMisc2's
+            // value is the FormID of a global it doesn't link to.
+            var m = d.MiscItems.AddNew("DonorMisc"); Misc = m.FormKey;
+            (m.Keywords ??= []).Add(new FormLink<IKeywordGetter>(Word));
+            m.Value = (int)(0x01000000 | Word.ID);
+            var m2 = d.MiscItems.AddNew("DonorMisc2"); Misc2 = m2.FormKey;
+            m2.Value = (int)(0x01000000 | Unlinked.ID);
+            var cell = new Cell(d) { EditorID = "DonorCell", Flags = Mutagen.Bethesda.Starfield.Cell.Flag.IsInteriorCell };
+            var p = new PlacedObject(d) { EditorID = "DonorPlaced" }; cell.Temporary.Add(p);
+            Fixtures.AddInteriorCell(d, cell); (Cell, Placed) = (cell.FormKey, p.FormKey);
+            var over = bm.FormLists.Single().DeepCopy();
+            over.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(Global)); d.FormLists.Add(over);
+            d.Quests.Add(bm.Quests.Single().DeepCopy());
+            PluginWriter.Write(d, Dir, game, Raw);
+        }
+
+        foreach (var (path, bethesda) in new[] { (LightDonorPath, true), (LightDonorFullFormPath, false) })
+        {
+            using var game = new GameData(Dir);
+            game.Open("Base.esm");
+            var d = Plugin.New(Path.GetFileName(path), PluginStyle.Light, "test", "light donor");
+            var g = d.Globals.AddNew("DonorGlobal"); g.Data = 5;
+            var l = d.FormLists.AddNew("DonorList");
+            foreach (var k in new[] { g.FormKey, BaseGlobal }) l.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(k));
+            PluginWriter.Write(d, Dir, game, new WriteOptions { GapCheck = false, BethesdaFormIds = bethesda });
+            // A builder meets a donor another tool wrote, so Mutagen doesn't know which form it stores.
+            BethesdaFormIds.Disable(d.ModKey);
+        }
+        using (var game = new GameData(Dir))
+        {
+            var d = Plugin.New("DonorL.esm", PluginStyle.Full, "test", "localized donor", localized: true);
+            d.Globals.AddNew("DonorGlobal");
+            PluginWriter.Write(d, Dir, game, Raw);
+        }
+    }
+
+    public void Dispose() => temp.Dispose();
+}
+
+public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCopyNewFixture>
+{
+    static StarfieldMod NewMod(PluginStyle style = PluginStyle.Full, string name = "Out.esm") => Plugin.New(name, style, "test", "copies");
+
+    GameData Game() { var g = new GameData(f.Dir); g.Open("Base.esm"); return g; }
+
+    (CopyRecord, string) GlobalRec => (new CopyRecord(f.Global, "GLOB", "DonorGlobal"), "BejGlobal");
+    (CopyRecord, string) ListRec => (new CopyRecord(f.List, "FLST", "DonorList"), "BejList");
+    (CopyRecord, string)[] QuestRecs =>
+    [
+        (new CopyRecord(f.Quest, "QUST", "DonorQuest", IsParent: true), "BejQuest"),
+        (new CopyRecord(f.Scene, "SCEN", "DonorScene", f.Quest), "BejScene"),
+        (new CopyRecord(f.Topic, "DIAL", "DonorTopic", f.Quest, IsParent: true), "BejTopic"),
+        (new CopyRecord(f.Line2, "INFO", null, f.Topic), "BejLine2"),
+        (new CopyRecord(f.Line1, "INFO", "DonorLine1", f.Topic), "BejLine1"),
+    ];
+
+    InvalidOperationException Refused(params (CopyRecord, string)[] list)
+    {
+        using var game = Game();
+        return Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), game, f.DonorPath, list));
+    }
+
+    static string Printed(Action a)
+    {
+        var old = Console.Out;
+        var w = new StringWriter();
+        Console.SetOut(w);
+        try { a(); } finally { Console.SetOut(old); }
+        return w.ToString();
+    }
+
+    static RawRecord Stored(string path, string edid) => RawPlugin.Read(path).Records().Single(r =>
+        r.Subrecords().Any(s => s.Sig == "EDID" && Encoding.ASCII.GetString(s.Data) == edid + "\0"));
+
+    static uint[] Values(RawRecord r, string sig) =>
+        r.Subrecords().Where(s => s.Sig == sig).SelectMany(s => s.Data.Chunk(4)).Select(b => BitConverter.ToUInt32(b)).ToArray();
+
+    [Fact]
+    public void LinksBetweenTheCopiesFollowThemAndTheRestIsTheDonors()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");   // so the copies get other FormIDs than the donor's records
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [ListRec, GlobalRec]);
+        Assert.Same(plan, RecordCopy.PlanFor(mod));
+        var (list, global) = (plan.NewKey("BejList"), plan.NewKey("BejGlobal"));
+        Assert.Equal((mod.ModKey, mod.ModKey), (list.ModKey, global.ModKey));
+        Assert.NotEqual(f.Global.ID, global.ID);
+        var c = plan.Copies[list];
+        Assert.True(c.IsNew);
+        Assert.Equal((f.List, "BejList"), (c.DonorFormKey, c.EditorId));
+        string path = "";
+        var line = Printed(() => path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains("BuildKit: copied 2 records from Donor.esm as new records: 2 the donor's apart from EditorID, FormID and links, 0 with declared changes", line);
+        Assert.DoesNotContain("kept as the donor's stored bytes", line);
+
+        using var back = game.OpenPlugin(path);
+        Assert.Equal(["BejGlobal", "BejList", "BejOwn"], back.EnumerateMajorRecords().Select(r => r.EditorID).Order());
+        // The donor's global becomes the copy, Base's global stays, and the list's link to itself is the new list.
+        Assert.Equal([global, f.BaseGlobal, list], back.FormLists.Single().Items.Select(i => i.FormKey));
+        Assert.Equal(["Base.esm"], GameData.HeaderMasters(path));   // not the donor
+        // Byte for byte the donor's record, but for the name, the FormID and the links.
+        var (theirs, ours) = (Stored(f.DonorPath, "DonorGlobal"), Stored(path, "BejGlobal"));
+        Assert.Equal(theirs.Bytes.AsSpan(16, 8).ToArray(), ours.Bytes.AsSpan(16, 8).ToArray());   // stamp and form version
+        Assert.Equal(theirs.Subrecords().Where(s => s.Sig != "EDID"), ours.Subrecords().Where(s => s.Sig != "EDID"), (x, y) => x.Sig == y.Sig && x.Data.SequenceEqual(y.Data));
+        Assert.Equal([0x01000000 | global.ID, f.BaseGlobal.ID, 0x01000000 | list.ID], Values(Stored(path, "BejList"), "LNAM"));
+    }
+
+    [Fact]
+    public void QuestBringsItsListedChildrenAndItsScriptLinksFollow()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [.. QuestRecs, GlobalRec, ListRec]);
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        var q = back.Quests.Single();
+        Assert.Equal((plan.NewKey("BejQuest"), "BejQuest", "Donor quest"), (q.FormKey, q.EditorID, q.Name?.String));
+        Assert.Equal(q.FormKey, q.Scenes.Single().Quest.FormKey);
+        var t = q.DialogTopics.Single();
+        Assert.Equal(q.FormKey, t.Quest.FormKey);
+        // The donor's order, whatever the list's; a line without a name in the donor gets its new one.
+        FormKey[] lines = [plan.NewKey("BejLine1"), plan.NewKey("BejLine2")];
+        Assert.Equal(lines, t.Responses.Select(r => r.FormKey));
+        Assert.Equal(lines, t.TopicInfoList!.Select(r => r.FormKey));
+        Assert.Equal("EDID", Stored(path, "BejLine2").Subrecords()[0].Sig);
+        var props = q.VirtualMachineAdapter!.Scripts.Single().Properties;
+        Assert.Equal(plan.NewKey("BejGlobal"), ((IScriptObjectPropertyGetter)props[0]).Object.FormKey);
+        var member = ((IScriptStructPropertyGetter)props[1]).Members.Single().Properties.Single();
+        Assert.Equal(plan.NewKey("BejList"), ((IScriptObjectPropertyGetter)member).Object.FormKey);
+        Assert.DoesNotContain(back.EnumerateFormLinks(), l => l.FormKey.ModKey == f.Global.ModKey);
+    }
+
+    [Fact]
+    public void AnOverrideInTheDonorBecomesANewRecordToo()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [(new CopyRecord(f.BaseList, "FLST", "BaseList"), "BejBaseList"), GlobalRec]);
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        var l = back.FormLists.Single();   // no override of BaseList
+        Assert.Equal((plan.NewKey("BejBaseList"), "BejBaseList"), (l.FormKey, l.EditorID));
+        Assert.Equal([plan.NewKey("BejGlobal")], l.Items.Select(i => i.FormKey));
+    }
+
+    [Fact]
+    public void OverrideAndNewCopiesShareAPlanAndTwoSetsStayApart()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        game.Open("Donor.esm");
+        var mod = NewMod();
+        ModKey[] masters = [f.BaseGlobal.ModKey, f.Global.ModKey];
+        var plan = RecordCopy.Override(mod, game, f.DonorPath, [new CopyRecord(f.BaseList, "FLST", "BaseList")], masters);
+        Assert.Same(plan, RecordCopy.AsNew(mod, game, f.DonorPath, [ListRec, GlobalRec]));
+        // A second copy of the list alone, with the donor as a master: its link to the donor's global stays.
+        RecordCopy.AsNew(mod, game, f.DonorPath, [(ListRec.Item1, "BejList2")], masters);
+        string path = "";
+        var line = Printed(() => path = PluginWriter.Write(mod, temp.Path, game, new WriteOptions { GapCheck = false, Masters = masters }));
+        Assert.Contains("BuildKit: copied 1 records from Donor.esm: 1 kept as the donor's stored bytes, 0 rebuilt from its subrecords", line);
+        Assert.Contains("BuildKit: copied 3 records from Donor.esm as new records", line);
+        using var back = game.OpenPlugin(path);
+        IEnumerable<FormKey> Items(string edid) => back.FormLists.Single(l => l.EditorID == edid).Items.Select(i => i.FormKey);
+        Assert.Equal([f.Global], Items("BaseList"));   // an override doesn't follow the new copies
+        Assert.Equal([plan.NewKey("BejGlobal"), f.BaseGlobal, plan.NewKey("BejList")], Items("BejList"));
+        Assert.Equal([f.Global, f.BaseGlobal, plan.NewKey("BejList2")], Items("BejList2"));
+    }
+
+    [Fact]
+    public void TheIdLockFileKeepsTheCopiesFormIds()
+    {
+        using var temp = new TempDir();
+        var lockPath = Path.Combine(temp.Path, "ids.lock.json");
+        Dictionary<string, uint> Build(string sub, bool reversed)
+        {
+            using var game = Game();
+            var mod = NewMod();
+            if (reversed) mod.Globals.AddNew("BejLater");   // takes the FormID a copy had in the first build
+            (CopyRecord, string)[] list = [.. QuestRecs, GlobalRec, ListRec];
+            var plan = RecordCopy.AsNew(mod, game, f.DonorPath, reversed ? list.Reverse() : list);
+            var before = plan.NewKey("BejGlobal");
+            plan.Declare(before, "FLTV");
+            IdLock.Apply(mod, lockPath);
+            if (reversed) Assert.NotEqual(before, plan.NewKey("BejGlobal"));
+            Assert.Equal(["FLTV"], plan.Declared(plan.NewKey("BejGlobal")));   // the declaration moved with it
+            ((Global)mod.Globals.Single(g => g.FormKey == plan.NewKey("BejGlobal"))).Data = 9;
+            var path = PluginWriter.Write(mod, temp.Sub(sub), game, Fixtures.NoGapCheck);
+            using var back = game.OpenPlugin(path);
+            Assert.Equal([plan.NewKey("BejGlobal"), f.BaseGlobal, plan.NewKey("BejList")], back.FormLists.Single().Items.Select(i => i.FormKey));
+            var t = back.Quests.Single().DialogTopics.Single();
+            Assert.Equal([plan.NewKey("BejLine1"), plan.NewKey("BejLine2")], t.TopicInfoList!.Select(i => i.FormKey));
+            Assert.Equal(t.TopicInfoList!.Select(i => i.FormKey), t.Responses.Select(i => i.FormKey));
+            return back.EnumerateMajorRecords().ToDictionary(r => r.EditorID!, r => r.FormKey.ID);
+        }
+        var first = Build("first", reversed: false);
+        var second = Build("second", reversed: true);
+        Assert.Equal(7, first.Count);
+        foreach (var (name, id) in first) Assert.Equal(id, second[name]);
+        Assert.Contains("\"BejLine2\"", File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void AnUndeclaredChangeStopsTheBuildAndADeclaredOnePasses()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        (StarfieldMod Mod, CopyPlan Plan, FormKey Key) Start()
+        {
+            var mod = NewMod();
+            var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec]);
+            return (mod, plan, plan.NewKey("BejGlobal"));
+        }
+        var (mod, plan, key) = Start();
+        ((Global)mod.Globals.Single()).Data = 7;
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains($"GLOB {key} (BejGlobal, copied from {f.Global}): FLTV #1 differs from Donor.esm's and isn't declared", e.Message);
+        plan.Declare(key, "FLTV");
+        string path = "";
+        var line = Printed(() => path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains("copied 1 records from Donor.esm as new records: 0 the donor's apart from EditorID, FormID and links, 1 with declared changes", line);
+        using (var back = game.OpenPlugin(path)) Assert.Equal(7f, ((IGlobalGetter)back.Globals.Single()).Data);
+        // The name given to AsNew is part of the copy: another one is a change.
+        (mod, plan, key) = Start();
+        mod.Globals.Single().EditorID = "BejRenamed";
+        e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains("EDID #1 differs", e.Message);
+    }
+
+    [Fact]
+    public void AFormIdMutagenDoesNotListStopsTheBuildUntilDeclared()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath, [(new CopyRecord(f.Misc2, "MISC", "DonorMisc2"), "BejMisc2")]);
+        var key = plan.NewKey("BejMisc2");
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains($"DATA holds Donor.esm's FormID of {f.Unlinked} at byte 0, which Mutagen doesn't list as a link", e.Message);
+        Assert.Contains($"CopyPlan.Declare({key}, \"DATA\")", e.Message);
+        plan.Declare(key, "DATA");
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        Assert.Equal(0x01000000u | f.Unlinked.ID, (uint)back.MiscItems.Single().Value);
+    }
+
+    [Fact]
+    public void ANumberEqualToALinksFormIdIsNotRenumberedWithIt()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        mod.Globals.AddNew("BejOwn");
+        var plan = RecordCopy.AsNew(mod, game, f.DonorPath,
+            [(new CopyRecord(f.Word, "KYWD", "DonorWord"), "BejWord"), (new CopyRecord(f.Misc, "MISC", "DonorMisc"), "BejMisc")]);
+        Assert.NotEqual(f.Word.ID, plan.NewKey("BejWord").ID);
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains("(BejMisc, copied from", e.Message);
+        Assert.Contains("read back from Out.esm it isn't the copy made from Donor.esm", e.Message);
+        Assert.Contains("write these differently: DATA)", e.Message);
+        plan.Declare(plan.NewKey("BejMisc"), "DATA");
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        var m = back.MiscItems.Single();
+        Assert.Equal(0x01000000u | f.Word.ID, (uint)m.Value);
+        Assert.Equal([plan.NewKey("BejWord")], m.Keywords!.Select(k => k.FormKey));
+    }
+
+    [Fact]
+    public void BuildKitsOwnFixesLeaveNewCopiesAlone()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, game, f.DonorPath, [(new CopyRecord(f.Word, "KYWD", "DonorWord"), "BejWord"), .. QuestRecs, GlobalRec, ListRec]);
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        var (theirs, ours) = (Stored(f.DonorPath, "DonorWord"), Stored(path, "BejWord"));
+        Assert.Equal(theirs.Subrecords().Select(s => s.Sig), ours.Subrecords().Select(s => s.Sig));   // no CNAM, TNAM or FNAM filled in
+        Assert.Equal(BethesdaFields.MutagenDefaultFormVersion, ours.FormVersion);                     // the donor's form version
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LightDonorAndLightPluginInEitherForm(bool bethesdaForm)
+    {
+        var donorPath = bethesdaForm ? f.LightDonorPath : f.LightDonorFullFormPath;
+        var donor = ModKey.FromFileName(Path.GetFileName(donorPath));
+        Assert.Equal(bethesdaForm ? 0xFE000800u : 0x01000800u, Stored(donorPath, "DonorGlobal").FormId);
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod(PluginStyle.Light, "OutLight.esm");
+        mod.Globals.AddNew("BejOwn");
+        var plan = RecordCopy.AsNew(mod, game, donorPath,
+            [(new CopyRecord(new FormKey(donor, 0x800), "GLOB", "DonorGlobal"), "BejGlobal"), (new CopyRecord(new FormKey(donor, 0x801), "FLST", "DonorList"), "BejList")]);
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        Assert.Equal(0xFE000000u | plan.NewKey("BejList").ID, Stored(path, "BejList").FormId);
+        Assert.Equal([0xFE000000u | plan.NewKey("BejGlobal").ID, f.BaseGlobal.ID], Values(Stored(path, "BejList"), "LNAM"));
+    }
+
+    [Fact]
+    public void RefusesWhatItCantCopy()
+    {
+        Assert.Contains($"BejList points at {f.Global} (one of Donor.esm's own records; list it too)", Refused(ListRec).Message);
+        Assert.Contains("cells, worldspaces and the records in them can't be copied as new records", Refused((new CopyRecord(f.Cell, "CELL", "DonorCell"), "BejCell")).Message);
+        Assert.Contains("is a REFR; cells, worldspaces", Refused((new CopyRecord(f.Placed, "REFR", "DonorPlaced", f.Cell), "BejPlaced")).Message);
+        Assert.Contains($"its quest {f.Quest} isn't in the list", Refused(QuestRecs[1]).Message);
+        // A topic whose line list names a line that isn't copied, the donor's own or a master's.
+        Assert.Contains($"has the line {f.Line2} in its line list", Refused([.. QuestRecs.Where(r => r.Item2 != "BejLine2"), GlobalRec, ListRec]).Message);
+        Assert.Contains($"has the line {f.BaseLine} in its line list", Refused(
+            (new CopyRecord(f.BaseQuest, "QUST", "BaseQuest"), "BejQ"), (new CopyRecord(f.BaseTopic, "DIAL", "BaseTopic", f.BaseQuest), "BejT")).Message);
+        // The same checks of the list as Override's.
+        Assert.Contains("is a GLOB in Donor.esm, listed as QUST", Refused((new CopyRecord(f.Global, "QUST", "DonorGlobal"), "BejGlobal")).Message);
+    }
+
+    [Fact]
+    public void RefusesABadOrUsedNewName()
+    {
+        foreach (var bad in new[] { "", "Bej Global", "Bej\u00e9" })
+            Assert.Contains("can't be the EditorID of its copy", Refused((GlobalRec.Item1, bad)).Message);
+        Assert.Contains("the new EditorID bejglobal is given to two records", Refused(GlobalRec, (ListRec.Item1, "bejglobal")).Message);
+        Assert.Contains("is listed twice (to copy it under two names, call AsNew twice)", Refused(GlobalRec, (GlobalRec.Item1, "BejGlobal2")).Message);
+        using var game = Game();
+        var mod = NewMod();
+        mod.Globals.AddNew("BejGlobal");
+        var e = Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec]));
+        Assert.Contains("the new EditorID BejGlobal is already in Out.esm", e.Message);
+        Assert.Contains("no record was copied as new", Assert.Throws<ArgumentException>(() =>
+            RecordCopy.AsNew(mod, game, f.DonorPath, [(GlobalRec.Item1, "BejOther")]).NewKey("BejNone")).Message);
+    }
+
+    [Fact]
+    public void RefusesALocalizedDonorOrPlugin()
+    {
+        using var game = Game();
+        var rec = (new CopyRecord(new FormKey(ModKey.FromFileName("DonorL.esm"), 0x800), "GLOB", "DonorGlobal"), "BejGlobal");
+        Assert.Contains("DonorL.esm is localized", Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), game, f.LocalizedDonorPath, [rec])).Message);
+        var mod = Plugin.New("OutL.esm", PluginStyle.Full, "test", "copies", localized: true);
+        Assert.Contains("OutL.esm is localized", Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec])).Message);
+    }
+}

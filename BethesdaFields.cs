@@ -1,6 +1,7 @@
 // Fields Bethesda's own Starfield plugins always write and Mutagen (0.54.4 and 0.55.0) leaves out unless the builder sets them
 // (tools\format-compare\FINDINGS.md, group A, 2026-11-15). Each fix touches only the plugin's own new records
-// (overrides keep their master's data) and only fields that are empty, with the value Bethesda uses almost always.
+// (overrides keep their master's data, and records copied with RecordCopy.AsNew the donor's) and only fields that are
+// empty, with the value Bethesda uses almost always.
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
@@ -22,7 +23,8 @@ public static class BethesdaFields
             $"{Keywords} keyword, {StoryQuestNodes} story-manager quest node";
     }
 
-    static bool Own(StarfieldMod mod, IMajorRecordGetter r) => r.FormKey.ModKey == mod.ModKey;
+    static bool Own(StarfieldMod mod, IMajorRecordGetter r) =>
+        r.FormKey.ModKey == mod.ModKey && RecordCopy.PlanFor(mod)?.Copies.ContainsKey(r.FormKey) != true;
 
     /// <summary>Fills empty fields on the plugin's own records with Bethesda's usual value:
     /// MESG BNAM (index chosen on back out) = -1 (2,759 of 2,761 Bethesda messages);

@@ -30,7 +30,7 @@ public static partial class Quests
 public static class DialogTopics
 {
     /// <summary>Sets SubtypeName (SNAM) from Subtype on every dialogue topic in the plugin whose SNAM is blank.
-    /// Topics that already have one, and topics copied with RecordCopy.Override (a copy stays the donor's), are left
+    /// Topics that already have one, and topics copied with RecordCopy (a copy stays the donor's), are left
     /// alone. Returns (fixed, unmatched): unmatched counts blank topics whose
     /// Subtype has no SNAM code of the same name (Mutagen 0.54.4 and 0.55.0: CustomCommand and ShootBow), or is a number
     /// Mutagen doesn't name; they stay blank.</summary>

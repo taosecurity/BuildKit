@@ -100,6 +100,7 @@ public static class IdLock
             }
             foreach (var (_, copy, group, _) in copies) group.AddUntyped(copy);
             mod.RemapLinks(remap);
+            RecordCopy.PlanFor(mod)?.Moved(remap);   // records copied with RecordCopy.AsNew
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
         var ordered = locked.OrderBy(kv => kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value.ToString("X3"));

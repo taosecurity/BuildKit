@@ -41,7 +41,7 @@ public static class Effects
     }
 
     /// <summary>Fix on every spell, object effect (enchantment) and ingestible in the plugin, except records copied
-    /// with RecordCopy.Override (a copy stays the donor's).</summary>
+    /// with RecordCopy (a copy stays the donor's).</summary>
     public static int FixAll(StarfieldMod mod)
     {
         var copies = RecordCopy.PlanFor(mod)?.Copies;
