@@ -1572,6 +1572,17 @@ public class MasterNameTests
     }
 
     [Fact]
+    public void HeaderMastersCallsAHeaderPastTheFileDamage()
+    {
+        using var t = new TempDir();
+        var p = Path.Combine(t.Path, "Header.esm");   // the header and its one field claim gigabytes the file doesn't have
+        File.WriteAllBytes(p, [.. "TES4"u8, .. BitConverter.GetBytes(uint.MaxValue), .. new byte[16],
+            .. Field("XXXX", BitConverter.GetBytes((uint)int.MaxValue)), .. "ONAM"u8, 0, 0, 1, 2, 3, 4]);
+        var e = Assert.Throws<InvalidDataException>(() => GameData.HeaderMasters(p));
+        Assert.Contains("Header.esm is damaged", e.Message);
+    }
+
+    [Fact]
     public void LocateRefusesAPath()
     {
         using var t = new TempDir();

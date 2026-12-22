@@ -364,6 +364,7 @@ public sealed class GameData : IDisposable
         var size = br.ReadUInt32();
         br.ReadBytes(16);
         var end = s.Position + size;
+        if (end > s.Length) throw new EndOfStreamException("the header runs past the end of the file");
         void Need(long bytes)
         {
             if (s.Position + bytes > end) throw new EndOfStreamException("a field runs past the end of the header");
