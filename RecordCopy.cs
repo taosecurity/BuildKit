@@ -178,6 +178,10 @@ public static class RecordCopy
     {
         if (!File.Exists(donorPath)) throw new FileNotFoundException($"no donor plugin {donorPath}", donorPath);
         var donorName = Path.GetFileName(donorPath);
+        // Such a donor holds this plugin's released FormIDs, and IdLock gives this build's records theirs only later, so a
+        // copied link could end up at another record.
+        if (newNames != null && GameData.HeaderMasters(donorPath).Any(m => ModKey.FromFileName(m) == mod.ModKey))
+            throw new InvalidOperationException($"{donorName} has {mod.ModKey.FileName}, the plugin being built, as a master; records of a patch or add-on for your own plugin can't be copied as new, so make them in your builder instead");
         var donorMasters = GameData.HeaderMasters(donorPath).Select(m => game.Open(m).ModKey).ToList();
         using var donor = game.OpenPlugin(donorPath);
         if (donor.ModKey == mod.ModKey) throw new InvalidOperationException($"{donorName} is the plugin being built; copy from another plugin");
@@ -373,13 +377,6 @@ public static class RecordCopy
                     throw new InvalidOperationException($"{donorKey} ({GameData.Printable(all[donorKey].EditorID ?? "no EditorID")}) has the line {left.FormKey} in its line list, and that line isn't in the list to copy; a topic is copied as new only with every line it lists");
             foreach (var c in copies) Remap((IMajorRecord)c, set.Keys);
         }
-        // The donor links to this plugin's records by their released FormIDs, and IdLock gives this build's records theirs
-        // only later, so such a link could end up at another record.
-        if (set != null)
-            foreach (var (e, r) in sources)
-                if (Links(r, nested: false).FirstOrDefault(l => l.ModKey == mod.ModKey && !set.Keys.ContainsKey(l)) is { IsNull: false } own)
-                    throw new InvalidOperationException($"{Name(e)} links to {own}, a record of the plugin being built, and records with such links can't be copied as new: " +
-                        "that record's FormID in this build is known only after IdLock.Apply; make this record in your builder instead");
         // Every link in a copy points at an allowed master or at the mod itself (a quest's links include its listed children's).
         var bad = new List<string>();
         foreach (var r in copies)
@@ -527,7 +524,8 @@ public static class RecordCopy
                 var wasRenumbered = false;
                 // A new copy with a declared subrecord always goes through the comparison: declaring is how the builder
                 // takes Mutagen's version of a subrecord the two checks above and below stopped on.
-                if (now.TryGetValue(c.FormKey, out var current) && !(c.IsNew && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]))
+                var unchanged = now.TryGetValue(c.FormKey, out var current) && !(c.IsNew && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
+                if (unchanged)
                 {
                     // Unchanged since the copy: the donor's subrecords with their links renumbered. Mutagen's write of the
                     // record isn't used, so how Mutagen writes it (order, -0.0, recomputed counts) doesn't matter.
@@ -587,7 +585,7 @@ public static class RecordCopy
                 {
                     news++;
                     if (changed) newsDeclared++;
-                    if (declared.Count == 0) readBack.Add((c, name, donorName, asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct().ToList()));
+                    if (unchanged) readBack.Add((c, name, donorName, asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct().ToList()));
                 }
                 else
                 {
@@ -604,7 +602,7 @@ public static class RecordCopy
                 }
                 replace[ourFid] = AsOurs(same ? d : d.WithSubrecords(result));
                 // Read back with the unlisted links as in the copy in memory, then written with them renumbered.
-                if (c.IsNew && declared.Count == 0 && !result.SequenceEqual(asMutagen, SubrecordEquality.Instance))
+                if (c.IsNew && unchanged && !result.SequenceEqual(asMutagen, SubrecordEquality.Instance))
                 {
                     afterReadBack[ourFid] = replace[ourFid];
                     replace[ourFid] = AsOurs(d.WithSubrecords(asMutagen));

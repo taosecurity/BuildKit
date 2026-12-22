@@ -545,15 +545,14 @@ from its overrides. Have the donor author's permission first.
   branch or line that has none in the donor. A child still needs its parent in the list.
 - **Links.** A link from one copy to another record of the same call follows the copy. All other links stay, and may
   point only at the donor's masters (or `masters:`). A link to a donor record that isn't listed is
-  refused, and the message says to list it too. When the donor is a patch or add-on for your own plugin, a record that
-  links to one of your plugin's records is refused as well, because that record's FormID in the new build is known only
-  after `IdLock.Apply`: make such a record in your builder. Two calls can copy one donor record under two names; neither set
+  refused, and the message says to list it too. Two calls can copy one donor record under two names; neither set
   links into the other.
 - **FormIDs.** Call `IdLock.Apply` before writing and commit `ids.lock.json`; it is the only map from your names to
   FormIDs. `IdLock` can move a copy, so take its FormKey from `plan.NewKey("Name")` after `Apply`, also for `Declare`.
 - **Changing a copy** works as with `Override`: change it in `mod` and `Declare` the subrecord. A declared copy is
   compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
-  real base form needed BUO4 and BODV besides its own).
+  real base form needed BUO4 and BODV besides its own). The record header stays the donor's, so a form version you set
+  on a copy isn't written.
 - **A FormID Mutagen doesn't list.** The links named above (under "Copying records") follow the copies too. At
   any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link,
   and names every one in that subrecord. If they are only numbers, `Declare` the subrecord. If one is a link, set your
@@ -564,8 +563,9 @@ from its overrides. Have the donor author's permission first.
 - **Files aren't copied.** Scripts, meshes and sounds keep the donor's names, so the donor's files must be there
   (`sf-mod-check check` reports missing scripts). A copied line is silent until its voice files are copied under your
   plugin's name and the line's new FormID.
-- **Refused:** a cell, worldspace, placed object or navmesh; a donor's override that is a partial form (it holds only
-  some of the record's fields); a deleted record; a topic whose line list names a line that isn't in the
+- **Refused:** a donor that has your own plugin as a master (a patch or add-on for it), because your records' FormIDs in
+  the new build are known only after `IdLock.Apply`: make its records in your builder; a cell, worldspace, placed
+  object or navmesh; a donor's override that is a partial form (it holds only some of the record's fields); a deleted record; a topic whose line list names a line that isn't in the
   list; a new name that is empty, has a space or a character outside plain ASCII, is used twice or is already in the
   plugin; a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
   another type, EditorID or parent than listed, a record listed twice, a parent without listed children). Unlike

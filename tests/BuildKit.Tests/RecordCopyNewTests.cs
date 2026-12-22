@@ -912,34 +912,56 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal("Fragments:Quests:QF_BejOwnQuest_00000900", q.VirtualMachineAdapter!.Fragments.Single().ScriptName);
     }
 
+    // A patch for the plugin being built holds that plugin's released FormIDs, in links Mutagen doesn't list too, and
+    // this build's records get theirs only later.
     [Fact]
-    public void ADonorsLinkToThePluginBeingBuiltIsRefused()
+    public void ADonorThatIsAPatchForThePluginBeingBuiltIsRefused()
     {
         using var temp = new TempDir();
-        FormKey mine, list, over; string donor;
+        FormKey quest, scene, swap; string donor;
         using (var game = new GameData(temp.Path))
         {
             var o = NewMod();
-            mine = o.Globals.AddNew("BejMine").FormKey;
-            over = o.Globals.AddNew("BejOver").FormKey;
+            var q = o.Quests.AddNew("BejQuest"); quest = q.FormKey;
+            var s = new Scene(o) { EditorID = "BejScene" }; s.Quest.SetTo(q); q.Scenes.Add(s); scene = s.FormKey;
             PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
             var released = game.Open("Out.esm");
             var d = Plugin.New("Patch.esm", PluginStyle.Full, "test", "a patch for Out.esm");
-            var l = d.FormLists.AddNew("PatchList"); list = l.FormKey;
-            l.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(over));
-            var l2 = d.FormLists.AddNew("PatchList2");
-            l2.Items.Add(new FormLink<IStarfieldMajorRecordGetter>(mine));
-            d.Globals.Add(released.Globals.Single(g => g.FormKey == over).DeepCopy());
-            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+            var l = d.LayeredMaterialSwaps.AddNew("PatchSwap"); swap = l.FormKey;
+            l.REFL = Refl(quest.ID);
+            d.Quests.Add(released.Quests.Single().DeepCopy());
+            donor = PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = ["Out.esm"] });
         }
         using var data = new GameData(temp.Path);
-        var e = Assert.Throws<InvalidOperationException>(() => RecordCopy.AsNew(NewMod(), data, donor, [(new CopyRecord(new FormKey(list.ModKey, list.ID + 1), "FLST", "PatchList2"), "BejList")]));
-        Assert.Contains($"links to {mine}", e.Message);
-        Assert.Contains("the plugin being built", e.Message);
-        // A link to a record that is copied with it follows the copy, so it is no problem.
-        var copies = NewMod();
-        var plan = RecordCopy.AsNew(copies, data, donor, [(new CopyRecord(list, "FLST", "PatchList"), "BejList"), (new CopyRecord(over, "GLOB", "BejOver"), "BejCopy")]);
-        Assert.Contains(plan.NewKey("BejCopy"), copies.FormLists.Single().Items.Select(l => l.FormKey));
+        foreach (var list in new (CopyRecord, string)[][]
+        {
+            [(new CopyRecord(scene, "SCEN", "BejScene", quest), "BejScene2"), (new CopyRecord(quest, "QUST", "BejQuest", IsParent: true), "BejQuest2")],
+            [(new CopyRecord(swap, "LMSW", "PatchSwap"), "BejSwap")],
+        })
+        {
+            var e = Assert.Throws<InvalidOperationException>(() =>
+            {
+                var mod = NewMod();
+                RecordCopy.AsNew(mod, data, donor, list);
+                PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = ["Out.esm"] });
+            });
+            Assert.Contains("Patch.esm has Out.esm, the plugin being built, as a master", e.Message);
+        }
+    }
+
+    // A copy keeps the donor's record header, so a header field the builder set isn't a change to its subrecords.
+    [Fact]
+    public void ACopyWhoseFormVersionTheBuilderSetIsWritten()
+    {
+        using var temp = new TempDir();
+        using var game = Game();
+        var mod = NewMod();
+        RecordCopy.AsNew(mod, game, f.DonorPath, [GlobalRec]);
+        mod.Globals.Single().FormVersion = Plugin.CkFormVersion;
+        var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
+        using var back = game.OpenPlugin(path);
+        Assert.Equal(5f, ((IGlobalGetter)back.Globals.Single()).Data);
+        Assert.Equal(576, back.Globals.Single().FormVersion);   // the donor's
     }
 
     // An armor addon's bone modifiers: Mutagen reads them as links but doesn't list or remap them.
