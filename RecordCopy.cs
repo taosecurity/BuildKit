@@ -617,9 +617,9 @@ public static partial class RecordCopy
                     // the copy tells that from the donor's link. (A field Mutagen can't write can't have been set.)
                     foreach (var (place, sig, data) in InPlaces(ds).Where(s => declared.Contains(s.Sig) && o.Subrecords().Any(m => m.Sig == s.Sig)))
                         for (var s = 0; s + 4 <= data.Length; s++)
-                            if (UnlistedLinkSits(place, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
+                            if (UnlistedLinkSits(place, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to is uint t && t != U32(data, s))
                                 throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} is declared, but it has the same bytes as in {donorName}, and {U32(data, s):X8} in it is {donorName}'s FormID of {unlistedLinks[U32(data, s)]}, " +
-                                    $"which {outName} {(to is uint t ? $"stores as {t:X8}" : "can't store, because it lacks that master")}. BuildKit can't tell which record you mean. If you didn't change {GameData.Printable(sig)}, don't declare it, and BuildKit changes the number for you. " +
+                                    $"which {outName} stores as {t:X8}. BuildKit can't tell which record you mean. If you didn't change {GameData.Printable(sig)}, don't declare it, and BuildKit changes the number for you. " +
                                     $"If you set your own record there, name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}), and set your record's FormID as {outName} stores it then");
                     foreach (var (sig, data) in ds) Keep(sig, data);
                 }
