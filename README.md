@@ -515,13 +515,17 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 (the game checks a topic's lines in their order). `FixEffects` and `FixDialogSubtypes` leave copies alone. Records
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
 
-A few links aren't known to Mutagen: those in reflection data (REFL, for example in weapons, activators and material
-swaps; the RDIF of weather settings, atmospheres, image spaces and sun presets; the PTCL of impacts and projectiles),
-an impact's NAM2 and NAM3, a line's TPIC, a destructible object's DSDL and the curve tables in its DAMC, a weather's
-CLDC and HNAM, the body part data (GNAM) of an AVMD record, and the reset global and curve tables (UNAM, NAM5, NAM6, NAM7) in the
-planet content properties of a pack-in and of the PCBN, PCCN and LVLP records. Since
-0.10.0 BuildKit renumbers them itself, like every other link. Mutagen doesn't count them when it lists your plugin's
-masters, so when only such a link needs a master, the build stops and asks you to name it in `WriteOptions.Masters`.
+A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself, like every other link:
+
+- Reflection data: REFL (for example in weapons, activators and material swaps), the RDIF of weather settings,
+  atmospheres, image spaces and sun presets, and the PTCL of impacts and projectiles.
+- An impact's NAM2 and NAM3, and a line's TPIC.
+- A destructible object's DSDL, and the curve tables in its DAMC.
+- A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
+- In the planet content properties of PKIN, PCBN, PCCN and LVLP records: UNAM, NAM5, NAM6 and NAM7.
+
+Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
+build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
 still holds the donor's FormID.
 
