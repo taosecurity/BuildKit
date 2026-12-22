@@ -408,8 +408,9 @@ written under Stop: False
 `PluginWriter.Write` writes and checks the plugin in a temporary folder (`buildkit-tmp-` and 8 characters) inside the
 output folder. Only when every check has passed, the gap check included, does it move the plugin and its string files
 into place and delete the temporary folder (since 0.10.2). So when a build stops, the files of the last good build are
-still there, unchanged, and a line on standard error says that the plugin wasn't written. If there was no earlier build,
-there is no plugin. A build that is killed can leave its `buildkit-tmp-` folder behind; delete it.
+still there, unchanged. If there was no earlier build, there is no plugin. A stop while it writes or checks the plugin
+also prints a line on standard error, which says that the plugin wasn't written. A stop before that, such as
+`TextFitMode.Stop`, throws its error only. A build that is killed can leave its `buildkit-tmp-` folder behind; delete it.
 
 When another program holds one of the files open, `Write` waits up to 2 seconds for it, then throws `IOException`, which
 names the file. Close that program (xEdit or the Creation Kit, for example) and build again.
