@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.1 (unreleased)
+
+### What's new
+
+This is a fix release for plugins with a very large list in their header. The docs also say what to do when you add a line under a copied dialogue topic.
+
+- `GameData.HeaderMasters`, and what reads a plugin's masters through it, now reads a header that holds an XXXX large field (a list too long for the normal field size).
+- README "Copying records" and AGENTS.md task 10: a copied topic keeps the donor's line list. A builder that adds its own line under a copied topic adds it to `TopicInfoList` and declares `TIFL` and `TIFC`. The library code for copies is unchanged.
+
+### Example
+
+A plugin whose header holds an XXXX field could not be read before:
+
+```csharp
+var masters = GameData.HeaderMasters(@"D:\Plugins\BigHeader.esm");
+// 0.9.0: InvalidDataException, "... is damaged: its header can't ..."
+// 0.9.1: the plugin's masters, in order
+```
+
+To update a builder, change the BuildKit package version to 0.9.1 and rebuild.
+
+### Fixes
+
+- XXXX header fix: a plugin with a very large header list was wrongly called damaged.
+- A header field that runs past the header is now refused as damaged, where 0.9.0 could read on into the records.
+
 ## 0.9.0 (2026-12-18)
 
 ### What's new
