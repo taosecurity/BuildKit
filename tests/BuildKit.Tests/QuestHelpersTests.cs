@@ -15,7 +15,7 @@ public class QuestHelpersTests
 
     /// <summary>Every record of type <paramref name="type"/> (uncompressed), in file order: its FormID and its
     /// subrecords in file order.</summary>
-    static List<(uint FormId, List<(string Sig, byte[] Data)> Fields)> Records(byte[] plugin, string type)
+    internal static List<(uint FormId, List<(string Sig, byte[] Data)> Fields)> Records(byte[] plugin, string type)
     {
         var found = new List<(uint, List<(string, byte[])>)>();
         for (var p = 0; p + 24 <= plugin.Length;)
@@ -41,7 +41,7 @@ public class QuestHelpersTests
     }
 
     /// <summary>The made-up scene: a quest with a start stage, an end stage, two actors and three lines.</summary>
-    static (StarfieldMod Mod, Quest Quest, Scene Scene) SceneSample(ushort? endStage = 100, bool extraFirst = false)
+    internal static (StarfieldMod Mod, Quest Quest, Scene Scene) SceneSample(ushort? endStage = 100, bool extraFirst = false)
     {
         var mod = Plugin.New("QuestTest.esm", PluginStyle.Light, "test", "quests");
         if (extraFirst) mod.Keywords.AddNew("QT_AddedLater");   // a later build adds a record first: every ID shifts
@@ -369,7 +369,7 @@ public class QuestHelpersTests
         Quests.Fragments(mod, q).ShowObjective(10, 10).SetStage(10, 10).Apply();
     }
 
-    static string Write(StarfieldMod mod, TempDir t, GameData game) => PluginWriter.Write(mod, t.Sub("out"), game, Fixtures.NoGapCheck);
+    internal static string Write(StarfieldMod mod, TempDir t, GameData game) => PluginWriter.Write(mod, t.Sub("out"), game, Fixtures.NoGapCheck);
 
     [Fact]
     public void QuestFieldsComeInTheVanillaOrder()
@@ -564,8 +564,8 @@ public class QuestHelpersTests
 
     /// <summary>The low three bytes of a FormID as written in the file (the high byte is the plugin's own index,
     /// which depends on how the plugin is flagged).</summary>
-    static byte[] Id(FormKey k) => BitConverter.GetBytes(k.ID)[..3];
-    static byte[] Low(byte[] formId) => formId[..3];
+    internal static byte[] Id(FormKey k) => BitConverter.GetBytes(k.ID)[..3];
+    internal static byte[] Low(byte[] formId) => formId[..3];
 
     [Fact]
     public void AliasFieldsComeInTheVanillaOrder()

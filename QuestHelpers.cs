@@ -243,13 +243,9 @@ public static partial class Quests
             throw new ArgumentException($"{quest.EditorID} has no stage {es}: add it with Quests.Stage first.", nameof(endStage));
         // The scene's name and the topic and response names made below are new in the whole plugin, ignoring case,
         // as IdLock checks them (Round 7 K2).
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { editorId };
-        for (var i = 1; i <= list.Count; i++) names.UnionWith([$"{editorId}_Line{i:D2}", $"{editorId}_Line{i:D2}_Info"]);
-        if (mod.EnumerateMajorRecords().FirstOrDefault(r => r.EditorID != null && names.Contains(r.EditorID)) is { } taken)
-            throw new ArgumentException(
-                $"{mod.ModKey.FileName} already has a record named {GameData.Printable(taken.EditorID!)} ({taken.GetType().Name}), a name " +
-                $"Quests.Scene \"{GameData.Printable(editorId)}\" would give its scene or one of its lines (EditorIDs must differ even in " +
-                "case): pick another scene EditorID.", nameof(editorId));
+        var names = new List<string> { editorId };
+        for (var i = 1; i <= list.Count; i++) names.AddRange([$"{editorId}_Line{i:D2}", $"{editorId}_Line{i:D2}_Info"]);
+        CheckNewNames(mod, names, "Quests.Scene", editorId);
 
         var scene = new Scene(key ?? mod.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = editorId };
         if (formVersion is { } fv) scene.FormVersion = fv;
@@ -262,33 +258,7 @@ public static partial class Quests
         for (var i = 0; i < list.Count; i++)
         {
             scene.Phases.Add(new ScenePhase { Name = "", EditorWidth = 500 });
-            // EditorIDs (vanilla scene topics and lines have none) so IdLock can keep their FormIDs between builds.
-            var lineId = $"{editorId}_Line{i + 1:D2}";
-            var topic = new DialogTopic(mod.GetNextFormKey(), StarfieldRelease.Starfield)
-            {
-                EditorID = lineId,
-                Priority = 50f,
-                Quest = new FormLink<IQuestGetter>(quest.FormKey),
-                Category = DialogTopic.CategoryEnum.Scene,
-                Subtype = DialogTopic.SubtypeEnum.CustomScene,
-                SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
-            };
-            if (formVersion is { } tv) topic.FormVersion = tv;
-            var info = new DialogResponses(mod.GetNextFormKey(), StarfieldRelease.Starfield)
-            {
-                EditorID = lineId + "_Info",
-                Flags = new DialogResponseFlags(),                              // ENAM 0
-                SubtitlePriority = DialogResponses.SubtitlePriorityLevel.Low,   // INAM 1, as on every vanilla scene line
-            };
-            if (formVersion is { } iv) info.FormVersion = iv;
-            info.Responses.Add(new DialogResponse
-            {
-                Emotion = new FormLink<IKeywordGetter>(FormKey.None),           // TRDA starts FF FF FF FF in vanilla
-                ResponseText = Localized.For(mod, list[i].Text, text),          // NAM1
-            });
-            topic.Responses.Add(info);
-            topic.TopicInfoList = [new FormLink<IDialogResponsesGetter>(info.FormKey)];   // TIFL, null in a new topic
-            quest.DialogTopics.Add(topic);
+            var (topic, _) = SceneTopic(mod, quest, $"{editorId}_Line{i + 1:D2}", list[i].Text, text, formVersion);
             scene.Actions.Add(new DialogueSceneAction
             {
                 Name = "",
@@ -310,6 +280,53 @@ public static partial class Quests
         scene.Index = (uint)quest.Scenes.Count;
         quest.Scenes.Add(scene);
         return scene;
+    }
+
+    /// <summary>Refuses when the plugin already has a record named one of <paramref name="names"/>, ignoring case, as
+    /// IdLock checks them (Round 7 K2).</summary>
+    static void CheckNewNames(StarfieldMod mod, IEnumerable<string> names, string helper, string editorId)
+    {
+        var set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        if (mod.EnumerateMajorRecords().FirstOrDefault(r => r.EditorID != null && set.Contains(r.EditorID)) is { } taken)
+            throw new ArgumentException(
+                $"{mod.ModKey.FileName} already has a record named {GameData.Printable(taken.EditorID!)} ({taken.GetType().Name}), a name " +
+                $"{helper} \"{GameData.Printable(editorId)}\" would give its scene or one of its lines (EditorIDs must differ even in " +
+                "case): pick another scene EditorID.", nameof(editorId));
+    }
+
+    /// <summary>One line of a scene: a scene topic of <paramref name="quest"/> (DIAL, category Scene, subtype
+    /// CustomScene) named <paramref name="lineId"/>, holding one response (INFO) named <paramref name="lineId"/>_Info
+    /// with the text. Vanilla scene topics and lines have no EditorID; BuildKit gives them one so IdLock can keep their
+    /// FormIDs between builds.</summary>
+    static (DialogTopic Topic, DialogResponses Info) SceneTopic(StarfieldMod mod, Quest quest, string lineId, string said,
+        Func<string, TranslatedString>? text, ushort? formVersion)
+    {
+        var topic = new DialogTopic(mod.GetNextFormKey(), StarfieldRelease.Starfield)
+        {
+            EditorID = lineId,
+            Priority = 50f,
+            Quest = new FormLink<IQuestGetter>(quest.FormKey),
+            Category = DialogTopic.CategoryEnum.Scene,
+            Subtype = DialogTopic.SubtypeEnum.CustomScene,
+            SubtypeName = DialogTopic.SubtypeNameEnum.CustomScene,
+        };
+        if (formVersion is { } tv) topic.FormVersion = tv;
+        var info = new DialogResponses(mod.GetNextFormKey(), StarfieldRelease.Starfield)
+        {
+            EditorID = lineId + "_Info",
+            Flags = new DialogResponseFlags(),                              // ENAM 0
+            SubtitlePriority = DialogResponses.SubtitlePriorityLevel.Low,   // INAM 1, as on every vanilla scene line
+        };
+        if (formVersion is { } iv) info.FormVersion = iv;
+        info.Responses.Add(new DialogResponse
+        {
+            Emotion = new FormLink<IKeywordGetter>(FormKey.None),           // TRDA starts FF FF FF FF in vanilla
+            ResponseText = Localized.For(mod, said, text),                  // NAM1
+        });
+        topic.Responses.Add(info);
+        topic.TopicInfoList = [new FormLink<IDialogResponsesGetter>(info.FormKey)];   // TIFL, null in a new topic
+        quest.DialogTopics.Add(topic);
+        return (topic, info);
     }
 
     /// <summary>The scene actor behavior flags of the vanilla two-actor scenes (DNAM 0x11A: death end, combat end,
