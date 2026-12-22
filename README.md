@@ -670,6 +670,9 @@ and keep everything else as the game stores it:
   list records of its own; when you list only its overrides of another master's records, open it yourself first.
 - **Some texts are empty.** A string ID that is in none of the donor's tables, as on some of the game's armor, gives an
   empty text, and the build prints a note.
+- **A few texts are refused**, because Mutagen can't read them: a terminal's activate text (ATTX) and, since 0.10.2, the
+  name (FULL) of a CLFM, COBJ or LCRT record, and a name or a hull code (HULL) in the components of the record types whose
+  components Mutagen doesn't read. The game's own files have none of these.
 - Only the groups of the types you list are read. A record in a worldspace is refused, and so is a worldspace that holds
   records, as from every donor.
 

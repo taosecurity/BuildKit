@@ -323,6 +323,47 @@ public class LocalizedDonorTests
         Assert.Contains("BaseTerminal): its activate text (ATTX) is a string ID", Assert.Throws<InvalidOperationException>(() => Build(temp.Path, master, [entry])).Message);
     }
 
+    // Other texts that Mutagen has no property for: the name of three record types, and those in the components of a type whose
+    // components it doesn't read (PACK). It reads the components of a COBJ, so a name there is copied.
+    [Theory]
+    [InlineData("CLFM", null, "FULL", "name")]
+    [InlineData("COBJ", null, "FULL", "name")]
+    [InlineData("LCRT", null, "FULL", "name")]
+    [InlineData("PACK", "TESFullName_Component", "FULL", "name")]
+    [InlineData("PACK", "BGSSpaceshipHullCode_Component", "HULL", "hull code")]
+    [InlineData("COBJ", "TESFullName_Component", "FULL", null)]
+    public void ATextThatMutagenCantReadIsRefused(string type, string? component, string sig, string? refused)
+    {
+        using var temp = new TempDir();
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "localized master", localized: true);
+            b.MiscItems.AddNew("BaseMisc").Name = Localized.Text("Old lamp");   // string ID 1
+            _ = type switch
+            {
+                "CLFM" => b.Colors.AddNew("BaseRecord").FormKey,
+                "COBJ" => b.ConstructibleObjects.AddNew("BaseRecord").FormKey,
+                "LCRT" => b.LocationReferenceTypes.AddNew("BaseRecord").FormKey,
+                _ => b.Packages.AddNew("BaseRecord").FormKey,
+            };
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var master = Path.Combine(temp.Path, "Base.esm");
+        var entry = Entry(master, "BaseRecord");
+        Build(temp.Path, master, [entry]);   // without the text it copies
+        var raw = RawPlugin.Read(master);
+        var r = raw.Records().Single(r => r.Type == type);
+        var subs = r.Subrecords().ToList();
+        subs.InsertRange(1, component == null ? [(sig, BitConverter.GetBytes(1u))]
+            : [("BFCB", System.Text.Encoding.ASCII.GetBytes(component + "\0")), (sig, BitConverter.GetBytes(1u)), ("BFCE", [])]);
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(subs) });
+        raw.Write(master);
+        if (refused == null)
+            Assert.Equal("Old lamp\0"u8.ToArray(), Stored(Build(temp.Path, master, [entry]), "BaseRecord").Subrecords().Single(s => s.Sig == sig).Data);
+        else
+            Assert.Contains($"BaseRecord): its {refused} ({sig}) is a string ID that Mutagen can't read", Assert.Throws<InvalidOperationException>(() => Build(temp.Path, master, [entry])).Message);
+    }
+
     // A copy keeps the master's record header, so a header field the builder set isn't a reason to stop.
     [Theory]
     [InlineData("BaseLamp", false)]

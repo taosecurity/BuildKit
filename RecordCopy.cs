@@ -519,18 +519,16 @@ public static partial class RecordCopy
                     if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var raw = d.Subrecords();
-                // A text field that Mutagen 0.55.0 doesn't read. Starfield.esm and its DLCs have none, and none of the 173 plugins
-                // checked for 0.10.1 has the others in xEdit's definitions (FULL in CLFM, COBJ and LCRT).
-                if (tables != null && d.Type == "TERM" && raw.Any(s => s.Sig == "ATTX"))
-                    throw new InvalidOperationException($"{name}: its activate text (ATTX) is a string ID that Mutagen can't read, so a copy would show wrong text; change this terminal in the Creation Kit or xEdit");
-                var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), o.Subrecords(), tables, name, donorName, notes);
-                // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unread = plan.Snapshots[c.FormKey].GetType().GetProperty("Components")?.PropertyType != typeof(Noggog.ExtendedList<AComponent>);
                 IEnumerable<(string Place, string Sig, byte[] Data)> InPlaces(IEnumerable<(string Sig, byte[] Data)> subs)
                 {
                     var place = new Place(d.Type, unread);
                     foreach (var (sig, data) in subs) yield return (place.Of(sig, data), sig, data);
                 }
+                if (tables != null && InPlaces(raw).Select(s => (s.Sig, What: UnreadText(s.Place, s.Sig))).FirstOrDefault(t => t.What != null) is { What: not null } text)
+                    throw new InvalidOperationException($"{name}: its {text.What} ({text.Sig}) is a string ID that Mutagen can't read, so a copy would show wrong text; change this record in the Creation Kit or xEdit");
+                var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), o.Subrecords(), tables, name, donorName, notes);
+                // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unlisted = new Dictionary<uint, uint?>();
                 var unlistedLinks = new Dictionary<uint, FormKey>();
                 foreach (var (place, sig, data) in InPlaces(ds))
@@ -964,6 +962,18 @@ public static partial class RecordCopy
         }
         return false;
     }
+
+    // What the text is that Mutagen 0.55.0 can't read there, or null: a copy from a localized donor would keep its string ID.
+    // By xEdit's definitions these are all. Starfield.esm and its DLCs have none, and neither has any of the 173 plugins checked for
+    // 0.10.1 a name in CLFM, COBJ or LCRT.
+    static string? UnreadText(string place, string sig) => (place, sig) switch
+    {
+        ("TERM", "ATTX") => "activate text",
+        ("CLFM" or "COBJ" or "LCRT", "FULL") => "name",
+        (_, "FULL") when place.StartsWith("unread ") => "name",
+        (_, "HULL") when place.StartsWith("unread ") => "hull code",
+        _ => null,
+    };
 
     // The fields with links that BuildKit can't renumber: Mutagen doesn't read them on these types, and their layout varies
     // with what they hold. A copy that would have to change a number in one is refused.

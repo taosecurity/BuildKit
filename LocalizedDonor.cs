@@ -3,7 +3,7 @@
 // where a text is. RecordCopy.Splice puts the text there as Mutagen writes it (in English), but only where the donor's
 // string tables give that text for the ID the donor stores: a text of three letters is 4 bytes too, and so are a count and a
 // FormID. Every copy from such a donor is read back from the finished plugin, so a text that was missed stops the build
-// where Mutagen reads that field (Splice refuses a terminal's ATTX, which it doesn't).
+// where Mutagen reads that field (Splice refuses the texts it doesn't, UnreadText).
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
