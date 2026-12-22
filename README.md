@@ -571,8 +571,8 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
 - A destructible object's DSDL, and the curve tables in its DAMC.
 - A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
 - In the planet content properties of PKIN, PCBN, PCCN and LVLP records: UNAM, NAM5, NAM6 and NAM7.
-- A placed object's Ship Arrival target (XSAD), and the items in a legendary item's cost lists (FNAM, KNAM and JNAM)
-  (since 0.10.1).
+- A placed object's Ship Arrival target (XSAD), the items in a legendary item's cost lists (FNAM, KNAM and JNAM), and
+  the links in an NPC's race overrides (ONA2), such as its unarmed weapon (since 0.10.1).
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
@@ -599,8 +599,8 @@ and keep everything else as the game stores it:
 - **Name the master in `masters`.** A donor's own records are copied only when `masters` lists the donor, because your
   plugin then needs it as a master. The list is every master the copied records may link into, so for a donor that has
   masters of its own, list those you link to as well.
-- **The donor may be localized**, as Starfield.esm is. Its string tables must be beside it (a `Strings` folder or its
-  Localization `.ba2`), which they are in the game's Data folder. Your plugin must not be localized.
+- **The donor may be localized**, as Starfield.esm is. Its English string tables must be beside it (a `Strings` folder or
+  its Localization `.ba2`), which they are in the game's Data folder. Your plugin must not be localized.
 - **The text is English only.** A copy holds the donor's English text in its own fields, and players of every language
   see that text for the records you copied.
 - **A later plugin's change.** The build stops when a plugin you opened in `game` after the donor also holds the record,

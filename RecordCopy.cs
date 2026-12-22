@@ -201,8 +201,8 @@ public static partial class RecordCopy
             throw new InvalidOperationException($"{donorName} is localized (its text is string IDs into its own .strings files); records can be copied as new only from an unlocalized plugin");
         if (mod.UsingLocalization)
             throw new InvalidOperationException($"{mod.ModKey.FileName} is localized; records can be copied only into an unlocalized plugin (Plugin.New with localized: false)");
-        if (donor.UsingLocalization && StringTables(donorPath).Empty)
-            throw new InvalidOperationException($"{donorName} is localized, and its string tables aren't beside it (a Strings folder, or its Localization .ba2); copy from the {donorName} in the game's Data folder");
+        if (donor.UsingLocalization && !HasEnglish(StringTables(donorPath)))
+            throw new InvalidOperationException($"{donorName} is localized, and its English string tables aren't beside it (a Strings folder, or its Localization .ba2); copy from the {donorName} in the game's Data folder");
         var allowed = (masters ?? donorMasters).ToHashSet();
         var dup = list.GroupBy(e => e.FormKey).FirstOrDefault(g => g.Count() > 1);
         if (dup != null) throw new InvalidOperationException($"{dup.Key} is listed twice");
@@ -574,9 +574,9 @@ public static partial class RecordCopy
                     result.Add((sig, data));
                     asMutagen.Add((sig, data));
                 }
-                // A new copy with a declared subrecord always goes through the comparison: declaring is how the builder
-                // takes Mutagen's version of a subrecord the two checks above and below stopped on.
-                var unchanged = now.TryGetValue(c.FormKey, out var current) && !(c.IsNew && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
+                // A new copy, or one from a localized donor, with a declared subrecord always goes through the comparison:
+                // declaring is how the builder takes Mutagen's version of a subrecord the checks above and below stopped on.
+                var unchanged = now.TryGetValue(c.FormKey, out var current) && !((c.IsNew || tables != null) && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
                 if (unchanged)
                 {
                     // Unchanged since the copy: the donor's subrecords with their links renumbered. Mutagen's write of the
@@ -765,18 +765,34 @@ public static partial class RecordCopy
     // reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
     // topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table), a
     // weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, and planet content properties: UNAM (a global)
-    // and NAM5 to NAM7 (curve tables), a placed object's Ship Arrival target (XSAD), and the items of a legendary item's
+    // and NAM5 to NAM7 (curve tables), a placed object's Ship Arrival target (XSAD), an NPC's race overrides (ONA2, IsRaceOverrideLink), and the items of a legendary item's
     // costs (FNAM, KNAM and JNAM; 12 bytes an entry: rank slot, count, item). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
-    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5, XSAD, the legendary item costs) come from xEdit's definitions.
+    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5, XSAD, ONA2, the legendary item costs) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
         ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL") => at == 0,
         ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
         ("WTHR", "HNAM") => at % 4 == 0,
+        ("NPC_", "ONA2") => IsRaceOverrideLink(data, at),
         (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM") => at % 12 == 8,
         _ => false,
     };
+
+    // An NPC's race overrides: a flags field, then only the parts whose flag is set, in this order: size (1 byte), movement
+    // (16), flight (4), unarmed weapon (8), race flags (16), bleedout (24), general (106), electromagnetic (29). Every ONA2
+    // in Starfield.esm and seven other plugins (381) has the length this gives. The links are the weapon, and in the general
+    // part the material, each of two sounds' condition and form, the explosion, the debris and the impact data set.
+    static bool IsRaceOverrideLink(byte[] data, int at)
+    {
+        if (data.Length < 4) return false;
+        var flags = U32(data, 0);
+        int Size(int part, int size) => (flags >> part & 1) != 0 ? size : 0;
+        var weapon = 4 + Size(0, 1) + Size(1, 16) + Size(2, 4);
+        var general = weapon + Size(3, 8) + Size(4, 16) + Size(5, 24);
+        return Size(3, 8) > 0 && at == weapon + 4
+            || Size(6, 106) > 0 && at - general is 0 or 36 or 40 or 76 or 80 or 84 or 88 or 92;
+    }
 
     // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
     // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.

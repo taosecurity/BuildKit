@@ -195,8 +195,12 @@ public class LocalizedDonorTests
         // The worldspace's own copy would bring the cells in it.
         Assert.Contains("is a worldspace with records in it in Base.esm", Refused(temp.Path, master, Entry(master, "BaseWorld"), [Base]).Message);
 
+        // Tables in other languages only would give every copy blank text.
+        foreach (var english in Directory.GetFiles(Path.Combine(temp.Path, "Strings"), "*_en.*")) File.Delete(english);
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(temp.Path, "Strings"), "Base_de.*"));
+        Assert.Contains("Base.esm is localized, and its English string tables aren't beside it", Refused(temp.Path, master, lamp, [Base]).Message);
         Directory.Delete(Path.Combine(temp.Path, "Strings"), true);
-        Assert.Contains("Base.esm is localized, and its string tables aren't beside it", Refused(temp.Path, master, lamp, [Base]).Message);
+        Assert.Contains("Base.esm is localized, and its English string tables aren't beside it", Refused(temp.Path, master, lamp, [Base]).Message);
     }
 
     /// <summary>Later.esm: a partial form of BaseCell with a placed object of its own, as the game's DLCs store a master's
@@ -236,6 +240,48 @@ public class LocalizedDonorTests
         var message = Refused(temp.Path, master, cell, [Base], "Later.esm").Message;
         Assert.Contains("BaseCell) is also in Later.esm, which you opened after Base.esm, as a partial form with only its FULL", message);
         Assert.DoesNotContain("Copy the record from", message);
+    }
+
+    // The item's value is the same number as the FormID the master stores for its keyword, so it's renumbered with the
+    // keyword. The message says to declare DATA, and that must work for a copy the builder didn't change.
+    [Fact]
+    public void DeclaringWhatTheReadBackNamesWorksForAnUnchangedCopy()
+    {
+        using var temp = new TempDir();
+        var other = ModKey.FromFileName("Other.esm");
+        using (var game = new GameData(temp.Path))
+        {
+            var o = Plugin.New("Other.esm", PluginStyle.Full, "test", "other");
+            o.Globals.AddNew("OtherGlobal");
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("Other.esm");
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "localized master", localized: true);
+            var keyword = b.Keywords.AddNew("BaseKeyword");
+            var item = b.MiscItems.AddNew("BaseItem");
+            item.Name = Localized.Text("Old brass lamp");
+            item.Keywords = [keyword.ToLink<IKeywordGetter>()];
+            item.Value = (int)(0x01000000 | keyword.FormKey.ID);
+            PluginWriter.Write(b, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [other] });
+        }
+        var master = Path.Combine(temp.Path, "Base.esm");
+        var stored = Stored(master, "BaseItem");
+        var entry = new CopyRecord(new FormKey(Base, stored.FormId & 0xFFFFFF), "MISC", "BaseItem");
+        string Copied(bool declare)
+        {
+            using var game = new GameData(temp.Path);
+            game.Open("Other.esm");
+            var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+            var plan = RecordCopy.Override(mod, game, master, [entry], [Base, other]);
+            if (declare) plan.Declare(entry.FormKey, "DATA");
+            return PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), game, new WriteOptions { GapCheck = false, Masters = [Base, other] });
+        }
+        Assert.Contains("to take Mutagen's version of them: DATA", Assert.Throws<InvalidOperationException>(() => Copied(false)).Message);
+        var ours = Stored(Copied(true), "BaseItem").Subrecords();
+        Assert.Equal(stored.Subrecords().Single(s => s.Sig == "DATA").Data, ours.Single(s => s.Sig == "DATA").Data);
+        Assert.Equal(BitConverter.ToUInt32(stored.Subrecords().Single(s => s.Sig == "KWDA").Data) & 0xFFFFFF, BitConverter.ToUInt32(ours.Single(s => s.Sig == "KWDA").Data));
     }
 
     [Fact]

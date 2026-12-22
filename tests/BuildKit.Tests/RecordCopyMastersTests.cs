@@ -163,8 +163,8 @@ public class RecordCopyMastersTests(RecordCopyMastersFixture f) : IClassFixture<
     }
 }
 
-// Two more links Mutagen keeps as plain bytes: a placed object's Ship Arrival target (XSAD) and the items of a legendary
-// item's costs (FNAM, KNAM, JNAM; 12 bytes an entry: rank slot, count, item). The donor lists A.esm and B.esm, so B's
+// More links Mutagen keeps as plain bytes: a placed object's Ship Arrival target (XSAD), the items of a legendary
+// item's costs (FNAM, KNAM, JNAM; 12 bytes an entry: rank slot, count, item), and an NPC's race overrides (ONA2). The donor lists A.esm and B.esm, so B's
 // records are 01xxxxxx there; the plugin being built lists B.esm first, so they must come out as 00xxxxxx.
 public class RecordCopyMastersPlainByteTests
 {
@@ -278,5 +278,69 @@ public class RecordCopyMastersPlainByteTests
         Assert.Equal(f.Marker.ID, FirstLink(path, "LGDI", "KNAM", 8));
         Assert.Equal(0x01000800u, FirstLink(path, "LGDI", "JNAM", 8));   // A is listed second now
         Assert.Equal(25u, FirstLink(path, "LGDI", "FNAM", 4));   // the count beside it is left alone
+    }
+
+    // Race overrides: a flags field, then only the parts whose flag is set: size (1 byte), movement (16), flight (4), unarmed
+    // weapon (8, the weapon in the last 4), race flags (16), bleedout (24), general (106) and electromagnetic (29).
+    static (byte[] Data, int[] Links) RaceOverrides(uint flags, uint link)
+    {
+        int[] sizes = [1, 16, 4, 8, 16, 24, 106, 29];
+        var data = new List<byte>(BitConverter.GetBytes(flags));
+        var links = new List<int>();
+        for (var part = 0; part < sizes.Length; part++)
+        {
+            if ((flags >> part & 1) == 0) continue;
+            // General: the material, two sounds (two 16-byte IDs, a condition and a sound form each), explosion, debris, impact.
+            foreach (var at in part switch { 3 => new[] { 4 }, 6 => [0, 36, 40, 76, 80, 84, 88, 92], _ => [] }) links.Add(data.Count + at);
+            data.AddRange(new byte[sizes[part]]);
+        }
+        var bytes = data.ToArray();
+        foreach (var at in links) BitConverter.GetBytes(link).CopyTo(bytes, at);
+        return (bytes, links.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0xFFu, false)]
+    [InlineData(0xCDu, false)]
+    [InlineData(0x48u, false)]
+    [InlineData(0x07u, false)]
+    [InlineData(0xDFu, true)]
+    public void RaceOverrideLinksFollowTheMastersOrder(uint flags, bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey weapon, npc;
+        using (var game = new GameData(temp.Path))
+        {
+            var a = Plugin.New("A.esm", PluginStyle.Full, "test", "a");
+            a.Globals.AddNew("AGlobal");
+            PluginWriter.Write(a, temp.Path, game, NoGap);
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            (weapon, npc) = (b.Weapons.AddNew("BClaws").FormKey, b.Npcs.AddNew("BNpc").FormKey);
+            PluginWriter.Write(b, temp.Path, game, NoGap);
+        }
+        ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm");
+        var (theirs, links) = RaceOverrides(flags, 0x01000000 | weapon.ID);
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("A.esm");
+            var donor = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var copy = game.Open("B.esm").Npcs.Single().DeepCopy();
+            copy.ONA2 = theirs;
+            donor.Npcs.Add(copy);
+            PluginWriter.Write(donor, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [am, bm] });
+        }
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        Assert.Equal(theirs, Stored(donorPath, "NPC_", "ONA2"));
+        using (var game = new GameData(temp.Path))
+        {
+            var mod = NewMod();
+            var record = new CopyRecord(npc, "NPC_", "BNpc");
+            if (asNew) RecordCopy.AsNew(mod, game, donorPath, [(record, "MyNpc")]);
+            else RecordCopy.Override(mod, game, donorPath, [record]);
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [bm, am] });
+            var expected = (byte[])theirs.Clone();
+            foreach (var at in links) BitConverter.GetBytes(weapon.ID).CopyTo(expected, at);
+            Assert.Equal(expected, Stored(path, "NPC_", "ONA2"));
+        }
     }
 }

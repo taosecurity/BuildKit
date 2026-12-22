@@ -29,7 +29,7 @@ To update a builder, change the BuildKit package version to 0.10.1 and rebuild.
 
 ### Fixed
 
-- `RecordCopy.Override` now renumbers a placed object's Ship Arrival target (XSAD), and `Override` and `RecordCopy.AsNew` renumber the items in a legendary item's cost lists (FNAM, KNAM and JNAM), when your plugin lists a master at another place than the donor does. Before, such a link kept the donor's number and pointed at the wrong record, with no message.
+- `RecordCopy.Override` now renumbers a placed object's Ship Arrival target (XSAD), and `Override` and `RecordCopy.AsNew` renumber the items in a legendary item's cost lists (FNAM, KNAM and JNAM) and the links in an NPC's race overrides (ONA2, such as its unarmed weapon), when your plugin lists a master at another place than the donor does. Before, such a link kept the donor's number and pointed at the wrong record, with no message.
 
 ## 0.10.0 (2026-12-22)
 

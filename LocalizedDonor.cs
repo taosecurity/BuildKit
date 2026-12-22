@@ -75,6 +75,10 @@ public static partial class RecordCopy
     static StringsFolderLookupOverlay StringTables(string path) => StringsFolderLookupOverlay.TypicalFactory(GameRelease.Starfield,
         ModKey.FromFileName(Path.GetFileName(path)), Path.GetDirectoryName(Path.GetFullPath(path))!, null);
 
+    // The copies' text is the donor's English one.
+    static bool HasEnglish(StringsFolderLookupOverlay tables) =>
+        new[] { StringsSource.Normal, StringsSource.DL, StringsSource.IL }.Any(s => tables.AvailableLanguages(s).Contains(Language.English));
+
     // A localized donor's subrecords with the text in place of each string ID. before is Mutagen's write of the copy as it was
     // before the builder's changes: the text is taken from the subrecord of the same type and place there.
     static List<(string Sig, byte[] Data)> WithText(List<(string Sig, byte[] Data)> donor, List<(string Sig, byte[] Data)> before,
