@@ -195,6 +195,22 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    // The message says to declare the field to copy the record without it. Where no number has to change, the donor's stays.
+    [Fact]
+    public void DeclaredFieldThatCannotBeRenumberedIsLeftOut()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        var (trials, _) = Read();
+        foreach (var name in new[] { "CELL VMAD objects", "CONT OBTE OBTF OBTS", "NAVI NVMI", "AACT BGSStoredTraversals_Component STRD" })
+        {
+            var trial = trials.First(t => t.Name.StartsWith(name));
+            var rest = trial.Subrecords.Where((_, i) => i != trial.Link).Select(s => s.Sig);
+            Assert.Equal($"other subrecords: {string.Join(" ", rest.Prepend("EDID"))}", Assert.Single(Copy(masters.Path, version, [trial], "declared")));
+            Assert.Null(Assert.Single(Copy(masters.Path, version, [trial], "declared same order")));
+        }
+    }
+
     // An alias number or a package data index in a condition is no record, on every type and in every component that has
     // conditions. GetValue's actor value (14) is a record there too, as Mutagen has it, and a small one is common.
     [Theory]
@@ -508,10 +524,12 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
                     record.EditorID = "Changed" + record.EditorID;
                     if (mode == "changed") plan.Declare(record.FormKey, "EDID");
                 }
+            if (mode.StartsWith("declared"))
+                for (var i = 0; i < trials.Count; i++) plan.Declare(Key(FirstRecord + (uint)i), trials[i].Subrecords[trials[i].Link].Sig);
         }
         var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = mode switch
         {
-            "same order" => [am, bm],
+            "same order" or "declared same order" => [am, bm],
             "donor in its place" => [am, bm, dm],
             "donor moved" => [am, bm, cm, dm],
             _ => [bm, am],
@@ -526,7 +544,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
                 return copy.Skip(1).Zip(whole).Where(s => !s.First.Data.AsSpan().SequenceEqual(s.Second.Data)).Select(s => $"wrong: {s.First.Sig} is {Convert.ToHexString(s.First.Data)}, not {Convert.ToHexString(s.Second.Data)}").FirstOrDefault();
             var (from, to) = (t.Subrecords[t.Link].Data, copy[1 + t.Link].Data);
             var expected = (byte[])from.Clone();
-            if (mode != "same order" && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = 0;
+            if (!mode.EndsWith("same order") && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = 0;
             if (to.AsSpan().SequenceEqual(expected)) return null;
             if (to.Length != from.Length) return $"wrong: {to.Length} bytes for {from.Length}";
             return $"wrong at {string.Join(", ", Enumerable.Range(0, to.Length).Where(i => to[i] != expected[i]).Select(i => t.Places.Contains(i - 3) ? $"{i - 3}" : $"{i} (no link)").Take(12))}";

@@ -686,7 +686,7 @@ public class RecordCopyMastersPlainByteTests
     }
 
     // The parameters that hold a record, by Mutagen's classes, and the three functions it knows none for.
-    static List<(uint Function, int At)> RecordParameters()
+    internal static List<(uint Function, int At)> RecordParameters()
     {
         var all = new List<(uint, int)> { (479, 12), (961, 12), (967, 12) };
         foreach (var function in Enum.GetValues<Condition.Function>())

@@ -559,11 +559,13 @@ public static partial class RecordCopy
                 var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
                 var donorRecords = new FormKey(ModKey.FromFileName(donorName), 0);
                 var ownMoved = ourForms(donorRecords) != forms(donorRecords);
-                foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig) && !declared.Contains(s.Sig)))
+                var leftOut = new HashSet<string>();   // declared, as the message below says
+                foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig)))
                 {
                     var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
                     var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
                     if (!inMaster && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
+                    if (declared.Contains(sig)) { leftOut.Add(sig); continue; }
                     throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds links that Mutagen doesn't read here and BuildKit can't renumber, and {outName} stores them otherwise than {donorName}: " +
                         (c.IsNew ? "leave this record out" : $"name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}{(inMaster ? "" : $", and {donorName} after them")})") +
                         $", or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
@@ -616,6 +618,7 @@ public static partial class RecordCopy
                             notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
                     result.Add((sig, data));
                 }
+                void NoteLost(string sig) => notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
                 // A new copy, or one from a localized donor, with a declared subrecord always goes through the comparison:
                 // declaring is how the builder takes Mutagen's version of a subrecord the checks above and below stopped on.
                 var unchanged = now.TryGetValue(c.FormKey, out var current) && !((c.IsNew || tables != null) && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
@@ -631,14 +634,15 @@ public static partial class RecordCopy
                                 throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} is declared, but it has the same bytes as in {donorName}, and {U32(data, s):X8} in it is {donorName}'s FormID of {unlistedLinks[U32(data, s)]}, " +
                                     $"which {outName} stores as {t:X8}. BuildKit can't tell which record you mean. If you didn't change {GameData.Printable(sig)}, don't declare it, and BuildKit changes the number for you. " +
                                     $"If you set your own record there, name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}), and set your record's FormID as {outName} stores it then");
-                    foreach (var (sig, data) in ds) Keep(sig, data);
+                    foreach (var (sig, data) in ds)
+                        if (leftOut.Contains(sig)) NoteLost(sig);
+                        else Keep(sig, data);
                 }
                 else
                 {
                     if ((d.Flags & ~RawRecord.Compressed) != (o.Flags & ~RawRecord.Compressed))
                         throw new InvalidOperationException($"{name}: record flags are {d.Flags:X8} in {donorName} and {o.Flags:X8} in Mutagen's write; a copy keeps the donor's record flags");
                     var mine = o.Subrecords();
-                    void NoteLost(string sig) => notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
                     // What Mutagen should write for the donor's subrecords: their links renumbered for this master order. Mutagen
                     // writes the links it doesn't list as the donor has them, so those are renumbered after the comparison.
                     var stored = InPlaces(ds).Select(s => (s.Sig, Data: Renumbered(s.Place, s.Sig, s.Data, renumber, null))).ToList();
