@@ -1247,6 +1247,42 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(replace ? 1 : 2, Sigs(Write()).Count(s => s == "MUID"));
     }
 
+    // An effect the builder made itself, with a MUID but no EFIF, doesn't work in the game either.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEffectAddedToACopiedSpellGetsItsEfif(bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey effect, spell;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            effect = b.MagicEffects.AddNew("BaseEffect").FormKey;
+            var s = b.Spells.AddNew("BaseSpell"); spell = s.FormKey;
+            s.Effects.Add(Effects.New(effect.ToLink<IMagicEffectGetter>(), 1));
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Spells.Add(game.Open("Base.esm").Spells.Single().DeepCopy());
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        var mod = NewMod();
+        var (donor, entry) = (Path.Combine(temp.Path, "Donor.esm"), new CopyRecord(spell, "SPEL", "BaseSpell"));
+        var plan = asNew ? RecordCopy.AsNew(mod, data, donor, [(entry, "BejSpell")]) : RecordCopy.Override(mod, data, donor, [entry]);
+        var copy = mod.Spells.Single();
+        copy.Effects.Add(new Effect { BaseEffect = effect.ToNullableLink<IMagicEffectGetter>(), Data = new EffectData { Magnitude = 2 }, MUID = 2 });
+        foreach (var sig in new[] { "EFID", "EFIT", "MUID" }) plan.Declare(copy.FormKey, sig);
+        string Write() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck);
+        Assert.Contains("EFIF", Assert.Throws<InvalidOperationException>(Write).Message);
+        plan.Declare(copy.FormKey, "EFIF");
+        Assert.Equal(2, RawPlugin.Read(Write()).Records().Single(r => r.Type == "SPEL").Subrecords().Count(s => s.Sig == "EFIF"));
+    }
+
     // Mutagen has no field for these, so its write leaves them out: a changed copy keeps the donor's (since 0.10.1).
     [Theory]
     [InlineData("IPCT", "NAM2")]
