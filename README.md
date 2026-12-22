@@ -610,8 +610,8 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   keyword of a condition that runs on a linked reference (CTDA), the traversals of a placed object or cell (XTV2), a
   reference in an NPC's RDSA, the last link in a projectile's PROD, the second filter of a display case (DCSD), the
   pattern swaps of a surface tree after the first (DAT2), and the worldspace in a location's ACEC and RCEC.
-- Since 0.10.2, fields that Mutagen has on other record types but not on these: conditions of LGDI, PMFT, SECH, TERM and
-  WTHS records, DSTD and DAMC of AMMO, DOOR, NPC_, TERM and WEAP, PTT2 of AOPF, BMMO, HAZD, LVLI, LVLP, PROJ, SECH, STMP
+- Since 0.10.2, fields that Mutagen has on other record types but not on these: conditions of PMFT, SECH, TERM and WTHS
+  records, DSTD and DAMC of AMMO, DOOR, NPC_, TERM and WEAP, PTT2 of AOPF, BMMO, HAZD, LVLI, LVLP, PROJ, SECH, STMP
   and STND, APPR of a race, KWDA of PCMT, INOA and INOM of a topic, RCUN of a location, ENAM of a surface tree, and the
   sounds ACSH and ALSH of a terminal, ECHL of SECH, WED0 of a star and WSLD of a weather.
 

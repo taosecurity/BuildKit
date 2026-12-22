@@ -98,8 +98,10 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         return LinkFields.Table.Split('\n').Where(l => l.Contains(" +components")).Select(l => l[..4]).Where(t => !NoSuchType.Contains(t) && !with.Contains(t)).ToList();
     }
 
+    internal static bool CantBeNew(string type) => Placed.Contains(type) || type is "CELL" or "WRLD";
+
     static string? TypeStop(string type, string mode) =>
-        mode == "new" && (Placed.Contains(type) || type is "CELL" or "WRLD") ? "can't be copied as new records"
+        mode == "new" && CantBeNew(type) ? "can't be copied as new records"
         : type == "NAVM" ? "Unknown major record type"
         : NoSuchType.Contains(type) ? "isn't in Donor.esm" : null;
 
@@ -173,7 +175,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     const uint Target = 0x01000800, FirstRecord = 0x01000900, Parent = 0x01000801, Topic = 0x01000802;
 
     /// <summary>A record to copy: the subrecords after its EditorID, which of them has the links, and their places in it.</summary>
-    internal sealed record Trial(string Type, string Name, List<(string Sig, byte[] Data)> Subrecords, int Link, List<int> Places);
+    internal sealed record Trial(string Type, string Name, List<(string Sig, byte[] Data)> Subrecords, int Link, List<int> Places, List<(string Sig, byte[] Data)>? Expected = null);
 
     // ---- the table ----
 
@@ -210,6 +212,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     static readonly Dictionary<string, string> Always = new()
     {
         ["AOPS"] = "ANAM:44",
+        ["BOOK"] = "DATA:8 DNAM:17",   // Mutagen reads what DNAM teaches only beside DATA
         ["CLFM"] = "CNAM:4 FNAM:4",
         ["INNR"] = "UNAM:4",
         ["NOTE"] = "DNAM=01",
@@ -228,6 +231,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     {
         ["TMLM ISIZ ITXT TNAM"] = "ISIZ=01000000 ITXT:1 ISTX:1 ISET=0100000000000000 ITID:2 TNAM@",   // a menu
         ["TMLM ISIZ ITXT BNAM"] = "ISIZ=01000000 ITXT:1 ISTX:1 ISET=0500000000000000 ITID:2 BNAM@",   // a data slate
+        ["LGDI CITC CTDA"] = "LNAM:8 CITC=01000000 CTDA#",   // the conditions of one entry
         // Three groups of a race start with these two markers; the head parts are in the last.
         ["FSTS DATA"] = "XCNT=0200000002000000020000000200000002000000 DATA#",
         ["AMBS ASAS ASAE"] = "ASAS=01000000 ASAE#",
@@ -446,11 +450,11 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         else
         {
             var plan = RecordCopy.Override(mod, game, donorPath, list);
-            if (mode == "changed")
+            if (mode is "changed" or "undeclared")
                 foreach (var record in mod.EnumerateMajorRecords().Where(r => r.EditorID!.StartsWith("Record")).ToList())
                 {
                     record.EditorID = "Changed" + record.EditorID;
-                    plan.Declare(record.FormKey, "EDID");
+                    if (mode == "changed") plan.Declare(record.FormKey, "EDID");
                 }
         }
         var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = mode == "same order" ? [am, bm] : [bm, am] });
@@ -460,6 +464,8 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         {
             var copy = copies[mode switch { "new" => "New", "changed" => "Changed", _ => "" } + "Record" + i];
             if (!copy.Skip(1).Select(s => s.Sig).SequenceEqual(t.Subrecords.Select(s => s.Sig))) return $"other subrecords: {string.Join(" ", copy.Select(s => s.Sig))}";
+            if (t.Expected is { } whole)
+                return copy.Skip(1).Zip(whole).Where(s => !s.First.Data.AsSpan().SequenceEqual(s.Second.Data)).Select(s => $"wrong: {s.First.Sig} is {Convert.ToHexString(s.First.Data)}, not {Convert.ToHexString(s.Second.Data)}").FirstOrDefault();
             var (from, to) = (t.Subrecords[t.Link].Data, copy[1 + t.Link].Data);
             var expected = (byte[])from.Clone();
             if (mode != "same order") foreach (var place in t.Places) expected[place + 3] = 0;

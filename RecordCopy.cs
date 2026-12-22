@@ -874,7 +874,9 @@ public static partial class RecordCopy
     // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
     // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
     // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields, the package lists, XATR, XLMS and the
-    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks place by place.
+    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks place by place. A place that Mutagen
+    // does list must not be here: it stops a changed or new copy that is right. RecordCopyWrittenTests checks that with whole records,
+    // because Mutagen misses some links only in a record that lacks another field.
     static bool UnlistedLinkSits(string place, string sig, byte[] data, int at) => (place, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
@@ -888,10 +890,8 @@ public static partial class RecordCopy
         ("LVLI" or "NPC_" or "TERM", "SNBH" or "DEFL") or ("MISC", "SNTP" or "SNBH") or ("PDCL", "SNTP" or "DEFL") => at == 0,
         ("REFR", "XVL2") => at is 0 or 4,
         ("REFR", "XSL1") => IsSnapLink(data, at),
-        // One link among other values: a book's perk, spell or actor value (when its flags say it teaches one), an enchantment's
-        // base and worn restrictions, a projectile's PROD, a reference of an NPC (RDSA, 80 bytes an entry), the traversals of a
-        // cell or placed object, and the worldspace of two of a location's lists.
-        ("BOOK", "DNAM") => at == 1 && (data[0] & 0x15) != 0,
+        // One link among other values: an enchantment's base and worn restrictions, a projectile's PROD, a reference of an NPC
+        // (RDSA, 80 bytes an entry), the traversals of a cell or placed object, and the worldspace of two of a location's lists.
         ("ENCH", "ENIT") => at is 19 or 23,
         ("PROJ", "PROD") => at == 77,
         ("NPC_", "RDSA") => at % 80 == 60,
@@ -905,7 +905,7 @@ public static partial class RecordCopy
         ("AMMO" or "DOOR" or "NPC_" or "TERM" or "WEAP", "DAMC") => at % 12 is 0 or 8,
         ("SCEN", "ALLA") => at == 0 && U32(data, 0) >= FirstModId,
         (_, "PLDT" or "PLVD") => at == 4 && U32(data, 0) == 16,
-        (_, "CTDA") => IsParameterLink(data, at) || (place.StartsWith("unread ") || place is "LGDI" or "PMFT" or "SECH" or "TERM" or "WTHS") && IsConditionLink(data, at),
+        (_, "CTDA") => IsParameterLink(data, at) || (place.StartsWith("unread ") || place is "PMFT" or "SECH" or "TERM" or "WTHS") && IsConditionLink(data, at),
         ("BGSDisplayCase", "DCSD") => at % 16 == 4,
         ("unread BGSDisplayCase", "DCSD") => at % 16 is 0 or 4,
         ("SurfaceTreePatternSwapInfo_Component", "DAT2") => at > 4 && at % 9 == 4,   // Mutagen has the first
