@@ -69,7 +69,7 @@ public static class GameplayOptions
     /// <summary>An empty row description (VOVS). On a localized plugin it is a text with no language, which Mutagen writes
     /// as string ID 0, as Bethesda's own localized options store it (SFBGS00D); before 0.10.0 it was the ID of an empty
     /// string.</summary>
-    static TranslatedString NoText(StarfieldMod mod) => mod.UsingLocalization ? new TranslatedString(Language.English) : "";
+    internal static TranslatedString NoText(StarfieldMod mod) => mod.UsingLocalization ? new TranslatedString(Language.English) : "";
 
     /// <summary>The line a multi-choice or number option's description ends with:
     /// "&lt;label&gt;: Default value of this option.", with the label in the same font tag as <see cref="DefaultNote(bool)"/>.</summary>
