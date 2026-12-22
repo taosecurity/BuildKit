@@ -74,6 +74,18 @@ public sealed class WriteOptions
     /// quest with no dialogue (a group it doesn't write), so xEdit and `sf-mod-check clean` see a count 1 too high
     /// per such quest. The game ignores the count, so only the header's 4 bytes change.</summary>
     public bool XEditRecordCount { get; init; } = true;
+    /// <summary>What to do with text that may not fit on the screen: the plugin's own Aid item descriptions and message
+    /// boxes (since 0.10.1; <see cref="BuildKit.TextFit"/>). Warn prints a line for each and builds; Stop throws before
+    /// anything is written.</summary>
+    public TextFitMode TextFit { get; init; } = TextFitMode.Warn;
+    /// <summary>The most characters an Aid item's description may have. 140 fits the card shown when the player aims at
+    /// the item in the world (seen at 2560x1440).</summary>
+    public int AidDescriptionLimit { get; init; } = 140;
+    /// <summary>The characters to a line in a message box, for the estimate (52, seen at 2560x1440).</summary>
+    public int MessageBoxColumns { get; init; } = 52;
+    /// <summary>The most rows a message box may have, its estimated text lines plus its buttons. At 2560x1440 a box with
+    /// a title, two buttons and 27 lines of text fit, and one with 28 lines ran off the top.</summary>
+    public int MessageBoxMaxRows { get; init; } = 29;
 }
 
 /// <summary>Turns on Bethesda's own-record FormID form for one plugin (see WriteOptions.BethesdaFormIds).
@@ -128,6 +140,7 @@ public static class PluginWriter
     public static string Write(StarfieldMod mod, string outDir, GameData game, WriteOptions? options = null)
     {
         options ??= new WriteOptions();
+        BuildKit.TextFit.Apply(mod, options);
         if (options.FixEffects)
         {
             var fixedCount = Effects.FixAll(mod);
@@ -192,7 +205,7 @@ public static class PluginWriter
         Directory.CreateDirectory(outDir);
         var outPath = Path.Combine(outDir, mod.ModKey.FileName);
         var defaults = new BinaryWriteParameters();
-        mod.WriteToBinary(outPath, new BinaryWriteParameters
+        var parameters = new BinaryWriteParameters
         {
             MasterFlagsLookup = game.MasterStyles,
             MastersListContent = mastersContent ?? defaults.MastersListContent,
@@ -203,7 +216,8 @@ public static class PluginWriter
             // them, so the same builder gave different string IDs and string-table layouts from run to run (a
             // localized plugin: 2 plugin and 4 string-table variants in 6 runs). One thread = the same bytes every time.
             Parallel = options.Deterministic ? new ParallelWriteParameters { MaxDegreeOfParallelism = 1 } : new ParallelWriteParameters(),
-        });
+        };
+        mod.WriteToBinary(outPath, parameters);
         if (options.XEditRecordCount && SetHeaderRecordCount(outPath) is (var countBefore, var countAfter))
         {
             mod.ModHeader.Stats.NumRecords = countAfter;
@@ -213,7 +227,7 @@ public static class PluginWriter
         // Records copied with RecordCopy: the donor's stored bytes back, and the byte proof (since 0.9.0). It
         // only replaces records, so the count above stays right. After the count, which opens the file for itself alone:
         // that failed in the tests right after this write ("being used by another process"; a virus scanner, most likely).
-        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod, game));
+        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(outPath, plan, mod, game, parameters));
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");

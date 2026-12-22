@@ -162,3 +162,121 @@ public class RecordCopyMastersTests(RecordCopyMastersFixture f) : IClassFixture<
             Assert.Equal(donor[id].Bytes, ours[id].Bytes);   // Base.esm is master 0 in both
     }
 }
+
+// Two more links Mutagen keeps as plain bytes: a placed object's Ship Arrival target (XSAD) and the items of a legendary
+// item's costs (FNAM, KNAM, JNAM; 12 bytes an entry: rank slot, count, item). The donor lists A.esm and B.esm, so B's
+// records are 01xxxxxx there; the plugin being built lists B.esm first, so they must come out as 00xxxxxx.
+public class RecordCopyMastersPlainByteTests
+{
+    static readonly WriteOptions NoGap = new() { GapCheck = false };
+    static StarfieldMod NewMod() => Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+
+    static byte[] Arrival(uint target)
+    {
+        var bytes = new byte[17];
+        BitConverter.GetBytes(target).CopyTo(bytes, 0);
+        return bytes;
+    }
+
+    static byte[] Cost(uint item) => [.. BitConverter.GetBytes(1u), .. BitConverter.GetBytes(25u), .. BitConverter.GetBytes(item)];
+
+    static void AddCell(StarfieldMod m, Cell c)
+    {
+        var sub = new CellSubBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellSubBlock };
+        sub.Cells.Add(c);
+        var block = new CellBlock { BlockNumber = 0, GroupType = GroupTypeEnum.InteriorCellBlock };
+        block.SubBlocks.Add(sub);
+        m.Cells.Records.Add(block);
+    }
+
+    static (FormKey Cell, FormKey Marker, FormKey Target, FormKey Legendary) Plugins(string dir)
+    {
+        using (var game = new GameData(dir))
+        {
+            var a = Plugin.New("A.esm", PluginStyle.Full, "test", "a");
+            a.Globals.AddNew("AGlobal");
+            PluginWriter.Write(a, dir, game, NoGap);
+        }
+        FormKey cellKey, markerKey, targetKey, legendaryKey;
+        using (var game = new GameData(dir))
+        {
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            var stat = b.Statics.AddNew("BStatic");
+            var cell = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BCell", Flags = Cell.Flag.IsInteriorCell };
+            var target = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BTarget" };
+            target.Base.SetTo(stat.FormKey);
+            var marker = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BMarker" };
+            marker.Base.SetTo(stat.FormKey);
+            cell.Persistent.Add(target);
+            cell.Persistent.Add(marker);
+            AddCell(b, cell);
+            var legendary = b.LegendaryItems.AddNew("BLegendary");
+            (cellKey, markerKey, targetKey, legendaryKey) = (cell.FormKey, marker.FormKey, target.FormKey, legendary.FormKey);
+            PluginWriter.Write(b, dir, game, NoGap);
+        }
+        using (var game = new GameData(dir))
+        {
+            var am = game.Open("A.esm");
+            var bm = game.Open("B.esm");
+            var donor = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            donor.Globals.Add((Global)am.Globals.Single().DeepCopy());
+            var source = bm.EnumerateMajorRecords<ICellGetter>().Single();
+            var cell = new Cell(source.FormKey, StarfieldRelease.Starfield) { EditorID = source.EditorID, Flags = source.Flags };
+            var marker = (PlacedObject)source.Persistent.OfType<IPlacedObjectGetter>().Single(r => r.EditorID == "BMarker").DeepCopy();
+            marker.ShipArrival = new PlacedObjectShipArrival { Data = Arrival(0x01000000 | targetKey.ID) };
+            cell.Persistent.Add(marker);
+            AddCell(donor, cell);
+            var legendary = bm.LegendaryItems.Single().DeepCopy();
+            legendary.FNAM = Cost(0x01000000 | targetKey.ID);
+            legendary.KNAM = Cost(0x01000000 | markerKey.ID);
+            legendary.JNAM = Cost(am.Globals.Single().FormKey.ID);   // A's record, 00xxxxxx in the donor
+            donor.LegendaryItems.Add(legendary);
+            PluginWriter.Write(donor, dir, game, NoGap);
+        }
+        return (cellKey, markerKey, targetKey, legendaryKey);
+    }
+
+    static byte[] Stored(string plugin, string type, string sig) =>
+        RawPlugin.Read(plugin).Records().Where(r => r.Type == type).SelectMany(r => r.Subrecords()).Single(s => s.Sig == sig).Data;
+
+    static uint FirstLink(string plugin, string type, string sig, int at = 0) => BitConverter.ToUInt32(Stored(plugin, type, sig), at);
+
+    [Fact]
+    public void ShipArrivalTargetFollowsTheMastersOrder()
+    {
+        using var temp = new TempDir();
+        var f = Plugins(temp.Path);
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        Assert.Equal(0x01000000 | f.Target.ID, FirstLink(donorPath, "REFR", "XSAD"));
+        using var game = new GameData(temp.Path);
+        game.Open("A.esm");
+        game.Open("B.esm");
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, donorPath,
+            [new CopyRecord(f.Cell, "CELL", "BCell") { IsParent = true }, new CopyRecord(f.Marker, "REFR", "BMarker") { Parent = f.Cell }]);
+        var path = PluginWriter.Write(mod, temp.Sub("out"), game, NoGap);
+        Assert.Equal(f.Target.ID, FirstLink(path, "REFR", "XSAD"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegendaryCostItemsFollowTheMastersOrder(bool asNew)
+    {
+        using var temp = new TempDir();
+        var f = Plugins(temp.Path);
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        using var game = new GameData(temp.Path);
+        game.Open("A.esm");
+        game.Open("B.esm");
+        var mod = NewMod();
+        var record = new CopyRecord(f.Legendary, "LGDI", "BLegendary");
+        if (asNew) RecordCopy.AsNew(mod, game, donorPath, [(record, "BejLegendary")]);
+        else RecordCopy.Override(mod, game, donorPath, [record]);
+        var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [ModKey.FromFileName("B.esm"), ModKey.FromFileName("A.esm")] });
+        Assert.Equal(f.Target.ID, FirstLink(path, "LGDI", "FNAM", 8));
+        Assert.Equal(f.Marker.ID, FirstLink(path, "LGDI", "KNAM", 8));
+        Assert.Equal(0x01000800u, FirstLink(path, "LGDI", "JNAM", 8));   // A is listed second now
+        Assert.Equal(25u, FirstLink(path, "LGDI", "FNAM", 4));   // the count beside it is left alone
+    }
+}

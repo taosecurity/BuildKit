@@ -125,8 +125,9 @@ Mutagen version to the same project.
 | `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
+| `TextFit` | `Check(mod)` lists the plugin's own Aid item descriptions and message boxes that may not fit on the screen, and `PluginWriter.Write` warns about them or stops (since 0.10.1; see "Text that may not fit on the screen" below). |
 | `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
-| `RecordCopy` | `Override(mod, game, donorPath, records)` copies records from another plugin into yours as overrides, in their groups, and `PluginWriter.Write` proves each copy is the donor's bytes except the fields you declared with `CopyPlan.Declare` (since 0.9.0; see "Copying records" below). `AsNew(mod, game, donorPath, records)` copies them as new records of your plugin instead (since 0.10.0). `RawPlugin` and `RawRecord` read a plugin's stored bytes and splice records back. |
+| `RecordCopy` | `Override(mod, game, donorPath, records)` copies records from another plugin into yours as overrides, in their groups, and `PluginWriter.Write` proves each copy is the donor's bytes except the fields you declared with `CopyPlan.Declare` (since 0.9.0; see "Copying records" below). `AsNew(mod, game, donorPath, records)` copies them as new records of your plugin instead (since 0.10.0). `Override` also changes one field of a record of the game itself (since 0.10.1). `RawPlugin` and `RawRecord` read a plugin's stored bytes and splice records back. |
 | `Messages` | `Hud(mod, editorId, text, seconds)` makes a top-left HUD line, and `Box(mod, editorId, text, title, buttons, ownerQuest)` makes a message box. Both copy the shape of vanilla messages. Show them in Papyrus with `Message.Show()`, which works on Xbox and PlayStation. `Debug.Notification` and `Debug.MessageBox` do nothing on consoles (see below). |
 
 ### On-screen text that works on Xbox and PlayStation
@@ -341,6 +342,10 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `GapCheckExe` | none | Path to `sf-mod-check.exe` (or `sf-mod-check` on Linux). |
 | `GapCheckMastersDir` | none | A masters folder for the gap check, searched before `GameData`'s extra folders (which it always gets) and after the written plugin's own folder. Needed only for a folder `GameData` wasn't given. |
 | `FailOnGapErrors` | `true` | Throw when the gap check exits nonzero (it found errors, or it could not check the plugin). |
+| `TextFit` | `Warn` | What to do with text that may not fit on the screen: `Warn` prints a line and builds, `Stop` throws before anything is written, `Off` doesn't check (since 0.10.1). |
+| `AidDescriptionLimit` | `140` | The most characters an Aid item's description may have. |
+| `MessageBoxColumns` | `52` | Characters to a line of a message box, for the estimate. |
+| `MessageBoxMaxRows` | `29` | The most rows a message box may have: its estimated text lines plus its buttons. |
 
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
 among light masters (`FE000800` with no light masters), and medium plugins as `FD` plus their place among medium
@@ -354,6 +359,48 @@ same either way.
 "index chosen on back out" -1, form list "add to list" null, model light layer 1 on Aid items and activators, keyword
 color FF FF FF 00 / type 0 / FNAM zeros, and story-manager quest node "max concurrent quests" 0. Overrides, records
 copied with `RecordCopy.AsNew` (they stay the donor's), and fields the builder set itself, are left alone.
+
+### Text that may not fit on the screen
+
+Since 0.10.1, `PluginWriter.Write` checks the plugin's own Aid item descriptions and message boxes before it writes
+anything. By default it prints a `BuildKit: WARNING:` line for each one that may be too long and builds as before; the
+plugin's bytes don't change. Records copied with `RecordCopy` aren't checked. `TextFit.Check(mod)` returns the same
+list without writing.
+
+The limits come from screenshots at 2560x1440; other screen sizes weren't measured. The message box figure is an
+estimate: the game's font isn't a fixed width, and each button is counted as one row, which hasn't been measured for
+more than two buttons. A made-up example with both problems:
+
+```csharp
+using BuildKit;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Starfield;
+
+var mod = Plugin.New("MyMod.esm", PluginStyle.Light, "Your Name", "My Mod 0.1.0");
+var tea = mod.Ingestibles.AddNew("MM_Tea");
+tea.Name = "Tea";
+tea.Description = "A very calming tea, brewed slowly from leaves picked by hand on a quiet moon, "
+    + "then dried, packed and shipped to every settled system for people who need a rest.";
+Messages.Box(mod, "MM_Msg_Help", string.Join("\n", Enumerable.Range(1, 30).Select(i => $"Line {i} of the help page.")), "HELP", ["Next", "Close"]);
+
+using var game = new GameData(Directory.CreateDirectory("data").FullName);
+PluginWriter.Write(mod, "out", game, new WriteOptions { GapCheck = false });
+try { PluginWriter.Write(mod, "out2", game, new WriteOptions { GapCheck = false, TextFit = TextFitMode.Stop }); }
+catch (InvalidOperationException e) { Console.WriteLine(e.Message); }
+Console.WriteLine($"written under Stop: {File.Exists(Path.Combine("out2", "MyMod.esm"))}");
+```
+
+`dotnet run` with BuildKit 0.10.1 printed these lines (the other `BuildKit:` lines are left out):
+
+```
+  BuildKit: WARNING: Aid item MM_Tea: its description is 160 characters; the limit is 140 (WriteOptions.AidDescriptionLimit).
+  BuildKit: WARNING: message box MM_Msg_Help: about 30 lines of text and 2 buttons make 32 rows; the limit is 29 (WriteOptions.MessageBoxMaxRows), so it may not fit on the screen.
+MyMod.esm wasn't written, because text may not fit on the screen:
+  Aid item MM_Tea: its description is 160 characters; the limit is 140 (WriteOptions.AidDescriptionLimit)
+  message box MM_Msg_Help: about 30 lines of text and 2 buttons make 32 rows; the limit is 29 (WriteOptions.MessageBoxMaxRows), so it may not fit on the screen
+Shorten the text, or change the limit or WriteOptions.TextFit.
+written under Stop: False
+```
 
 ### The gap check
 
@@ -505,11 +552,11 @@ plugins and are left out):
 BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1 rebuilt from its subrecords (1 with declared changes, 0 with FormIDs renumbered for MyFix.esm's master order)
 ```
 
-`Override` refuses, naming the record and the fix: a record that isn't in the donor or is one of the donor's own new
-records; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
-marked `IsParent` with no listed child; and a link outside the allowed masters. It also refuses a localized donor
-or a localized plugin of yours: a localized plugin stores its text as string IDs into its own `.strings` files, so a
-copy kept as the donor's bytes would show wrong text. Copy only between unlocalized plugins.
+`Override` refuses, naming the record and the fix: a record that isn't in the donor, or is one of the donor's own new
+records and the donor isn't named in `masters`; another type, EditorID or parent than you listed; a record in a worldspace; a record listed twice; a record
+marked `IsParent` with no listed child; and a link outside the allowed masters. It also refuses a localized plugin of
+yours: a localized plugin stores its text as string IDs into its own `.strings` files, so a copy would show wrong
+text. A localized donor is allowed since 0.10.1 (see "Changing a record of the game itself" below).
 
 Scenes, topics, lines and placed objects go under their parent in the donor's order, whatever order you list them in
 (the game checks a topic's lines in their order). `FixDialogSubtypes` leaves copies alone, and so does
@@ -524,20 +571,91 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
 - A destructible object's DSDL, and the curve tables in its DAMC.
 - A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
 - In the planet content properties of PKIN, PCBN, PCCN and LVLP records: UNAM, NAM5, NAM6 and NAM7.
+- A placed object's Ship Arrival target (XSAD), and the items in a legendary item's cost lists (FNAM, KNAM and JNAM)
+  (since 0.10.1).
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
 In a subrecord you `Declare`, your copy's bytes are taken as they are; the build prints a note when one of these places
 still holds the donor's FormID.
 
-Mutagen can't write three of these fields at all: an impact's NAM2 and NAM3, and the GNAM of an AVMD record. A copy you
-don't change keeps them. A copy you change would lose them, so the build stops and says so; if you declare the field
-anyway, the copy is written without it and the build prints a note.
+Mutagen can't write three of these fields at all: an impact's NAM2 and NAM3, and the GNAM of an AVMD record. The copy
+keeps the donor's, also when you change something else in it (since 0.10.1). Don't declare such a field: the copy is
+then written without it, and the build prints a note.
 
-Known limit: a copy you change is checked against what Mutagen writes for it. If Mutagen also writes that record
-differently from the donor for a reason that has nothing to do with your change (another subrecord order, or a
-negative zero), the build stops naming that subrecord. A copy you don't change is never affected: it comes from the
-donor's bytes alone. This holds for `AsNew` copies too.
+Mutagen writes some records differently from the donor even where you changed nothing. For example, it sorts a package's
+data inputs by index and counts a quest's next alias ID again. Since 0.10.1 you still declare only your own change:
+BuildKit also has Mutagen write the copy as it was before your change, and where the two writes agree, the donor's bytes
+stay. If your change falls in the part Mutagen moved, such as the value of a package's input, BuildKit can't always tell
+where it belongs among the donor's subrecords. It reads the finished record back, and if it isn't your copy, the build
+stops and names the subrecord types to declare too. Those are then written as Mutagen writes them. This holds for
+`AsNew` copies too.
+
+### Changing a record of the game itself
+
+Since 0.10.1, `Override` can copy a record straight from Starfield.esm (or another master), so you can change one field
+and keep everything else as the game stores it:
+
+- **Name the master in `masters`.** A donor's own records are copied only when `masters` lists the donor, because your
+  plugin then needs it as a master. The list is every master the copied records may link into, so for a donor that has
+  masters of its own, list those you link to as well.
+- **The donor may be localized**, as Starfield.esm is. Its string tables must be beside it (a `Strings` folder or its
+  Localization `.ba2`), which they are in the game's Data folder. Your plugin must not be localized.
+- **The text is English only.** A copy holds the donor's English text in its own fields, and players of every language
+  see that text for the records you copied.
+- **A later plugin's change.** The build stops when a plugin you opened in `game` after the donor also holds the record,
+  because your copy would undo that change. Only plugins opened in `game` are checked: a DLC or mod you never open isn't.
+- **Some texts are empty.** A string ID that is in none of the donor's tables, as on some of the game's armor, gives an
+  empty text, and the build prints a note.
+- Only the groups of the types you list are read. A record in a worldspace is refused.
+
+A made-up example, with a small localized master in place of Starfield.esm:
+
+```csharp
+using BuildKit;
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Starfield;
+
+var data = Directory.CreateDirectory("data").FullName;
+var noGap = new WriteOptions { GapCheck = false };
+
+// Set-up: a made-up localized master (Base.esm), standing in for Starfield.esm.
+using (var game = new GameData(data))
+{
+    var b = Plugin.New("Base.esm", PluginStyle.Full, "me", "base master", localized: true);
+    var item = b.MiscItems.AddNew("BaseWidget");
+    item.Name = Localized.Text("Widget");
+    item.Value = 10;
+    PluginWriter.Write(b, data, game, noGap);
+}
+
+// The builder: change one field of a record of the master itself.
+using (var game = new GameData(data))
+{
+    var master = game.Open("Base.esm");
+    var mod = Plugin.New("MyFix.esm", PluginStyle.Full, "Your Name", "My Fix 0.1.0");
+    var key = game.Get<IMiscItemGetter>("BaseWidget").FormKey;
+    var plan = RecordCopy.Override(mod, game, Path.Combine(data, "Base.esm"),
+        [new CopyRecord(key, "MISC", "BaseWidget")], [master.ModKey]);       // name the donor in masters
+    mod.MiscItems.First(x => x.FormKey == key).Value = 25;                  // the change
+    plan.Declare(key, "DATA");                                              // say so, or the build stops
+    PluginWriter.Write(mod, "out", game, noGap);
+    using var back = game.OpenPlugin(Path.Combine("out", "MyFix.esm"));
+    foreach (var m in back.MiscItems) Console.WriteLine($"{m.FormKey} {m.EditorID}: \"{m.Name?.String}\", value {m.Value}");
+}
+```
+
+`dotnet run` with BuildKit 0.10.1 printed these last lines (the earlier `BuildKit:` lines, about form versions and the
+header, are left out):
+
+```
+  BuildKit: copied 1 records from Base.esm: 0 kept as the donor's stored bytes, 1 rebuilt from its subrecords (1 with declared changes, 0 with FormIDs renumbered for MyFix.esm's master order, 1 with English text in place of string IDs)
+000800:Base.esm BaseWidget: "Widget", value 25
+```
+
+For the game's own records the donor is the Data folder's Starfield.esm: open it with `game.Open("Starfield.esm")`, pass
+`Path.Combine(dataDir, "Starfield.esm")` as the donor, and give `[ModKey.FromFileName("Starfield.esm")]` as `masters`.
 
 ### Copies as new records
 
@@ -555,8 +673,7 @@ from its overrides. Have the donor author's permission first.
 - **FormIDs.** Call `IdLock.Apply` before writing and commit `ids.lock.json`; it is the only map from your names to
   FormIDs. `IdLock` can move a copy, so take its FormKey from `plan.NewKey("Name")` after `Apply`, also for `Declare`.
 - **Changing a copy** works as with `Override`: change it in `mod` and `Declare` the subrecord. A declared copy is
-  compared with Mutagen's write, so it can need more declarations than your own change (see "Known limit" above; one
-  real base form needed BUO4 and BODV besides its own). The record header stays the donor's, so a form version you set
+  compared with Mutagen's write, as described above. The record header stays the donor's, so a form version you set
   on a copy isn't written.
 - **A FormID Mutagen doesn't list.** The links named above (under "Copying records") follow the copies too. At
   any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link,
@@ -574,7 +691,7 @@ from its overrides. Have the donor author's permission first.
   list; a new name that is empty, has a space or a character outside plain ASCII, is used twice or is already in the
   plugin; a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
   another type, EditorID or parent than listed, a record listed twice, a parent without listed children). Unlike
-  `Override`, a donor's own new record is not refused.
+  `Override`, a donor's own new record needs no `masters` entry.
 
 A made-up example. The first two blocks make a master and a donor with a global and a form list of its own; the third
 is the builder:

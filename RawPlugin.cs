@@ -124,7 +124,7 @@ public sealed class RawGroup : IRawItem
     public string LabelText => Encoding.ASCII.GetString(Header, 8, 4);
 }
 
-/// <summary>A whole plugin as stored: the header record (TES4) and the top groups. <see cref="Read"/> then
+/// <summary>A whole plugin as stored: the header record (TES4) and the top groups. <see cref="Read(string)"/> then
 /// <see cref="Write"/> gives back the same bytes.</summary>
 public sealed class RawPlugin
 {
@@ -138,9 +138,11 @@ public sealed class RawPlugin
     static string Sig(ReadOnlySpan<byte> b, int at) => Encoding.ASCII.GetString(b.Slice(at, 4));
 
     /// <summary>Reads the whole plugin at path.</summary>
-    public static RawPlugin Read(string path)
+    public static RawPlugin Read(string path) => Read(File.ReadAllBytes(path), path);
+
+    /// <summary>As <see cref="Read(string)"/>, for a plugin's bytes; path is what a message calls it.</summary>
+    internal static RawPlugin Read(byte[] buf, string path)
     {
-        var buf = File.ReadAllBytes(path);
         if (buf.Length < 24 || Sig(buf, 0) != "TES4") throw new InvalidDataException($"{path} is not a plugin (no TES4 header)");
         var off = 0;
         var header = (RawRecord)ReadItem(buf, ref off, buf.Length, path, 0);
@@ -154,7 +156,7 @@ public sealed class RawPlugin
         return plugin;
     }
 
-    /// <summary>As <see cref="Read"/>, but keeps only the top groups whose label (a record type such as "QUST") is in
+    /// <summary>As <see cref="Read(string)"/>, but keeps only the top groups whose label (a record type such as "QUST") is in
     /// labels, and skips the others without reading them, so a large master isn't read whole. The header record is
     /// kept; <see cref="Write"/> on the result gives a plugin with only those groups.</summary>
     public static RawPlugin ReadGroups(string path, IReadOnlySet<string> labels)

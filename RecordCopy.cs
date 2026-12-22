@@ -9,6 +9,7 @@
 // the links between the copies pointing at the copies. IdLock's lock file keeps their FormIDs from build to build.
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Plugins.Binary.Parameters;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
 using Noggog;
@@ -38,6 +39,9 @@ public sealed record CopiedRecord(FormKey FormKey, string Type, string? EditorId
 
     /// <summary>A new record of the donor's own, which shows how the donor stores its FormIDs; a null key when it has none.</summary>
     internal FormKey DonorOwn { get; init; }
+
+    /// <summary>True when the donor stores its text as string IDs (LocalizedDonor.cs).</summary>
+    internal bool Localized { get; init; }
 }
 
 /// <summary>The records one RecordCopy.AsNew call copied together: links between them follow the copies.</summary>
@@ -113,7 +117,7 @@ public sealed class CopyPlan
     }
 }
 
-public static class RecordCopy
+public static partial class RecordCopy
 {
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StarfieldMod, CopyPlan> plans = new();
 
@@ -121,9 +125,10 @@ public static class RecordCopy
     public static CopyPlan? PlanFor(StarfieldMod mod) => plans.TryGetValue(mod, out var p) ? p : null;
 
     /// <summary>The record's four-letter type, from Mutagen's registration for its class (QUST for a quest).</summary>
-    internal static string Sig(IMajorRecordGetter r)
+    internal static string Sig(IMajorRecordGetter r) => Sig(r.Registration);
+
+    static string Sig(Loqui.ILoquiRegistration reg)
     {
-        var reg = r.Registration;
         var t = reg.GetType();
         var v = t.GetProperty("TriggeringRecordType")?.GetValue(reg) ?? t.GetField("TriggeringRecordType")?.GetValue(reg)
             ?? throw new InvalidOperationException($"no record type for {t.Name}");
@@ -136,7 +141,11 @@ public static class RecordCopy
     /// branches under their copied quest (which keeps none of its own), lines under their copied topic. The
     /// donor's masters are opened
     /// in <paramref name="game"/> first. Links in the copies may point only at <paramref name="masters"/> (default: the
-    /// donor's masters) and at the mod itself. Returns the mod's copy plan (one per mod, shared by every call).</summary>
+    /// donor's masters) and at the mod itself. Returns the mod's copy plan (one per mod, shared by every call).
+    /// <para>To change a record of a master itself, such as Starfield.esm, give the master as the donor and name it in
+    /// <paramref name="masters"/> (since 0.10.1). Only the groups of the listed types are read. The donor may be localized
+    /// (since 0.10.1): the copies then hold its English text. In both cases a record that another plugin opened in
+    /// <paramref name="game"/> after the donor also holds is refused.</para></summary>
     /// <exception cref="InvalidOperationException">A listed record can't be copied; the message names it and why.</exception>
     /// <exception cref="FileNotFoundException">The donor or one of its masters isn't there.</exception>
     public static CopyPlan Override(StarfieldMod mod, GameData game, string donorPath, IEnumerable<CopyRecord> records,
@@ -186,21 +195,31 @@ public static class RecordCopy
         using var donor = game.OpenPlugin(donorPath);
         if (donor.ModKey == mod.ModKey) throw new InvalidOperationException($"{donorName} is the plugin being built; copy from another plugin");
         // A localized plugin stores its text as string IDs into its own .strings files, an unlocalized one inline, so a
-        // copy kept as the donor's bytes would show garbled or wrong text in either other plugin.
-        if (donor.UsingLocalization)
-            throw new InvalidOperationException($"{donorName} is localized (its text is string IDs into its own .strings files); records can be copied only from an unlocalized plugin");
+        // copy kept as the donor's bytes would show garbled or wrong text in either other plugin. Override puts the text
+        // in (LocalizedDonor.cs).
+        if (donor.UsingLocalization && newNames != null)
+            throw new InvalidOperationException($"{donorName} is localized (its text is string IDs into its own .strings files); records can be copied as new only from an unlocalized plugin");
         if (mod.UsingLocalization)
             throw new InvalidOperationException($"{mod.ModKey.FileName} is localized; records can be copied only into an unlocalized plugin (Plugin.New with localized: false)");
+        if (donor.UsingLocalization && StringTables(donorPath).Empty)
+            throw new InvalidOperationException($"{donorName} is localized, and its string tables aren't beside it (a Strings folder, or its Localization .ba2); copy from the {donorName} in the game's Data folder");
         var allowed = (masters ?? donorMasters).ToHashSet();
         var dup = list.GroupBy(e => e.FormKey).FirstOrDefault(g => g.Count() > 1);
         if (dup != null) throw new InvalidOperationException($"{dup.Key} is listed twice");
 
+        // Records of a master itself: the donor is then one of the plugin's masters, and only the groups of the listed types
+        // are read.
+        var types = list.Select(e => e.Type).ToHashSet();
+        var ofMaster = newNames == null && allowed.Contains(donor.ModKey) && list.Any(e => e.FormKey.ModKey == donor.ModKey);
+        if (ofMaster) game.Open(donorName);
+        bool Reads(HashSet<string> group) => !ofMaster || types.Overlaps(group);
+
         var all = new Dictionary<FormKey, IStarfieldMajorRecordGetter>();
         var donorOrder = new Dictionary<FormKey, int>();
-        foreach (var r in donor.EnumerateMajorRecords<IStarfieldMajorRecordGetter>()) { all[r.FormKey] = r; donorOrder.TryAdd(r.FormKey, donorOrder.Count); }
+        foreach (var r in ofMaster ? OfTypes(donor, types) : donor.EnumerateMajorRecords<IStarfieldMajorRecordGetter>()) { all[r.FormKey] = r; donorOrder.TryAdd(r.FormKey, donorOrder.Count); }
         // Where each scene, topic, line and interior placed object sits in the donor, and which records sit in a worldspace.
         var parentOf = new Dictionary<FormKey, FormKey>();
-        foreach (var q in donor.Quests)
+        if (Reads(QuestTypes)) foreach (var q in donor.Quests)
         {
             foreach (var s in q.Scenes) parentOf[s.FormKey] = q.FormKey;
             foreach (var b in q.DialogBranches) parentOf[b.FormKey] = q.FormKey;
@@ -212,7 +231,7 @@ public static class RecordCopy
         }
         var cellAt = new Dictionary<FormKey, (ICellBlockGetter Block, ICellSubBlockGetter Sub)>();
         var persistent = new HashSet<FormKey>();
-        foreach (var b in donor.Cells)
+        if (Reads(CellTypes)) foreach (var b in donor.Cells)
             foreach (var sb in b.SubBlocks)
                 foreach (var c in sb.Cells)
                 {
@@ -221,18 +240,20 @@ public static class RecordCopy
                     foreach (var p in c.Temporary) parentOf[p.FormKey] = c.FormKey;
                 }
         var worldOf = new Dictionary<FormKey, string>();
-        foreach (var w in donor.Worldspaces)
+        if (!ofMaster) foreach (var w in donor.Worldspaces)
             foreach (var r in w.EnumerateMajorRecords()) worldOf[r.FormKey] = w.EditorID ?? w.FormKey.ToString();
 
         string Name(CopyRecord e) => e.EditorId == null ? e.FormKey.ToString() : $"{e.FormKey} ({GameData.Printable(e.EditorId)})";
         IStarfieldMajorRecordGetter Source(CopyRecord e)
         {
             var fk = e.FormKey;
-            if (newNames == null && fk.ModKey == donor.ModKey)
-                throw new InvalidOperationException($"{Name(e)} is one of {donorName}'s own new records; an override copy needs it to come from one of its masters");
+            if (newNames == null && fk.ModKey == donor.ModKey && !ofMaster)
+                throw new InvalidOperationException($"{Name(e)} is one of {donorName}'s own new records; an override copy needs it to come from one of its masters, or {donorName} named in masters (your plugin then needs it as a master)");
             if (worldOf.TryGetValue(fk, out var world))
                 throw new InvalidOperationException($"{Name(e)} sits in the worldspace {GameData.Printable(world)} in {donorName}; only interior cells and their placed objects can be copied");
-            if (!all.TryGetValue(fk, out var r)) throw new InvalidOperationException($"{Name(e)} isn't in {donorName}");
+            if (!all.TryGetValue(fk, out var r))
+                throw new InvalidOperationException(!ofMaster ? $"{Name(e)} isn't in {donorName}"
+                    : $"{Name(e)} isn't one of {donorName}'s {GameData.Printable(e.Type)} records; check its FormKey and type{(CellTypes.Contains(e.Type) ? " (only interior cells and their placed objects can be copied, none in a worldspace)" : "")}");
             // A partial form holds only some fields, and the game takes the rest from the master's record of the same FormID.
             if (newNames != null && fk.ModKey != donor.ModKey && (r.MajorRecordFlagsRaw & PartialForm) != 0)
                 throw new InvalidOperationException($"{Name(e)} is a partial form in {donorName}: it holds only some of the record's fields, so it can't become a record of its own; copy the record from {fk.ModKey.FileName}, or from a plugin that has all of it");
@@ -251,6 +272,7 @@ public static class RecordCopy
         }
 
         var sources = list.Select(e => (Entry: e, Record: Source(e))).ToList();
+        if (ofMaster || donor.UsingLocalization) RefuseChangedLater(game, donor, list, types, Name);
         // Child records go under their parent in the donor's order whatever the list's order (the game checks a topic's
         // lines in their order); top-level records keep the list's order.
         var children = sources.OrderBy(s => donorOrder[s.Entry.FormKey]).ToList();
@@ -394,7 +416,7 @@ public static class RecordCopy
                     Links(r).ToHashSet())
                 : new CopiedRecord(set.Keys[e.FormKey], e.Type, newNames![e.FormKey], Path.GetFullPath(donorPath), donorMasters,
                     Links(r, nested: false).ToHashSet())
-                { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn });
+                { DonorFormKey = e.FormKey, Set = set }) with { DonorOwn = donorOwn, Localized = donor.UsingLocalization });
         foreach (var c in copies) plan.Snapshots[c.FormKey] = WithoutChildren(c);
         return plan;
     }
@@ -424,18 +446,20 @@ public static class RecordCopy
     /// record back as the donor's stored bytes and proves that only the declared subrecords changed. A copy the builder
     /// didn't change after Override (Mutagen's deep equality with a snapshot, child records and child-group header
     /// words left out) is taken from the donor alone, since Mutagen may write even an unchanged record differently; a
-    /// changed one is compared subrecord by subrecord with Mutagen's write. A copied record
+    /// changed one is compared subrecord by subrecord with Mutagen's write, and when Mutagen writes that record otherwise
+    /// than the donor stores it, with Mutagen's write of it from before the change (RecordEdits.cs). A copied record
     /// whose subrecords all match the donor's keeps the donor's stored bytes (its compression included); one with a
     /// declared change, or with FormIDs renumbered because the plugin lists its masters in another order than the
     /// donor, is rebuilt from the donor's subrecords plus only those from Mutagen's write. The record header (flags,
     /// version-control stamp, form version) is always the donor's, with the FormID as this plugin stores it. Records
     /// the copy didn't touch keep Mutagen's bytes. A copy made as a new record (AsNew) is the donor's subrecords with its
     /// new EditorID and the links to its set's records changed to their copies, those Mutagen doesn't list included; elsewhere its bytes may hold no FormID of a watched
-    /// record that Mutagen doesn't see as a link, at a place where a link can sit, and an unchanged one is read back from the finished plugin (in memory, before the file is written) and must equal
-    /// the copy in memory. Returns the summary, a line per kind of copy.</summary>
+    /// record that Mutagen doesn't see as a link, at a place where a link can sit, and an unchanged one, like a changed copy placed with RecordEdits.cs, is read back from the finished plugin (in memory, before the file is written) and must equal
+    /// the copy in memory. A copy from a localized donor has the donor's text in place of its string IDs
+    /// (LocalizedDonor.cs) and is always read back. Returns the summary, a line per kind of copy.</summary>
     /// <exception cref="InvalidOperationException">A copied record can't be found or mapped, or differs from the
     /// donor's in a way not declared; the message names the record and the subrecord.</exception>
-    internal static string Splice(string path, CopyPlan plan, StarfieldMod mod, GameData game)
+    internal static string Splice(string path, CopyPlan plan, StarfieldMod mod, GameData game, BinaryWriteParameters parameters)
     {
         var outName = Path.GetFileName(path);
         var now = mod.EnumerateMajorRecords().Where(r => plan.Snapshots.ContainsKey(r.FormKey)).ToDictionary(r => r.FormKey);
@@ -444,13 +468,16 @@ public static class RecordCopy
         var writtenMasters = GameData.HeaderMasters(path);
         var ourForms = Forms(path, game);
         var replace = new Dictionary<uint, RawRecord>();
-        int verbatim = 0, declaredChanges = 0, renumbered = 0, overrides = 0, news = 0, newsDeclared = 0;
+        int verbatim = 0, declaredChanges = 0, renumbered = 0, withText = 0, overrides = 0, news = 0, newsDeclared = 0;
         var afterReadBack = new Dictionary<uint, RawRecord>();
         var notes = new List<string>();
         var donorNames = new List<string>();
         var newDonorNames = new List<string>();
-        // The unchanged new copies to read back, each with the subrecords Mutagen wrote otherwise.
-        var readBack = new List<(CopiedRecord Copy, string Name, string DonorName, List<string> Differs)>();
+        // The copies to read back: what each must equal, and what to say when it doesn't. OrWritten: Mutagen's write of the
+        // copy, read the same way, will do too, because the copy in memory has no text at all where a localized donor's
+        // string ID is 0, and the file has an empty one.
+        var readBack = new List<(FormKey FormKey, IMajorRecordGetter Expected, bool OrWritten, string Problem)>();
+        var beforeChanges = new Lazy<Dictionary<uint, RawRecord>>(() => WrittenBeforeChanges(plan, mod, writtenMasters, parameters));
         foreach (var fromDonor in plan.Copies.Values.GroupBy(c => c.DonorPath, StringComparer.OrdinalIgnoreCase))
         {
             var donorName = Path.GetFileName(fromDonor.Key);
@@ -458,11 +485,12 @@ public static class RecordCopy
             if (fromDonor.Any(c => c.IsNew)) newDonorNames.Add(donorName);
             var theirs = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet()).ByFormId();
             var forms = DonorForms(fromDonor.Key, Forms(fromDonor.Key, game), fromDonor.First(), theirs);
+            var tables = fromDonor.First().Localized ? StringTables(fromDonor.Key) : null;
             var watchedForms = new Dictionary<CopySet, Dictionary<uint, FormKey>>();
             foreach (var c in fromDonor)
             {
                 var name = $"{c.Type} {c.FormKey}{(c.EditorId == null ? "" : $" ({GameData.Printable(c.EditorId)}{(c.IsNew ? $", copied from {c.DonorFormKey}" : "")})")}";
-                if (!c.IsNew && !c.DonorMasters.Contains(c.FormKey.ModKey)) throw new InvalidOperationException($"{name}: {c.FormKey.ModKey.FileName} isn't one of {donorName}'s masters");
+                if (!c.IsNew && !c.DonorMasters.Contains(c.FormKey.ModKey) && c.DonorOwn.ModKey != c.FormKey.ModKey) throw new InvalidOperationException($"{name}: {c.FormKey.ModKey.FileName} isn't one of {donorName}'s masters");
                 var donorFid = forms(c.DonorFormKey)!.Value;
                 var ourFid = ourForms(c.FormKey) ?? throw new InvalidOperationException(
                     $"{name}: its master {c.FormKey.ModKey.FileName} isn't in {outName}'s masters ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
@@ -477,7 +505,8 @@ public static class RecordCopy
                 foreach (var l in c.Links)
                     if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
-                var ds = d.Subrecords();
+                var raw = d.Subrecords();
+                var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), tables, name, donorName, notes);
                 // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unlisted = new Dictionary<uint, uint?>();
                 var unlistedLinks = new Dictionary<uint, FormKey>();
@@ -522,6 +551,23 @@ public static class RecordCopy
                 var result = new List<(string Sig, byte[] Data)>();
                 var asMutagen = new List<(string Sig, byte[] Data)>();
                 var wasRenumbered = false;
+                string? misplaced = null;   // for a changed copy placed with RecordEdits: what to say when it reads back otherwise
+                void Keep(string sig, byte[] data)
+                {
+                    var r = Renumbered(d.Type, sig, data, renumber, unlisted) ?? throw new InvalidOperationException(
+                        $"{name}: {GameData.Printable(sig)} links into a master {outName} doesn't list ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
+                    if (!ReferenceEquals(r, data)) wasRenumbered = true;
+                    result.Add((sig, r));
+                    asMutagen.Add((sig, Renumbered(d.Type, sig, data, renumber, null)!));
+                }
+                void Take(string sig, byte[] data)
+                {
+                    for (var s = 0; s + 4 <= data.Length; s++)
+                        if (UnlistedLinkSits(d.Type, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
+                            notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
+                    result.Add((sig, data));
+                    asMutagen.Add((sig, data));
+                }
                 // A new copy with a declared subrecord always goes through the comparison: declaring is how the builder
                 // takes Mutagen's version of a subrecord the two checks above and below stopped on.
                 var unchanged = now.TryGetValue(c.FormKey, out var current) && !(c.IsNew && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
@@ -529,68 +575,58 @@ public static class RecordCopy
                 {
                     // Unchanged since the copy: the donor's subrecords with their links renumbered. Mutagen's write of the
                     // record isn't used, so how Mutagen writes it (order, -0.0, recomputed counts) doesn't matter.
-                    foreach (var (sig, data) in ds)
-                    {
-                        var r = Renumbered(d.Type, sig, data, renumber, unlisted) ?? throw new InvalidOperationException(
-                            $"{name}: {GameData.Printable(sig)} links into a master {outName} doesn't list ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
-                        if (!ReferenceEquals(r, data)) wasRenumbered = true;
-                        result.Add((sig, r));
-                        asMutagen.Add((sig, Renumbered(d.Type, sig, data, renumber, null)!));
-                    }
+                    foreach (var (sig, data) in ds) Keep(sig, data);
                 }
                 else
                 {
                     if ((d.Flags & ~RawRecord.Compressed) != (o.Flags & ~RawRecord.Compressed))
                         throw new InvalidOperationException($"{name}: record flags are {d.Flags:X8} in {donorName} and {o.Flags:X8} in Mutagen's write; a copy keeps the donor's record flags");
-                    var kept = ds.Where(s => !declared.Contains(s.Sig)).ToList();
                     var mine = o.Subrecords();
-                    // The undeclared subrecords must be the donor's, in its order: none added, removed or moved.
-                    var mineKept = mine.Where(s => !declared.Contains(s.Sig)).ToList();
-                    var at = Enumerable.Range(0, Math.Max(kept.Count, mineKept.Count))
-                        .FirstOrDefault(i => i >= kept.Count || i >= mineKept.Count || kept[i].Sig != mineKept[i].Sig, -1);
-                    if (at >= 0)
+                    // What Mutagen should write for the donor's subrecords: their links renumbered for this master order. Mutagen
+                    // writes the links it doesn't list as the donor has them, so those are renumbered after the comparison.
+                    var stored = ds.Select(s => (s.Sig, Data: Renumbered(d.Type, s.Sig, s.Data, renumber, null))).ToList();
+                    if (Undeclared(stored, mine, declared, donorName, c.FormKey) is not { } undeclared)
                     {
-                        if (at < kept.Count && kept[at].Sig is var lost && mine.All(s => s.Sig != lost))
-                            throw new InvalidOperationException($"{name}: Mutagen's write has no {GameData.Printable(lost)}, which {donorName} has. If you took it out of the copy, declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(lost)}\"). " +
-                                "If you didn't, Mutagen can't write that field, and a copy you change or declare anything in would lose it: leave this copy as the donor has it");
-                        string Sig(List<(string Sig, byte[] Data)> l) => at < l.Count ? GameData.Printable(l[at].Sig) : "nothing";
-                        throw new InvalidOperationException($"{name}: Mutagen's write has {Sig(mineKept)} where {donorName} has {Sig(kept)} " +
-                            $"(undeclared subrecord {at + 1}); declare the subrecord with CopyPlan.Declare if the change is meant");
+                        foreach (var lost in ds.Select(s => s.Sig).Where(s => declared.Contains(s) && mine.All(m => m.Sig != s)))
+                            notes.Add($"  BuildKit: note: {name}: {GameData.Printable(lost)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
+                        var kept = new Queue<(string Sig, byte[] Data)>(ds.Where(s => !declared.Contains(s.Sig)));
+                        foreach (var (sig, data) in mine)
+                            if (declared.Contains(sig)) Take(sig, data);
+                            else Keep(sig, kept.Dequeue().Data);
                     }
-                    foreach (var lost in ds.Select(s => s.Sig).Where(s => declared.Contains(s) && mine.All(m => m.Sig != s)))
-                        notes.Add($"  BuildKit: note: {name}: {GameData.Printable(lost)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
-                    var k = 0;
-                    var seen = new Dictionary<string, int>();
-                    foreach (var (sig, data) in mine)
+                    else
                     {
-                        if (declared.Contains(sig))
+                        var before = beforeChanges.Value[ourFid].Subrecords();
+                        if (Undeclared(stored, before, declared, donorName, c.FormKey) == null) throw new InvalidOperationException($"{name}: {undeclared}");
+                        // Mutagen writes this record otherwise than the donor stores it, changed or not.
+                        if (Undeclared(before.Select(s => (s.Sig, (byte[]?)s.Data)).ToList(), mine, declared, donorName, c.FormKey, "the copy before your change") is { } yours)
+                            throw new InvalidOperationException($"{name}: {yours}");
+                        var (edits, rewritten) = Edits(stored, before, mine, declared);
+                        misplaced = $"{name}: your change can't be placed among {donorName}'s subrecords, because Mutagen writes part of this record in another order or with other values than {donorName} has ({string.Join(", ", rewritten.Select(GameData.Printable))}). " +
+                            $"Leave that part of the copy as it is, or take Mutagen's version of it: declare {string.Join(", ", rewritten.Where(s => !declared.Contains(s)).Select(GameData.Printable))} with CopyPlan.Declare too";
+                        if (edits == null) throw new InvalidOperationException(misplaced);
+                        var next = 0;
+                        foreach (var e in edits)
                         {
-                            for (var s = 0; s + 4 <= data.Length; s++)
-                                if (UnlistedLinkSits(d.Type, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
-                                    notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
-                            result.Add((sig, data));
-                            continue;
+                            for (; next < e.Start; next++) Keep(ds[next].Sig, ds[next].Data);
+                            foreach (var (sig, data) in mine.GetRange(e.From, e.To - e.From)) Take(sig, data);
+                            next = e.End;
                         }
-                        var n = seen[sig] = seen.GetValueOrDefault(sig) + 1;
-                        // What this plugin must store: the donor's bytes with its links renumbered for this master order.
-                        // Mutagen writes the links it doesn't list as the donor has them, so they are renumbered after the comparison.
-                        var stored = kept[k++].Data;
-                        var expect = Renumbered(d.Type, sig, stored, renumber, null);
-                        if (expect == null || !expect.AsSpan().SequenceEqual(data))
-                            throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} #{n} differs from {donorName}'s and isn't declared; " +
-                                $"declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\") if the change is meant");
-                        var r = Renumbered(d.Type, sig, stored, renumber, unlisted)!;
-                        result.Add((sig, r));
-                        if (!ReferenceEquals(r, stored)) wasRenumbered = true;
+                        for (; next < ds.Count; next++) Keep(ds[next].Sig, ds[next].Data);
                     }
                 }
-                var same = !c.IsNew && result.SequenceEqual(ds, SubrecordEquality.Instance);
+                var same = !c.IsNew && result.SequenceEqual(raw, SubrecordEquality.Instance);
                 var changed = !result.Where(s => declared.Contains(s.Sig)).SequenceEqual(ds.Where(s => declared.Contains(s.Sig)), SubrecordEquality.Instance);
                 if (c.IsNew)
                 {
                     news++;
                     if (changed) newsDeclared++;
-                    if (unchanged) readBack.Add((c, name, donorName, asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct().ToList()));
+                    if (unchanged)
+                    {
+                        var differs = asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct().ToList();
+                        readBack.Add((c.FormKey, plan.Snapshots[c.FormKey], false, $"{name}: read back from {outName} it isn't the copy made from {donorName}. A number in it is probably the same as the FormID of a record it links to, and was changed with the link " +
+                            $"(BuildKit and Mutagen write these differently: {(differs.Count == 0 ? "none" : string.Join(", ", differs))}); declare that subrecord with CopyPlan.Declare to take Mutagen's version"));
+                    }
                 }
                 else
                 {
@@ -598,7 +634,12 @@ public static class RecordCopy
                     if (same) verbatim++;
                     if (wasRenumbered) renumbered++;
                     if (changed) declaredChanges++;
+                    if (!ds.SequenceEqual(raw, SubrecordEquality.Instance)) withText++;
                 }
+                if (tables != null)
+                    readBack.Add((c.FormKey, WithoutChildren(current!), true, misplaced ?? $"{name}: read back from {outName} it isn't {donorName}'s record with your changes. BuildKit couldn't tell where the text belongs in it; declare these with CopyPlan.Declare to take Mutagen's version of them: " +
+                        string.Join(", ", asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct())));
+                else if (misplaced != null) readBack.Add((c.FormKey, WithoutChildren(current!), false, misplaced));
                 RawRecord AsOurs(RawRecord copy)
                 {
                     var bytes = (byte[])copy.Bytes.Clone();
@@ -607,30 +648,31 @@ public static class RecordCopy
                 }
                 replace[ourFid] = AsOurs(same ? d : d.WithSubrecords(result));
                 // Read back with the unlisted links as in the copy in memory, then written with them renumbered.
-                if (c.IsNew && unchanged && !result.SequenceEqual(asMutagen, SubrecordEquality.Instance))
+                if ((tables != null || misplaced != null || c.IsNew && unchanged) && !result.SequenceEqual(asMutagen, SubrecordEquality.Instance))
                 {
                     afterReadBack[ourFid] = replace[ourFid];
                     replace[ourFid] = AsOurs(d.WithSubrecords(asMutagen));
                 }
             }
         }
+        var asWritten = readBack.Any(r => r.OrWritten) ? written.ToBytes() : null;
         written.Splice(replace);
         if (readBack.Count > 0)
         {
             // From memory, so the file is written once: a second write right after a read can meet a virus scanner's lock.
             using var back = game.OpenBytes(written.ToBytes(), mod.ModKey);
             var inFile = back.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
-            foreach (var (c, name, donorName, differs) in readBack)
-                if (!inFile.TryGetValue(c.FormKey, out var r) || !Unchanged(r, plan.Snapshots[c.FormKey]))
-                    throw new InvalidOperationException($"{name}: read back from {outName} it isn't the copy made from {donorName}. A number in it is probably the same as the FormID of a record it links to, and was changed with the link " +
-                        $"(BuildKit and Mutagen write these differently: {(differs.Count == 0 ? "none" : string.Join(", ", differs))}); declare that subrecord with CopyPlan.Declare to take Mutagen's version");
+            using var mutagens = asWritten == null ? null : game.OpenBytes(asWritten, mod.ModKey);
+            var inWrite = mutagens?.EnumerateMajorRecords().ToDictionary(r => r.FormKey);
+            foreach (var (key, expected, orWritten, problem) in readBack)
+                if (!inFile.TryGetValue(key, out var r) || !Unchanged(r, expected) && !(orWritten && Unchanged(r, WithoutChildren(inWrite![key])))) throw new InvalidOperationException(problem);
         }
         written.Splice(afterReadBack);
         written.Write(path);
         var lines = new List<string>();
         if (overrides > 0)
             lines.Add($"  BuildKit: copied {overrides} records from {string.Join(", ", donorNames)}: {verbatim} kept as the donor's stored bytes, " +
-                $"{overrides - verbatim} rebuilt from its subrecords ({declaredChanges} with declared changes, {renumbered} with FormIDs renumbered for {outName}'s master order)");
+                $"{overrides - verbatim} rebuilt from its subrecords ({declaredChanges} with declared changes, {renumbered} with FormIDs renumbered for {outName}'s master order{(withText > 0 ? $", {withText} with English text in place of string IDs" : "")})");
         if (news > 0)
             lines.Add($"  BuildKit: copied {news} records from {string.Join(", ", newDonorNames)} as new records: {news - newsDeclared} the donor's apart from EditorID, FormID and links, " +
                 $"{newsDeclared} with declared changes");
@@ -717,15 +759,16 @@ public static class RecordCopy
     // reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a hazard), a line's TPIC (a
     // topic), a destructible object's DSDL (a damage list) and the third field of each DAMC entry (a curve table), a
     // weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, and planet content properties: UNAM (a global)
-    // and NAM5 to NAM7 (curve tables). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
-    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5) come from xEdit's definitions.
+    // and NAM5 to NAM7 (curve tables), a placed object's Ship Arrival target (XSAD), and the items of a legendary item's
+    // costs (FNAM, KNAM and JNAM; 12 bytes an entry: rank slot, count, item). Most were found by comparing the first 64 bytes of every subrecord in Starfield.esm
+    // and three DLC files with Mutagen's links; the rest (NAM2, CLDC, UNAM, NAM5, XSAD, the legendary item costs) come from xEdit's definitions.
     static bool UnlistedLinkSits(string type, string sig, byte[] data, int at) => (type, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
-        ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or (_, "DSDL") => at == 0,
+        ("IPCT", "NAM2" or "NAM3") or ("INFO", "TPIC") or ("AVMD", "GNAM") or ("WTHR", "CLDC") or ("REFR", "XSAD") or (_, "DSDL") => at == 0,
         ("PKIN" or "LVLP" or "PCBN" or "PCCN", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
         ("WTHR", "HNAM") => at % 4 == 0,
-        (_, "DAMC") => at % 12 == 8,
+        (_, "DAMC") or ("LGDI", "FNAM" or "KNAM" or "JNAM") => at % 12 == 8,
         _ => false,
     };
 

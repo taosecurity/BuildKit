@@ -1131,12 +1131,12 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Equal(replace ? 1 : 2, Sigs(Write()).Count(s => s == "MUID"));
     }
 
-    // Mutagen has no field for these, so its write of a changed copy leaves them out.
+    // Mutagen has no field for these, so its write leaves them out: a changed copy keeps the donor's (since 0.10.1).
     [Theory]
     [InlineData("IPCT", "NAM2")]
     [InlineData("IPCT", "NAM3")]
     [InlineData("AVMD", "GNAM")]
-    public void AChangedCopyNeverLosesAFieldMutagenDoesNotHaveWithoutAWord(string type, string sig)
+    public void AChangedCopyKeepsAFieldMutagenDoesNotHave(string type, string sig)
     {
         using var temp = new TempDir();
         FormKey target, holder; string donor;
@@ -1155,9 +1155,8 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var mod = NewMod();
         var plan = RecordCopy.AsNew(mod, data, donor, [(new CopyRecord(holder, type, "DonorHolder"), "BejHolder"), (new CopyRecord(target, "GLOB", "DonorTarget"), "BejTarget")]);
         plan.Declare(plan.NewKey("BejHolder"), "MODL");
-        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck));
-        Assert.Contains($"Mutagen's write has no {sig}, which Fields.esm has", e.Message);
-        Assert.Contains("Mutagen can't write that field", e.Message);
+        // With the link following the copy.
+        Assert.Equal([plan.NewKey("BejTarget").ID], Values(Stored(PluginWriter.Write(mod, temp.Sub("kept"), data, Fixtures.NoGapCheck), "BejHolder"), sig));
         plan.Declare(plan.NewKey("BejHolder"), sig);
         Assert.Contains($"{sig} is declared and Mutagen's write has none", Printed(() => PluginWriter.Write(mod, temp.Path, data, Fixtures.NoGapCheck)));
     }

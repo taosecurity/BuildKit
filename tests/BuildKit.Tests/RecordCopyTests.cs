@@ -193,17 +193,20 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
         return Assert.Throws<InvalidOperationException>(() => Copy(NewMod(), game, list));
     }
 
-    // A localized plugin stores its text as string IDs into its own .strings files, an unlocalized one inline: a copy
-    // kept as the donor's bytes would show garbled or wrong text in game, so either way round is refused.
+    // A localized plugin stores its text as string IDs into its own .strings files, an unlocalized one inline. The copy of a
+    // localized donor's record has the text (LocalizedDonorTests has the rest).
     [Fact]
-    public void LocalizedDonorIsRefused()
+    public void ACopyFromALocalizedDonorHasItsText()
     {
+        using var temp = new TempDir();
         using var game = new GameData(f.Dir);
-        var e = Assert.Throws<InvalidOperationException>(() => RecordCopy.Override(NewMod(), game, f.LocalizedDonorPath,
-            [new CopyRecord(f.Quest, "QUST", "BaseQuest")]));
-        Assert.Contains("DonorL.esm is localized", e.Message);
+        var mod = NewMod();
+        RecordCopy.Override(mod, game, f.LocalizedDonorPath, [new CopyRecord(f.Quest, "QUST", "BaseQuest")]);
+        using var back = game.OpenPlugin(PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Equal("Localized quest", back.Quests.Single().Name?.String);
     }
 
+    // A record kept as the donor's bytes would show garbled or wrong text in a localized plugin.
     [Fact]
     public void LocalizedModIsRefused()
     {
@@ -596,6 +599,37 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
             Assert.Equal(["BejOwnLine", "BejOwnPlaced", "BejOwnTopic"],
                 back.EnumerateMajorRecords().Select(r => r.EditorID).Where(n => n?.StartsWith("BejOwn") == true).Order());
         }
+    }
+
+    // Since 0.10.1: the quest's next alias ID and the placed object's -0.0, which Mutagen writes otherwise, stay the donor's
+    // when another field changes, and the copies listed with them (a scene, a topic, a line, a cell) stay whole.
+    [Fact]
+    public void ADeclaredChangeKeepsWhatMutagenWritesDifferently()
+    {
+        using var temp = new TempDir();
+        using var game = new GameData(f.Dir);
+        var mod = NewMod();
+        var plan = RecordCopy.Override(mod, game, f.QuirkDonorPath,
+        [
+            new CopyRecord(f.Quest, "QUST", "BaseQuest", IsParent: true), new CopyRecord(f.Scene, "SCEN", "BaseScene", f.Quest),
+            new CopyRecord(f.Topic, "DIAL", "BaseTopic", f.Quest, IsParent: true), new CopyRecord(f.Line1, "INFO", "BaseLine1", f.Topic),
+            new CopyRecord(f.Cell, "CELL", "BaseCell", IsParent: true), new CopyRecord(f.Placed1, "REFR", "BasePlaced1", f.Cell),
+        ]);
+        mod.Quests.Single().Name = "New name";
+        plan.Declare(f.Quest, "FULL");
+        ((PlacedObject)mod.Cells.Single().SubBlocks.Single().Cells.Single().Temporary.Single()).Scale = 2;
+        plan.Declare(f.Placed1, "XSCL");
+        var path = "";
+        var line = Printed(() => path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
+        Assert.Contains("copied 6 records from DonorQ.esm: 4 kept as the donor's stored bytes, 2 rebuilt from its subrecords (2 with declared changes, 0 with", line);
+        foreach (var (type, fk, sig) in new[] { ("QUST", f.Quest, "FULL"), ("REFR", f.Placed1, "XSCL") })
+        {
+            var (theirs, ours) = (Stored(f.QuirkDonorPath, type, fk.ID).Subrecords(), Stored(path, type, fk.ID).Subrecords());
+            Assert.Equal(theirs.Where(s => s.Sig != sig), ours.Where(s => s.Sig != sig), (x, y) => x.Sig == y.Sig && x.Data.SequenceEqual(y.Data));
+            Assert.Single(ours, s => s.Sig == sig);
+        }
+        using var back = game.OpenPlugin(path);
+        Assert.Equal("New name", back.Quests.Single().Name?.String);
     }
 
     [Fact]
