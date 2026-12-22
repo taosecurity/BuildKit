@@ -587,19 +587,33 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   a spell, NTRM of a terminal, INAM of a message, DMDS of a destructible object, XLRL of a placed trap or projectile, and
   snap data (SNTP, SNBH and DEFL) on the record types where Mutagen has none.
 - Since 0.10.2, in the components of the record types whose components Mutagen doesn't read (84, such as PACK and
-  PHZD): every link that is a field of its own, and the keywords (KWDA).
+  PHZD): every link by xEdit's definitions, apart from the two fields below that stop the build.
+- Since 0.10.2, among other values: what a book teaches (DNAM), an enchantment's base and worn restrictions (ENIT), the
+  keyword of a condition that runs on a linked reference (CTDA), the traversals of a placed object or cell (XTV2), a
+  reference in an NPC's RDSA, the last link in a projectile's PROD, the second filter of a display case (DCSD), the
+  pattern swaps of a surface tree after the first (DAT2), and the worldspace in a location's ACEC and RCEC.
+- Since 0.10.2, fields that Mutagen has on other record types but not on these: conditions of LGDI, PMFT, SECH, TERM and
+  WTHS records, DSTD and DAMC of AMMO, DOOR, NPC_, TERM and WEAP, PTT2 of AOPF, BMMO, HAZD, LVLI, LVLP, PROJ, SECH, STMP
+  and STND, APPR of a race, KWDA of PCMT, INOA and INOM of a topic, RCUN of a location, ENAM of a surface tree, and the
+  sounds ACSH and ALSH of a terminal, ECHL of SECH, WED0 of a star and WSLD of a weather.
 
 In a condition that uses aliases or package data, a parameter can be a record or a number. BuildKit takes a number below
 800 (hexadecimal) for an alias or a package data index and leaves it as it is.
 
-A test puts a link in every field that is one FormID by xEdit's definitions, for every record type (3,825 fields), and
-copies it into a plugin with another master order. 187 of them can't be copied, and the build stops there: Mutagen has no
-class for 8 record types, `Override` takes no navmesh, and Mutagen can't read 7 single fields. The rest come out right. A
-copy that you change stops for 12 more, which Mutagen can't write.
+BuildKit can't renumber the links in a few fields that Mutagen doesn't read: the script data (VMAD) of CELL, GWED and LMSW
+records, the object templates (OBTS) of CONT and TERM, the navmesh map (NVMI of NAVI), and stored traversals (STRD) and the
+vehicle material table (VMRT) in the components of the 84 types. Since 0.10.2 the build stops at such a field when one of
+its numbers would have to change, and names the way out. In the same master order the record copies as before.
 
-For fields that hold a FormID among other values, this list may not be complete. A link in a field that neither Mutagen nor
-this list has keeps the donor's number, with no message, when your plugin lists that master at another place than the donor
-does. When your plugin's masters start with the donor's, in the same order, an `Override` copy's numbers all stay right.
+A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
+values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
+the build stops there: Mutagen has no class for the record type or can't read the field, or it is one of the fields above.
+The rest come out right. A copy that you change, or make as a new record, stops for some more, which Mutagen can't write or
+writes at another place, such as an item's owner (COED). The test names them all.
+
+A field that xEdit's definitions don't have as a link isn't tested. If neither Mutagen nor this list has it either, it keeps
+the donor's number, with no message, when your plugin lists that master at another place than the donor does. When your
+plugin's masters start with the donor's, in the same order, an `Override` copy's numbers all stay right.
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.
@@ -608,7 +622,8 @@ still holds the donor's FormID.
 
 Mutagen can't write some of these fields at all: an impact's NAM2 and NAM3, the GNAM of an AVMD record, a placed
 person's GNAM, HNAM and JNAM, a legendary item's INAM, the five package lists of an NPC, a race's NAM8, a package's
-KWDA, and the fields listed above for 0.10.2 (but not the conditions, a message's INAM, DMDS and a scene's ALLA). The copy keeps the donor's, also when you change
+KWDA, and the fields listed above for 0.10.2 (but not the ones among other values, the first conditions, a message's INAM,
+DMDS and a scene's ALLA). The copy keeps the donor's, also when you change
 something else in it (since 0.10.1). Don't declare such a field: the copy is then written without it, and the build
 prints a note.
 

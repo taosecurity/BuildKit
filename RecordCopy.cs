@@ -490,6 +490,12 @@ public static partial class RecordCopy
             if (fromDonor.Any(c => c.IsNew)) newDonorNames.Add(donorName);
             var theirs = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet()).ByFormId();
             var forms = DonorForms(fromDonor.Key, Forms(fromDonor.Key, game), fromDonor.First(), theirs);
+            // The FormIDs of the donor's own records, read only for a field that BuildKit can't renumber (HasUnplacedLinks).
+            var ownRecords = new Lazy<HashSet<uint>>(() =>
+            {
+                var own = forms(new FormKey(ModKey.FromFileName(donorName), 0))!.Value;
+                return RawPlugin.Read(fromDonor.Key).Records().Select(r => r.FormId).Where(f => IsFrom(f, own)).ToHashSet();
+            });
             var tables = fromDonor.First().Localized ? StringTables(fromDonor.Key) : null;
             var watchedForms = new Dictionary<CopySet, Dictionary<uint, FormKey>>();
             foreach (var c in fromDonor)
@@ -541,6 +547,17 @@ public static partial class RecordCopy
                                     : $"name it as a master in WriteOptions.Masters to keep the link, or set another FormID there in the copy and declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")"));
                         (unlisted[v], unlistedLinks[v]) = (to, link);
                     }
+                // A link to one of its masters whose place changed, or to a record of the donor's own that this plugin can't link to.
+                var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
+                foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig) && !declared.Contains(s.Sig)))
+                {
+                    var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
+                    var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
+                    if (!inMaster && !(ourForms(new FormKey(ModKey.FromFileName(donorName), 0)) == null && ownRecords.Value.Overlaps(values))) continue;
+                    throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds links that Mutagen doesn't read here and BuildKit can't renumber, and {outName} stores them otherwise than {donorName}: " +
+                        (c.IsNew ? "leave this record out" : $"name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}{(inMaster ? "" : $", and {donorName} after them")})") +
+                        $", or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
+                }
                 if (c.Set != null)
                 {
                     if (!watchedForms.TryGetValue(c.Set, out var watched))
@@ -838,11 +855,11 @@ public static partial class RecordCopy
     // (the behavior), TERM WTFM (water) and WATR INAM (an image space), INFO TROI, MESG INAM, OSWP KNAM and VNAM, SPEL MDOB,
     // TERM NTRM, the location of a placed trap or projectile (XLRL), and snap data (SNTP, SNBH, DEFL) on the types whose class
     // in Mutagen lacks it. A scene's ALLA is the target of a camera action, and in other actions an alias number, which is small.
-    // Where Mutagen's class has no components ("unread"), every plain link of a component is here too.
+    // Where Mutagen's class has no components ("unread"), every link of a component is here too, but for HasUnplacedLinks.
     // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
     // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
     // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields, the package lists, XATR, XLMS and the
-    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks field by field.
+    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks place by place.
     static bool UnlistedLinkSits(string place, string sig, byte[] data, int at) => (place, sig) switch
     {
         _ when IsReflection(data) => at >= 4 && U32(data, at - 4) == 0xFFFFFF0D && !InClassTable(data, at),
@@ -856,9 +873,40 @@ public static partial class RecordCopy
         ("LVLI" or "NPC_" or "TERM", "SNBH" or "DEFL") or ("MISC", "SNTP" or "SNBH") or ("PDCL", "SNTP" or "DEFL") => at == 0,
         ("REFR", "XVL2") => at is 0 or 4,
         ("REFR", "XSL1") => IsSnapLink(data, at),
+        // One link among other values: a book's perk, spell or actor value (when its flags say it teaches one), an enchantment's
+        // base and worn restrictions, a projectile's PROD, a reference of an NPC (RDSA, 80 bytes an entry), the traversals of a
+        // cell or placed object, and the worldspace of two of a location's lists.
+        ("BOOK", "DNAM") => at == 1 && (data[0] & 0x15) != 0,
+        ("ENCH", "ENIT") => at is 19 or 23,
+        ("PROJ", "PROD") => at == 77,
+        ("NPC_", "RDSA") => at % 80 == 60,
+        ("CELL" or "REFR", "XTV2") => IsTraversalLink(data, at),
+        ("LCTN", "ACEC" or "RCEC") => at == 0,
+        // Lists of links, and a sound's condition and form, on the types whose class in Mutagen lacks them.
+        ("LCTN", "RCUN") or ("DIAL", "INOA" or "INOM") or ("PCMT", "KWDA") or ("RACE", "APPR") or ("SFTR", "ENAM") => at % 4 == 0,
+        ("AOPF" or "BMMO" or "HAZD" or "LVLI" or "LVLP" or "PROJ" or "SECH" or "STMP" or "STND", "PTT2") => at % 4 == 0,
+        ("TERM", "ACSH" or "ALSH") or ("SECH", "ECHL") or ("STDT", "WED0") or ("WTHR", "WSLD") => at is 32 or 36,
+        ("AMMO" or "DOOR" or "NPC_" or "TERM" or "WEAP", "DSTD") => at is 8 or 12,
+        ("AMMO" or "DOOR" or "NPC_" or "TERM" or "WEAP", "DAMC") => at % 12 is 0 or 8,
         ("SCEN", "ALLA") => at == 0 && U32(data, 0) >= FirstModId,
         (_, "PLDT" or "PLVD") => at == 4 && U32(data, 0) == 16,
-        (_, "CTDA") => IsParameterLink(data, at),
+        (_, "CTDA") => IsParameterLink(data, at) || (place.StartsWith("unread ") || place is "LGDI" or "PMFT" or "SECH" or "TERM" or "WTHS") && IsConditionLink(data, at),
+        ("BGSDisplayCase", "DCSD") => at % 16 == 4,
+        ("unread BGSDisplayCase", "DCSD") => at % 16 is 0 or 4,
+        ("SurfaceTreePatternSwapInfo_Component", "DAT2") => at > 4 && at % 9 == 4,   // Mutagen has the first
+        ("unread SurfaceTreePatternSwapInfo_Component", "DAT2") => at % 9 == 4,
+        ("unread UniqueOverlayList_Component" or "unread BGSOverlayDesignatedPlacementInfo_Component", "DATA") => at % 12 == 4,
+        ("unread UniquePatternPlacementInfo_Component", "DATA") => at == 0,
+        ("unread BGSPropertySheet_Component" or "unread BGSCrowdComponent_Component", "PRPS") => at % 12 is 0 or 8,
+        ("unread BGSDestructibleObject_Component", "DSTD") => at is 8 or 12,
+        ("unread BGSDestructibleObject_Component", "DAMC") => at % 12 is 0 or 8,
+        ("unread BGSAttachParentArray_Component", "APPR") or ("unread BGSQualityUpgrade_Component", "QUPA") or ("unread BGSForcedLocRefType_Component", "FTYP") => at % 4 == 0,
+        ("unread BGSVehicleConfig", "VCSB") => at % 4 == 0,
+        ("unread BGSVehicleConfig", "VWWD") => at % 40 is 32 or 36,
+        ("unread Blueprint_Component", "BUO4") => at % 36 is 0 or 4,
+        // An item's owner, and after it a global when the owner is a person, or a rank, which is small.
+        ("unread TESContainer_Component", "CNTO") => at == 0,
+        ("unread TESContainer_Component", "COED") => at == 0 || at == 4 && U32(data, 4) >= FirstModId,
         ("BGSPlanetContentManagerContentProperties_Component" or "unread BGSPlanetContentManagerContentProperties_Component", "UNAM" or "NAM5" or "NAM6" or "NAM7") => at == 0,
         ("unread BGSPlanetContentManagerContentProperties_Component", "NAM2") or ("unread BGSWorldSpaceOverlay_Component", "BNAM") => at == 0,
         ("unread BGSExternalComponentDataSource_Component", "EXDC" or "EXCI") or ("unread BGSFormLinkData_Component", "FLKW" or "FLFM") => at == 0,
@@ -895,7 +943,26 @@ public static partial class RecordCopy
         return false;
     }
 
-    // A condition's two parameters, where Mutagen misses a link: it takes both for alias numbers when the condition uses aliases
+    // Traversals: 56 bytes each with the link at 44, or 52 without it when flag 4 at 40 is set.
+    static bool IsTraversalLink(byte[] data, int at)
+    {
+        for (var o = 0; o + 44 <= at; o += 52)
+        {
+            if ((data[o + 40] & 4) != 0) continue;
+            if (o + 44 == at) return true;
+            o += 4;
+        }
+        return false;
+    }
+
+    // The fields with links that BuildKit can't renumber: Mutagen doesn't read them on these types, and their layout varies
+    // with what they hold. A copy that would have to change a number in one is refused.
+    static bool HasUnplacedLinks(string place, string sig) => (place, sig) is
+        ("CELL" or "GWED" or "LMSW", "VMAD") or ("CONT" or "TERM", "OBTS") or ("NAVI", "NVMI")
+        or ("unread BGSStoredTraversals_Component", "STRD") or ("unread BGSVehicleConfig", "VMRT");
+
+    // A condition's parameters, where Mutagen misses a link. The third is the keyword when the condition runs on a linked
+    // reference (4), and Mutagen has a number there. Of the first two, it takes both for alias numbers when the condition uses aliases
     // (flag 2) or package data (flag 8), takes the equip type of function 479 (GetIsUsedItemEquipType) for flags, and doesn't
     // know functions 961 (GetGamePlayOptionCurrentValue) and 967 (IsLevelGreaterThanGameplayOption). An alias number and a
     // package data index are small, so only a number of 800 or more counts. One without a first byte can be a record of the
@@ -905,6 +972,7 @@ public static partial class RecordCopy
     // the second of 576.
     static bool IsParameterLink(byte[] data, int at)
     {
+        if (at == 28) return U32(data, 20) == 4;
         if (at is not (12 or 16) || U32(data, at) < FirstModId) return false;
         var function = BitConverter.ToUInt16(data, 8);
         if (function is 479 or 961 or 967) return at == 12;
@@ -912,6 +980,16 @@ public static partial class RecordCopy
         if (at == 12 ? function is 14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960 : function == 576) return false;
         return data[at + 3] != 0 || RecordParameters.Value.Contains((function, at));
     }
+
+    // The links of a condition that Mutagen doesn't read at all: the global it compares with (flag 4), its parameters, and the
+    // reference it runs on (2). The keyword of a linked reference (4) is in IsParameterLink, because Mutagen misses it everywhere.
+    static bool IsConditionLink(byte[] data, int at) => data.Length >= 28 && at switch
+    {
+        4 => (data[0] & 4) != 0,
+        12 or 16 => RecordParameters.Value.Contains((BitConverter.ToUInt16(data, 8), at)),
+        24 => U32(data, 20) == 2,
+        _ => false,
+    };
 
     // The condition parameters that hold a record, by the types Mutagen gives them (a voice type's has a name of its own).
     // xEdit's table of the functions names the same ones, and those IsParameterLink lists itself.
@@ -947,11 +1025,12 @@ public static partial class RecordCopy
     // renumbered as well (only when the plugin lists that master at another place than the donor does).
     // At the places where Mutagen misses a link (UnlistedLinkSits), unlisted is used instead; null leaves them as they are and
     // gives the bytes as Mutagen writes them. The other numbers of snap links (XSL1) aren't links, but Mutagen writes the count as one.
+    // In a component of a type whose components Mutagen doesn't read, it can take a count for a link of the record's own field of that name.
     static byte[]? Renumbered(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted)
     {
         byte[]? r = null;
         for (var s = 0; s + 4 <= a.Length; s++)
-            if ((UnlistedLinkSits(place, sig, a, s) ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            if ((UnlistedLinkSits(place, sig, a, s) ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) || unlisted != null && place.StartsWith("unread ") ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
             {
                 if (to is not uint t) return null;
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);
