@@ -192,7 +192,69 @@ public class LocalizedDonorTests
             RecordCopy.Override(Plugin.New("Out.esm", PluginStyle.Full, "test", "out"), game, master, [Entry(master, "BaseEel")], [Base]);   // not in Later.esm
         }
 
+        // The worldspace's own copy would bring the cells in it.
+        Assert.Contains("is a worldspace with records in it in Base.esm", Refused(temp.Path, master, Entry(master, "BaseWorld"), [Base]).Message);
+
         Directory.Delete(Path.Combine(temp.Path, "Strings"), true);
         Assert.Contains("Base.esm is localized, and its string tables aren't beside it", Refused(temp.Path, master, lamp, [Base]).Message);
+    }
+
+    /// <summary>Later.esm: a partial form of BaseCell with a placed object of its own, as the game's DLCs store a master's
+    /// cell they add to. With more, the partial form has a name too.</summary>
+    static void PartialCell(string dir, bool more)
+    {
+        using var game = new GameData(dir);
+        var key = game.Open("Base.esm").Cells.SelectMany(b => b.SubBlocks).SelectMany(s => s.Cells).Single(c => c.EditorID == "BaseCell").FormKey;
+        var later = Plugin.New("Later.esm", PluginStyle.Full, "test", "adds to the cell");
+        var cell = new Cell(key, StarfieldRelease.Starfield) { EditorID = "BaseCell", Name = "Engine room" };
+        cell.Temporary.Add(new PlacedObject(later) { EditorID = "LaterPlaced" });
+        Fixtures.AddInteriorCell(later, cell);
+        var path = PluginWriter.Write(later, dir, game, Fixtures.NoGapCheck);
+        var raw = RawPlugin.Read(path);
+        var r = raw.Records().Single(r => Edid(r) == "BaseCell");
+        r = r.WithSubrecords(r.Subrecords().Where(s => s.Sig == "EDID" || more && s.Sig == "FULL"));
+        BitConverter.TryWriteBytes(r.Bytes.AsSpan(8), r.Flags | 0x4000);
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r with { Flags = r.Flags | 0x4000 } });
+        raw.Write(path);
+    }
+
+    [Fact]
+    public void ALaterPartialFormStopsTheCopyOnlyWhenItChangesSomething()
+    {
+        using var temp = new TempDir();
+        var master = Master(temp.Path);
+        var cell = Entry(master, "BaseCell");
+        PartialCell(temp.Path, more: false);
+        using (var game = new GameData(temp.Path))
+        {
+            game.Open("Later.esm");
+            var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+            RecordCopy.Override(mod, game, master, [cell], [Base]);
+            SameButForFull(Stored(master, "BaseCell"), Stored(PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), game, Fixtures.NoGapCheck), "BaseCell"), "Boiler room");
+        }
+        PartialCell(temp.Path, more: true);
+        var message = Refused(temp.Path, master, cell, [Base], "Later.esm").Message;
+        Assert.Contains("BaseCell) is also in Later.esm, which you opened after Base.esm, as a partial form with only its FULL", message);
+        Assert.DoesNotContain("Copy the record from", message);
+    }
+
+    [Fact]
+    public void ATerminalWithAnActivateTextIsRefused()
+    {
+        using var temp = new TempDir();
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "localized master", localized: true);
+            b.Terminals.AddNew("BaseTerminal").Name = Localized.Text("Old terminal");
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var master = Path.Combine(temp.Path, "Base.esm");
+        var entry = Entry(master, "BaseTerminal");
+        SameButForFull(Stored(master, "BaseTerminal"), Stored(Build(temp.Path, master, [entry]), "BaseTerminal"), "Old terminal");
+        var raw = RawPlugin.Read(master);
+        var r = raw.Records().Single();
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(r.Subrecords().Append(("ATTX", BitConverter.GetBytes(1u)))) });
+        raw.Write(master);
+        Assert.Contains("BaseTerminal): its activate text (ATTX) is a string ID", Assert.Throws<InvalidOperationException>(() => Build(temp.Path, master, [entry])).Message);
     }
 }

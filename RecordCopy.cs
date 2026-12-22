@@ -268,6 +268,9 @@ public static partial class RecordCopy
                 throw new InvalidOperationException($"{Name(e)} sits under {actual?.ToString() ?? "no parent"} in {donorName}, listed under {e.Parent?.ToString() ?? "none"}");
             if (newNames != null && r is ICellGetter or IPlacedGetter or IWorldspaceGetter or INavigationMeshGetter)
                 throw new InvalidOperationException($"{Name(e)} is a {Sig(r)}; cells, worldspaces and the records in them can't be copied as new records");
+            // Its copy would bring every cell and placed object in it, none of them listed.
+            if ((ofMaster || donor.UsingLocalization) && r is IWorldspaceGetter w && w.EnumerateMajorRecords().Any())
+                throw new InvalidOperationException($"{Name(e)} is a worldspace with records in it in {donorName}; BuildKit can't copy it without them, so change it in the Creation Kit or xEdit");
             return r;
         }
 
@@ -474,8 +477,8 @@ public static partial class RecordCopy
         var donorNames = new List<string>();
         var newDonorNames = new List<string>();
         // The copies to read back: what each must equal, and what to say when it doesn't. OrWritten: Mutagen's write of the
-        // copy, read the same way, will do too, because the copy in memory has no text at all where a localized donor's
-        // string ID is 0, and the file has an empty one.
+        // copy, read the same way, will do too, because Mutagen rounds some values it writes (a percent), and because the copy
+        // in memory has no text at all where a localized donor's string ID is 0, and the file has an empty one.
         var readBack = new List<(FormKey FormKey, IMajorRecordGetter Expected, bool OrWritten, string Problem)>();
         var beforeChanges = new Lazy<Dictionary<uint, RawRecord>>(() => WrittenBeforeChanges(plan, mod, writtenMasters, parameters));
         foreach (var fromDonor in plan.Copies.Values.GroupBy(c => c.DonorPath, StringComparer.OrdinalIgnoreCase))
@@ -506,6 +509,9 @@ public static partial class RecordCopy
                     if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var raw = d.Subrecords();
+                // The one text field in xEdit's definitions that Mutagen 0.55.0 doesn't read. Starfield.esm and its DLCs have none.
+                if (tables != null && d.Type == "TERM" && raw.Any(s => s.Sig == "ATTX"))
+                    throw new InvalidOperationException($"{name}: its activate text (ATTX) is a string ID that Mutagen can't read, so a copy would show wrong text; change this terminal in the Creation Kit or xEdit");
                 var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), tables, name, donorName, notes);
                 // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unlisted = new Dictionary<uint, uint?>();
@@ -639,7 +645,7 @@ public static partial class RecordCopy
                 if (tables != null)
                     readBack.Add((c.FormKey, WithoutChildren(current!), true, misplaced ?? $"{name}: read back from {outName} it isn't {donorName}'s record with your changes. BuildKit couldn't tell where the text belongs in it; declare these with CopyPlan.Declare to take Mutagen's version of them: " +
                         string.Join(", ", asMutagen.Except(o.Subrecords(), SubrecordEquality.Instance).Select(s => GameData.Printable(s.Sig)).Distinct())));
-                else if (misplaced != null) readBack.Add((c.FormKey, WithoutChildren(current!), false, misplaced));
+                else if (misplaced != null) readBack.Add((c.FormKey, WithoutChildren(current!), true, misplaced));
                 RawRecord AsOurs(RawRecord copy)
                 {
                     var bytes = (byte[])copy.Bytes.Clone();

@@ -604,10 +604,13 @@ and keep everything else as the game stores it:
 - **The text is English only.** A copy holds the donor's English text in its own fields, and players of every language
   see that text for the records you copied.
 - **A later plugin's change.** The build stops when a plugin you opened in `game` after the donor also holds the record,
-  because your copy would undo that change. Only plugins opened in `game` are checked: a DLC or mod you never open isn't.
+  because your copy would undo that change. A plugin that holds only the record's EditorID, as a partial form, doesn't
+  count: DLCs store a master's cell or quest that way when they only add records under it. Only plugins opened in `game`
+  are checked: a DLC or mod you never open isn't.
 - **Some texts are empty.** A string ID that is in none of the donor's tables, as on some of the game's armor, gives an
   empty text, and the build prints a note.
-- Only the groups of the types you list are read. A record in a worldspace is refused.
+- Only the groups of the types you list are read. A record in a worldspace is refused, and so is a worldspace that has
+  records in it, because its copy would bring them all.
 
 A made-up example, with a small localized master in place of Starfield.esm:
 

@@ -2,7 +2,8 @@
 // A localized plugin stores its text as 4-byte string IDs into its own string tables, so the donor's bytes can't be kept
 // where a text is. RecordCopy.Splice puts the text there as Mutagen writes it (in English), but only where the donor's
 // string tables give that text for the ID the donor stores: a text of three letters is 4 bytes too, and so are a count and a
-// FormID. Every copy from such a donor is read back from the finished plugin, so a text that was missed stops the build.
+// FormID. Every copy from such a donor is read back from the finished plugin, so a text that was missed stops the build
+// where Mutagen reads that field (Splice refuses a terminal's ATTX, which it doesn't).
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
@@ -45,14 +46,26 @@ public static partial class RecordCopy
         return types;
     });
 
-    // A record that a plugin loaded after the donor also holds: the copy would undo that plugin's change.
+    // A record that a plugin loaded after the donor also holds: the copy would undo that plugin's change. A partial form with
+    // only an EditorID changes nothing: DLCs store a master's cell or quest so when they only add records under it.
     static void RefuseChangedLater(GameData game, IStarfieldModGetter donor, List<CopyRecord> list, IReadOnlySet<string> types, Func<CopyRecord, string> name)
     {
         foreach (var later in game.LoadOrder.SkipWhile(m => m.ModKey != donor.ModKey).Skip(1).Reverse())
         {
-            var held = OfTypes(later, types).Select(r => r.FormKey).ToHashSet();
-            if (list.FirstOrDefault(e => held.Contains(e.FormKey)) is { } e)
-                throw new InvalidOperationException($"{name(e)} is also in {later.ModKey.FileName}, which you opened after {donor.ModKey.FileName}; a copy of {donor.ModKey.FileName}'s record would undo that plugin's change. Copy the record from {later.ModKey.FileName} instead");
+            var held = OfTypes(later, types).ToLookup(r => r.FormKey);
+            var path = game.Locate(later.ModKey.FileName)!;
+            var stored = new Lazy<Dictionary<uint, RawRecord>>(() => RawPlugin.ReadGroups(path, types).ByFormId());
+            foreach (var e in list.Where(e => held.Contains(e.FormKey)))
+            {
+                var also = $"{name(e)} is also in {later.ModKey.FileName}, which you opened after {donor.ModKey.FileName}";
+                if (held[e.FormKey].Any(r => (r.MajorRecordFlagsRaw & PartialForm) != 0) && stored.Value.TryGetValue(Forms(path, game)(e.FormKey)!.Value, out var partial))
+                {
+                    var own = partial.Subrecords().Select(s => s.Sig).Where(s => s != "EDID").Distinct().Select(GameData.Printable).ToList();
+                    if (own.Count == 0) continue;
+                    throw new InvalidOperationException($"{also}, as a partial form with only its {string.Join(", ", own)}. A copy of {donor.ModKey.FileName}'s record could undo that, and {later.ModKey.FileName} doesn't hold the rest of the record, so BuildKit can't copy it from either; leave it out of the list");
+                }
+                throw new InvalidOperationException($"{also}; a copy of {donor.ModKey.FileName}'s record would undo that plugin's change. Copy the record from {later.ModKey.FileName} instead");
+            }
         }
     }
 

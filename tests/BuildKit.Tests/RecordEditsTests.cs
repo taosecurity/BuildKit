@@ -202,4 +202,43 @@ public class RecordEditsTests
         ours.RemoveAt(theirs.FindLastIndex(s => s.Sig == "CTDA") + 1);
         Assert.Equal(theirs.Where(s => s.Sig != "EDID"), ours.Where(s => s.Sig != "EDID"), SameSubrecord);
     }
+
+    // Mutagen stores a percent as a whole number of steps, so 0.3 reads back as a slightly different number.
+    [Fact]
+    public void AValueMutagenRoundsPassesInARecordMutagenRewrites()
+    {
+        using var temp = new TempDir();
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            b.MiscItems.AddNew("BaseItem").Name = "Lamp";
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        string donor;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.MiscItems.Add(game.Open("Base.esm").MiscItems.Single().DeepCopy());
+            donor = PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        // DATA before FULL, where Mutagen writes it after.
+        var raw = RawPlugin.Read(donor);
+        var r = raw.Records().Single();
+        var subs = r.Subrecords();
+        int full = subs.FindIndex(s => s.Sig == "FULL"), data = subs.FindIndex(s => s.Sig == "DATA");
+        Assert.InRange(subs.FindIndex(s => s.Sig == "ODTY"), 0, full);
+        (subs[full], subs[data]) = (subs[data], subs[full]);
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(subs) });
+        raw.Write(donor);
+
+        using var open = new GameData(temp.Path);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "out");
+        var key = new FormKey(Base, r.FormId);
+        var plan = RecordCopy.Override(mod, open, donor, [new CopyRecord(key, "MISC", "BaseItem")]);
+        mod.MiscItems.Single().DirtinessScale = new Percent(0.3);
+        plan.Declare(key, "ODTY");
+        var ours = RawPlugin.Read(PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), open, Fixtures.NoGapCheck)).Records().Single().Subrecords();
+        Assert.Equal(subs.Select(s => s.Sig), ours.Select(s => s.Sig));
+        Assert.Equal(["ODTY"], subs.Zip(ours).Where(z => !SameSubrecord(z.First, z.Second)).Select(z => z.First.Sig));
+    }
 }
