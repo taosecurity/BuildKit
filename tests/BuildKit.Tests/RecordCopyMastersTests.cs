@@ -452,6 +452,60 @@ public class RecordCopyMastersPlainByteTests
         }
     }
 
+    // Mutagen lists a few parameters as links even when the condition uses aliases, such as GetValue's actor value (14), and
+    // renumbers them itself.
+    [Theory]
+    [InlineData(14, 12, false)]
+    [InlineData(494, 12, false)]
+    [InlineData(576, 16, false)]
+    [InlineData(14, 12, true)]
+    public void ParameterMutagenListsInAnAliasConditionFollowsTheCopy(int function, int at, bool asNew)
+    {
+        using var temp = new TempDir();
+        FormKey target, condition;
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "C.esm" })
+            {
+                var m = Plugin.New(name, PluginStyle.Full, "test", name);
+                m.Globals.AddNew("Global" + name[0]);
+                PluginWriter.Write(m, temp.Path, game, NoGap);
+            }
+            game.Open("A.esm");
+            var b = Plugin.New("B.esm", PluginStyle.Full, "test", "b");
+            b.Globals.AddNew("BGlobal");   // so the copies get other numbers
+            target = b.ActorValueInformation.AddNew("BTarget").FormKey;
+            condition = b.ConditionRecords.AddNew("BCondition").FormKey;
+            PluginWriter.Write(b, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [ModKey.FromFileName("A.esm")] });
+        }
+        var donorPath = Path.Combine(temp.Path, "B.esm");
+        var raw = RawPlugin.Read(donorPath);
+        var record = raw.Records().Single(r => r.Type == "CNDF");
+        var stored = raw.Records().Single(r => r.Type == "AVIF").FormId;
+        var bytes = Condition(2, (uint)function, at == 12 ? stored : 0, at == 16 ? stored : 0);
+        raw.Splice(new Dictionary<uint, RawRecord> { [record.FormId] = record.WithSubrecords(record.Subrecords().Append(("CTDA", bytes))) });
+        raw.Write(donorPath);
+
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "B.esm", "C.esm" }) game.Open(name);
+            var mod = NewMod();
+            if (asNew) RecordCopy.AsNew(mod, game, donorPath, [(new CopyRecord(target, "AVIF", "BTarget"), "MyTarget"), (new CopyRecord(condition, "CNDF", "BCondition"), "MyCondition")]);
+            else
+            {
+                var plan = RecordCopy.Override(mod, game, donorPath, [new CopyRecord(condition, "CNDF", "BCondition")], [ModKey.FromFileName("A.esm"), condition.ModKey]);
+                mod.ConditionRecords.Single().EditorID = "Changed";
+                plan.Declare(condition, "EDID");
+            }
+            ModKey[] masters = asNew ? [ModKey.FromFileName("A.esm"), ModKey.FromFileName("C.esm")] : [ModKey.FromFileName("A.esm"), ModKey.FromFileName("C.esm"), condition.ModKey];
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = masters });
+            var expected = (byte[])bytes.Clone();
+            BitConverter.GetBytes(asNew ? RawPlugin.Read(path).Records().Single(r => r.Type == "AVIF").FormId : 0x02000000 | target.ID).CopyTo(expected, at);
+            Assert.NotEqual(bytes, expected);
+            Assert.Equal(expected, Stored(path, "CNDF", "CTDA"));
+        }
+    }
+
     // Mutagen's comparison of two records throws when neither has this field, as nearly all snap templates in the game.
     [Theory]
     [InlineData("STMP", false)]

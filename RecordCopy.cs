@@ -848,9 +848,16 @@ public static partial class RecordCopy
 
     // A condition's two parameters, where Mutagen misses a link: it takes both for alias numbers when the condition uses aliases
     // (flag 2) or package data (flag 8), and doesn't know function 961 (GetGamePlayOptionCurrentValue). An alias number is
-    // small, so only a parameter with a first byte counts.
-    static bool IsParameterLink(byte[] data, int at) =>
-        at is 12 or 16 && data[at + 3] != 0 && ((data[0] & 0x0A) != 0 || at == 12 && BitConverter.ToUInt16(data, 8) == 961);
+    // small, so only a parameter with a first byte counts. A few functions' parameters Mutagen 0.55.0 lists as links whatever
+    // the flags (found by reading a FormID in each function's parameters back): the first of ten, such as GetValue (14), and
+    // the second of 576.
+    static bool IsParameterLink(byte[] data, int at)
+    {
+        if (at is not (12 or 16) || data[at + 3] == 0) return false;
+        var function = BitConverter.ToUInt16(data, 8);
+        if ((data[0] & 0x0A) == 0) return at == 12 && function == 961;
+        return at == 12 ? function is not (14 or 109 or 277 or 494 or 511 or 640 or 661 or 696 or 923 or 960) : function != 576;
+    }
 
     // The first ID a mod's record can have. A stored FormID below it is one of Starfield.esm's reserved records, such as
     // the player (7), and in the data almost always a plain number: an alias ID, a count or a stage.
