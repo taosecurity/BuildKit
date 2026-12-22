@@ -554,13 +554,16 @@ public static partial class RecordCopy
                                     : $"name it as a master in WriteOptions.Masters to keep the link, or set another FormID there in the copy and declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")"));
                         (unlisted[v], unlistedLinks[v]) = (to, link);
                     }
-                // A link to one of its masters whose place changed, or to a record of the donor's own that this plugin can't link to.
+                // A link to one of its masters whose place changed, or to a record of the donor's own that this plugin stores under
+                // another number or can't link to.
                 var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
+                var donorRecords = new FormKey(ModKey.FromFileName(donorName), 0);
+                var ownMoved = ourForms(donorRecords) != forms(donorRecords);
                 foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig) && !declared.Contains(s.Sig)))
                 {
                     var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
                     var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
-                    if (!inMaster && !(ourForms(new FormKey(ModKey.FromFileName(donorName), 0)) == null && ownRecords.Value.Overlaps(values))) continue;
+                    if (!inMaster && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
                     throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds links that Mutagen doesn't read here and BuildKit can't renumber, and {outName} stores them otherwise than {donorName}: " +
                         (c.IsNew ? "leave this record out" : $"name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}{(inMaster ? "" : $", and {donorName} after them")})") +
                         $", or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
