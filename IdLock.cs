@@ -104,10 +104,29 @@ public static class IdLock
             RecordCopy.PlanFor(mod)?.Moved(remap);   // records copied with RecordCopy.AsNew
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
+        WriteLock(lockPath, locked);
+        return new IdLockResult(locked.Count, added, moves.Count, lockPath);
+    }
+
+    static void WriteLock(string lockPath, IEnumerable<KeyValuePair<string, uint>> locked)
+    {
         var ordered = locked.OrderBy(kv => kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value.ToString("X3"));
         var json = JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true }) + "\n";
         if (!File.Exists(lockPath) || File.ReadAllText(lockPath) != json) File.WriteAllText(lockPath, json);
-        return new IdLockResult(locked.Count, added, moves.Count, lockPath);
+    }
+
+    /// <summary>The names in the lock file that <paramref name="mod"/> has no record for (none without a lock file).</summary>
+    internal static List<string> Removed(StarfieldMod mod, string lockPath)
+    {
+        if (!File.Exists(lockPath)) return [];
+        var made = mod.EnumerateMajorRecords().Select(r => r.EditorID).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return ReadLock(lockPath).Select(kv => kv.Key).Where(k => !made.Contains(k)).ToList();
+    }
+
+    /// <summary>Takes <paramref name="names"/> out of the lock file, so their FormIDs are free again.</summary>
+    internal static void Forget(string lockPath, IReadOnlyCollection<string> names)
+    {
+        if (names.Count > 0) WriteLock(lockPath, ReadLock(lockPath).Where(kv => !names.Contains(kv.Key)));
     }
 
     static string P(string s) => GameData.Printable(s);
