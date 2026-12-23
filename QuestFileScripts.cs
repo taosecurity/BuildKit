@@ -24,6 +24,8 @@ internal sealed class QuestFileScripts
     const string MessageDelay = "3.0";
     /// <summary>Brought characters stand 4 m apart (as played) in rows of five, the first row 12 m ahead of the player.</summary>
     const int RowOf = 5;
+    /// <summary>Of the stage that is being written: how many characters and terminals it brings, and how many have their place.</summary>
+    int toBring, brought, toPlace, placedSoFar;
 
     readonly QuestFileModel file;
     readonly string questScript;
@@ -125,6 +127,7 @@ internal sealed class QuestFileScripts
         var checks = new List<string>();
         if (Whens(file, "arrives").Any()) checks.Add("CheckPlace(Game.GetPlayer().GetCurrentLocation())");
         if (Whens(file, "has").Any()) checks.Add("CheckItems()");
+        if (Whens(file, "read").Any()) checks.Add("CheckRead()");
         if (Whens(file, "killed").Any()) checks.Add("CheckKilled()");
 
         Line("Event OnQuestInit()");
@@ -172,6 +175,8 @@ internal sealed class QuestFileScripts
     {
         var mark = $"stage {N(stage.Stage)}: ";
         var ends = stage.End != StageEnd.None;
+        (toBring, brought) = (stage.Do.Where(a => a.Kind == "bring").Sum(a => AliasesOf(a.Name!).Count), 0);
+        (toPlace, placedSoFar) = (stage.Do.Count(a => a.Kind == "place"), 0);
         Line($"Function Stage{N(stage.Stage)}()");
         Line(1, "Actor player = Game.GetPlayer()");
         if (ends)
@@ -215,11 +220,11 @@ internal sealed class QuestFileScripts
             case "papyrus": Line(1, action.Name!); break;
             case "give": Give(action.Name!, mark); break;
             case "place":
-                // Straight ahead of the player, with the player's heading: the screen side faces the player.
+                // Ahead of the player, 2 m from the stage's next one, with the player's heading: the screen side faces the player.
                 var (terminal, placed) = (Record("Terminal", action.Name!), Kept("Placed_" + action.Name));
                 if (file.Stages.Sum(s => s.Do.Count(a => a.Kind == "place" && a.Name == action.Name)) > 1) RemovePlaced(placed);
                 Line(1, $"{placed} = player.PlaceAtMe({terminal}, 1, true, true)");
-                Line(1, $"{placed}.MoveTo(player, 0.0, 1.5, 0.0, true, true)");
+                Line(1, $"{placed}.MoveTo(player, {N(2 * placedSoFar++ - (toPlace - 1))}.0, 1.5, 0.0, true, true)");
                 Line(1, $"{placed}.Enable()");
                 Line(1, $"Log(\"{mark}terminal {action.Name} placed (\" + {placed} + \")\")");
                 break;
@@ -243,11 +248,11 @@ internal sealed class QuestFileScripts
     {
         var group = AliasesOf(character);
         if (IsKilled(character)) foreach (var alias in group) Line(1, $"WatchDeath({alias})");
-        foreach (var (alias, i) in group.Select((a, i) => (a, i)))
+        foreach (var alias in group)
         {
-            var row = i / RowOf;
-            var inRow = Math.Min(RowOf, group.Count - row * RowOf);
-            var right = 4 * (i % RowOf) - 2 * (inRow - 1);
+            var row = brought / RowOf;
+            var inRow = Math.Min(RowOf, toBring - row * RowOf);
+            var right = 4 * (brought++ % RowOf) - 2 * (inRow - 1);
             Line(1, $"Bring({alias}, {N(right)}.0, {N(12 + 3 * row)}.0)");
         }
     }
@@ -290,10 +295,20 @@ internal sealed class QuestFileScripts
         Line(tabs, $"SetStage({N(stage.Stage)})");
     }
 
+    /// <summary>A variable that says that the player has read the item.</summary>
+    string ReadFlag(string item)
+    {
+        var line = $"Bool Read_{item} = false";
+        if (!variables.Contains(line)) variables.Add(line);
+        return "Read_" + item;
+    }
+
     void ReadEvents()
     {
+        var read = Whens(file, "read").Select(w => w.When.Name).Distinct().ToList();
+        if (read.Count == 0) return;
         // An item the player was given: the quest's script registered for its OnRead (as played).
-        var given = Whens(file, "read").Where(w => IsGiven(w.When.Name) || !IsWatchedOnAlias(w.When.Name)).ToList();
+        var given = read.Where(item => IsGiven(item) || !IsWatchedOnAlias(item)).ToList();
         if (given.Count > 0)
         {
             Line("Event ObjectReference.OnRead(ObjectReference akSender)");
@@ -302,26 +317,37 @@ internal sealed class QuestFileScripts
             Line("EndEvent");
             Line();
         }
-        var carried = Whens(file, "read").Where(w => IsWatchedOnAlias(w.When.Name)).ToList();
-        if (carried.Count == 0) return;
-        Line("; The script on the item's alias calls this.");
-        Line("Function ItemRead(ReferenceAlias akAlias)");
-        Line(1, "Log(\"OnRead from \" + akAlias.GetRef() + \" in \" + akAlias)");
-        Reads(carried, item => $"akAlias == {Alias(item)}");
+        var carried = read.Where(IsWatchedOnAlias).ToList();
+        if (carried.Count > 0)
+        {
+            Line("; The script on the item's alias calls this.");
+            Line("Function ItemRead(ReferenceAlias akAlias)");
+            Line(1, "Log(\"OnRead from \" + akAlias.GetRef() + \" in \" + akAlias)");
+            Reads(carried, item => $"akAlias == {Alias(item)}");
+            Line("EndFunction");
+            Line();
+        }
+        Line("; A read counts from then on, also when the stage before it isn't done yet.");
+        Line("Function CheckRead()");
+        foreach (var (stage, when) in Whens(file, "read"))
+        {
+            Line(1, $"If !QuestOver && {ReadFlag(when.Name)} && {Open(stage, when)}");
+            Set(2, stage, $"item {when.Name} was read");
+            Line(1, "EndIf");
+        }
         Line("EndFunction");
         Line();
     }
 
-    void Reads(List<(QuestFileStage Stage, QuestFileWhen When)> whens, Func<string, string> isIt)
+    void Reads(List<string> items, Func<string, string> isIt)
     {
-        Line(1, "If QuestOver");
-        Line(2, "Return");
-        foreach (var (stage, when) in whens)
+        foreach (var (item, i) in items.Select((item, i) => (item, i)))
         {
-            Line(1, $"ElseIf {isIt(when.Name)} && {Open(stage, when)}");
-            Set(2, stage, $"item {when.Name} was read");
+            Line(1, $"{(i == 0 ? "If" : "ElseIf")} {isIt(item)}");
+            Line(2, $"{ReadFlag(item)} = true");
         }
         Line(1, "EndIf");
+        Line(1, "CheckRead()");
     }
 
     void DeathEvent()

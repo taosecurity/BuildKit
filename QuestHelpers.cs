@@ -37,7 +37,9 @@ public static partial class Quests
     public const byte StageUnknown = 0xAB;
 
     /// <summary>A new quest (<see cref="New"/>) with a name (FULL) and DNAM: <paramref name="priority"/>, RunOnce
-    /// (the usual vanilla value) and StartGameEnabled if asked. Add stages with <see cref="Stage"/>, objectives with
+    /// (the usual vanilla value) and StartGameEnabled if asked. The game's own quests that start with the game also have
+    /// StartsEnabled, which is left to you: <c>quest.Data!.Flags |= Quest.Flag.StartsEnabled</c>. Add stages with
+    /// <see cref="Stage"/>, objectives with
     /// Objective and the stage links with <see cref="Fragments(StarfieldMod, Quest)"/>. key = a fixed FormID (otherwise the
     /// next free one); text = how to make the text (default: <see cref="Localized.For"/>); formVersion null = leave
     /// as is.</summary>

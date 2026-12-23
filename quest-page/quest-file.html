@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JxqqNzBLA3Eta6Xcve6VMLT2LI12QQvWJvrzKzYwk0w=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oekm1YQ5qzdny6UuhQsAqCsmcqs0rOqWQxE7uwfh/0Y=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest file for BuildKit</title>
 <style>
@@ -341,7 +341,7 @@ html.nomenu .menu-show { display: inline-block; }
 "stage.stage": ["Number", ""],
 "stage.log": ["Quest log", "The player reads this in the quest's log when the stage is set.", "area"],
 "stage.when": ["What sets this stage", "Leave this out when a choice, a scene, or a terminal entry sets the stage."],
-"stage.do": ["What happens at this stage", "These things happen from top to bottom."],
+"stage.do": ["What happens at this stage", "These things happen from top to bottom, but fights start last. A message waits until the end when the stage also gives an item, pays, or ends the quest."],
 "stage.end": ["Ends the quest", "Pick this for the last stage. The quest is either completed or failed."],
 "when.?": ["It is set when", ""],
 "when.arrives": ["The player arrives somewhere", "This is the EditorID of a location of the game, such as CityNewAtlantisLocation."],
@@ -1400,7 +1400,13 @@ function openBytes(name, bytes) {
   model.questFile = String(NAMES.version);
   for (const name of ['plugin', 'quest']) model[name] ??= newEntry(name);
   start(model, name, found.comments);
-  say(el('p', null, `${name} is open.` + (found.comments ? ' It has comments, and this page can\'t keep them: saving over the file removes them.' : '')));
+  // A number written as a text, for example, is right in the forms, but BuildKit still refuses the file until it is saved from here.
+  const bare = (p) => p.message.replace(/\bline \d+/g, '');   // the forms put the entries on other lines
+  const mended = found.problems.filter((p) => !p.warning && !last.problems.some((q) => bare(q) === bare(p)));
+  if (mended.length) { savedText = null; show(); }
+  say(el('p', null, `${name} is open.` + (found.comments ? ' It has comments, and this page can\'t keep them: saving over the file removes them.' : '')),
+    ...(mended.length ? [el('p', null, 'The forms changed what is wrong here. Save the file, because BuildKit won\'t build it as it is:'),
+      el('ul', null, mended.map((p) => el('li', null, `Line ${p.line}: ${p.message}`)))] : []));
 }
 
 const leaveIt = () => !isChanged() || confirm('Your changes are not saved. Go on without them?');

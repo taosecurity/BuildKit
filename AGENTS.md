@@ -79,6 +79,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    of your own records, use `Localized.For(mod, "Text")`: all nine languages on a localized plugin, plain text on
    any other, or your own function with `Localized.For(mod, "Text", text: myFunction)`.
 7. A quest: `var q = Quests.Basic(mod, "MM_Quest", "Name", startGameEnabled: true);`, then
+   `q.Data!.Flags |= Quest.Flag.StartsEnabled;` (every game quest that starts with the game has both flags), then
    `Quests.Stage(mod, q, 10, log: "Log text")` per stage (`startUp: true` on the first, `end: StageEnd.CompleteQuest`
    on the last), aliases with `Quests.ForcedAlias`, `FindAlias`, `CreatedAlias` or `LocationAlias` (records passed as
    `record.ToLink()`), `Quests.Objective(mod, q, 10, "Text", [alias])`, and optionally

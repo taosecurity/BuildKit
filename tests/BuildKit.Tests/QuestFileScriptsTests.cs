@@ -261,7 +261,35 @@ public class QuestFileScriptsTests
         // rows of five
         Assert.Equal(["Bring(Alias_Thief01, -8.0, 12.0)", "Bring(Alias_Thief05, 8.0, 12.0)", "Bring(Alias_Thief06, -2.0, 15.0)", "Bring(Alias_Thief07, 2.0, 15.0)"],
             Body(source, "Function Stage30(").Where(l => l.StartsWith("Bring(", StringComparison.Ordinal)).Where((_, i) => i is 0 or > 3));
-        Assert.Contains("ElseIf (akSender == Given_Note || akSender == Alias_Note.GetRef()) && GetStageDone(10) && !GetStageDone(20)", Body(source, "Event ObjectReference.OnRead("));
+        Assert.Equal(["Log(\"OnRead from \" + akSender)", "If (akSender == Given_Note || akSender == Alias_Note.GetRef())", "	Read_Note = true", "EndIf", "CheckRead()"],
+            Body(source, "Event ObjectReference.OnRead("));
+    }
+
+    // Each entry's places were counted from the start, so the characters of two entries stood in each other, and so did two terminals.
+    [Fact]
+    public void WhatOneStageBringsAndPlacesStandsApart()
+    {
+        var body = Body(SourcesOf(Edit(QuestFileTests.Example,
+            "\"count\": 2 }", "\"count\": 2 },\n    { \"id\": \"Boss\", \"template\": \"EncEcliptic02\", \"name\": \"The Boss\" }",
+            "\"terminals\": [\n", "\"terminals\": [\n    { \"id\": \"Safe\", \"shape\": \"LC115DoorControlsTerminal\", \"name\": \"Safe\", \"entries\": [ { \"title\": \"Look\", \"text\": \"Empty.\" } ] },\n",
+            "{ \"bring\": \"Thief\", \"fight\": true }",
+            "{ \"bring\": \"Boss\" }, { \"bring\": \"Thief\", \"fight\": true }, { \"place\": \"Safe\" }, { \"place\": \"Records\" }"))[QuestSource], "Function Stage30(");
+        Assert.Equal(["Bring(Alias_Boss, -4.0, 12.0)", "Bring(Alias_Thief01, 0.0, 12.0)", "Bring(Alias_Thief02, 4.0, 12.0)"],
+            body.Where(l => l.StartsWith("Bring(", StringComparison.Ordinal)).Select(l => l.Replace("Alias_Boss01", "Alias_Boss")));
+        Assert.Equal(["Placed_Safe.MoveTo(player, -1.0, 1.5, 0.0, true, true)", "Placed_Records.MoveTo(player, 1.0, 1.5, 0.0, true, true)"], body.Where(l => l.Contains(".MoveTo(player")));
+    }
+
+    // The player can read the slate of the first thief before the second one is dead. The stage must not wait for a second read.
+    [Fact]
+    public void AReadBeforeItsAfterStageCounts()
+    {
+        var source = SourcesOf(WithCarriedRead(", \"after\": 40"))[QuestSource];
+        Assert.Contains("\r\nBool Read_Orders = false\r\n", source);
+        Assert.Contains("CheckRead()", Body(source, "Event OnStageSet("));
+        var check = Body(source, "Function CheckRead(");
+        Assert.Equal(["If !QuestOver && Read_Orders && GetStageDone(40) && !GetStageDone(35)", "	Log(\"item Orders was read: setting stage 35\")", "	SetStage(35)", "EndIf"],
+            check.SkipWhile(l => !l.Contains("Read_Orders")).Take(4));
+        Assert.DoesNotContain("Read", SourcesOf(Edit(QuestFileTests.Example, "\"when\": { \"read\": \"Note\", \"after\": 10 }, ", ""))[QuestSource]);
     }
 
     // As in an ending stage: the notice of what the player gets would hide a message that comes at once.
@@ -345,10 +373,8 @@ public class QuestFileScriptsTests
             EndEvent
 
             """.ReplaceLineEndings("\r\n"), sources[ItemSource]);
-        // the read waits for its "after" stage, does nothing once the quest has ended, and is in the log
-        Assert.Equal(["Log(\"OnRead from \" + akAlias.GetRef() + \" in \" + akAlias)", "If QuestOver", "	Return",
-            "ElseIf akAlias == Alias_Orders && GetStageDone(30) && !GetStageDone(35)",
-            "	Log(\"item Orders was read: setting stage 35\")", "	SetStage(35)", "EndIf"], Body(sources[QuestSource], "Function ItemRead("));
+        Assert.Equal(["Log(\"OnRead from \" + akAlias.GetRef() + \" in \" + akAlias)", "If akAlias == Alias_Orders", "	Read_Orders = true", "EndIf", "CheckRead()"],
+            Body(sources[QuestSource], "Function ItemRead("));
         // the given note keeps the form that was played, and the slate is in no remote registration
         Assert.Contains("RegisterForRemoteEvent(Given_Note, \"OnRead\")", Body(sources[QuestSource], "Function Stage10("));
         Assert.DoesNotContain("Alias_Orders", string.Join("\n", Body(sources[QuestSource], "Event ObjectReference.OnRead(")));
@@ -376,8 +402,8 @@ public class QuestFileScriptsTests
             "\"items\": [\n    { \"id\": \"Label\", \"kind\": \"note\", \"shape\": \"Trait_KidStuff_Backpack_Note\", \"name\": \"A Label\", \"text\": \"Fragile.\", \"carriedBy\": \"Thief\" },\n",
             "    { \"stage\": 40,", "    { \"stage\": 36, \"when\": { \"read\": \"Label\" } },\n    { \"stage\": 40,"));
         var read = Body(mod.Sources()[QuestSource], "Function ItemRead(");
-        Assert.Contains("ElseIf akAlias == Alias_Orders && !GetStageDone(35)", read);
-        Assert.Contains("ElseIf akAlias == Alias_Label && !GetStageDone(36)", read);
+        Assert.Equal(["If akAlias == Alias_Orders", "	Read_Orders = true", "ElseIf akAlias == Alias_Label", "	Read_Label = true", "EndIf"], read.Skip(1).Take(5));
+        Assert.Contains("If !QuestOver && Read_Label && !GetStageDone(36)", Body(mod.Sources()[QuestSource], "Function CheckRead("));
         Assert.Equal(2, mod.Read().Quests.Single().VirtualMachineAdapter!.Aliases.Count(a => a.Scripts.Any(s => s.Name == "QuestFile:MYM_QuestItemScript")));
     }
 

@@ -207,8 +207,11 @@ are allowed (the page drops comments when it saves, and says so first):
   Items, terminals and messages can't have it, and `check` says so.
 - **A terminal** that a stage places is taken away when the quest ends. One with an entry that sets the ending stage
   stays, because the player may still be using it; its entries then set no more stages. An ending stage can't place one.
-- **A message** in a stage that ends the quest, gives an item or pays credits comes last, after 3 seconds, because the
-  game's own notices would hide it.
+- **The order of `do`** is the order in the game, with two exceptions. Fights start after the stage's other actions. A
+  message in a stage that ends the quest, gives an item or pays credits comes last, after 3 seconds, because the game's
+  own notices would hide it.
+- **What `when` waits for** can come early. When the `after` stage is done, an item that the player has already read counts,
+  and so do a place where the player is, items the player has, and characters who are dead.
 - **Your own script** goes in `scripts`: `{ "name": "MYM:MyScript", "on": "quest", "properties": { "Reward": { "int": 5 } } }`.
   `on` is `quest`, `Player`, or the `id` of a character, item or place (a script on a place extends `LocationAlias`,
   one on a character or an item `ReferenceAlias`). With a script of yours on the quest and no `when` or `do` in any stage,
@@ -395,6 +398,7 @@ the nearest actor with a keyword, and completes when stage 20 is set:
 
 ```csharp
 var q   = Quests.Basic(mod, "MM_Errand", "A Small Errand", priority: 60, startGameEnabled: true);
+q.Data!.Flags |= Quest.Flag.StartsEnabled;                                      // as on every game quest that starts with the game
 var s0  = Quests.Stage(mod, q, 0, startUp: true, note: "editor-only note");
 var s10 = Quests.Stage(mod, q, 10, log: "I was asked to find a note.");
 var s20 = Quests.Stage(mod, q, 20, log: "I found the note.", end: StageEnd.CompleteQuest);
@@ -431,6 +435,7 @@ named character, two new thieves who carry a slate, a place the quest picks when
 ```csharp
 var player  = game.Get<INpcGetter>("Player");
 var q       = Quests.Basic(mod, "MM_Parcel", "The Lost Parcel", priority: 60, startGameEnabled: true);
+q.Data!.Flags |= Quest.Flag.StartsEnabled;                                      // as on every game quest that starts with the game
 var s10     = Quests.Stage(mod, q, 10, log: "The clerk may know more.");
 var s20     = Quests.Stage(mod, q, 20, log: "The clerk sent me after the thieves.");
 var s30     = Quests.Stage(mod, q, 30, log: "The case is closed.", end: StageEnd.CompleteQuest);

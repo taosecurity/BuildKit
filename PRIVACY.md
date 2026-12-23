@@ -26,7 +26,8 @@ Only the files your builder points it at:
   first in a temporary folder there, which it deletes;
 - the ID lock file you pass to `IdLock.Apply`, when a record is added;
 - with a quest file, `ids.lock.json` beside it and the Papyrus sources in the script source folder you name. It deletes
-  a source it made for that quest when the quest no longer needs it, and never writes over a script it didn't make;
+  its scripts of the quest, the player and the items when the quest no longer needs them, but leaves the script of a
+  terminal you take out. It never writes over a script it didn't make;
 - with the `page` command, `quest-file.html` in the folder you name (or the current one). The page runs in your browser,
   makes no network connections, and saves a quest file only when you tell it to. Your browser remembers whether you hid
   the page's menu, nothing else.
