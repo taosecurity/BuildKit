@@ -8,6 +8,7 @@
 using System.Diagnostics;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
 
@@ -143,6 +144,8 @@ public static class PluginWriter
     /// read-only.</exception>
     public static string Write(StarfieldMod mod, string outDir, GameData game, WriteOptions? options = null)
     {
+        if (string.IsNullOrWhiteSpace(outDir))
+            throw new ArgumentException($"the output folder is empty, so {mod.ModKey.FileName} wasn't written; give PluginWriter.Write the folder to write it to", nameof(outDir));
         options ??= new WriteOptions();
         BuildKit.TextFit.Apply(mod, options);
         if (options.FixEffects)
@@ -171,6 +174,11 @@ public static class PluginWriter
             var compressed = BethesdaFields.CompressNpcs(mod);
             if (compressed > 0) Console.WriteLine($"  BuildKit: {compressed} own NPC records marked compressed");
         }
+        // Mutagen 0.55.0 writes a deleted record without data but leaves its compressed flag set, and then nothing can read
+        // the plugin (Mutagen issue #771). A record copied with RecordCopy gets the donor's stored bytes back.
+        var emptied = mod.EnumerateMajorRecords<IMajorRecord>().Where(r => r.IsDeleted && r.IsCompressed && RecordCopy.PlanFor(mod)?.Copies.ContainsKey(r.FormKey) != true).ToList();
+        foreach (var r in emptied) r.IsCompressed = false;
+        if (emptied.Count > 0) Console.WriteLine($"  BuildKit: compressed flag taken off {emptied.Count} deleted records, which are written without data");
         if (options.ZeroGroupStamps)
         {
             var zeroed = BethesdaFields.ZeroGroupStamps(mod);
@@ -256,7 +264,9 @@ public static class PluginWriter
         }
         // Records copied with RecordCopy: the donor's stored bytes back, and the byte proof (since 0.9.0). It
         // only replaces records, so the count above stays right.
-        if (RecordCopy.PlanFor(mod) is { } plan) Console.WriteLine(RecordCopy.Splice(path, plan, mod, game, parameters));
+        if (RecordCopy.PlanFor(mod) is { } plan)
+            try { Console.WriteLine(RecordCopy.Splice(path, plan, mod, game, parameters)); }
+            catch (RecordException e) when (e.FormKey is { } key && plan.Copies.TryGetValue(key, out var copy)) { throw RecordCopy.NotReadBack(e, copy); }
         if (options.GapCheck)
         {
             var exe = ResolveSfModCheck(options.GapCheckExe, "WriteOptions.GapCheckExe");

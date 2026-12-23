@@ -10,6 +10,7 @@
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
 using Noggog;
@@ -150,7 +151,7 @@ public static partial class RecordCopy
     /// <exception cref="InvalidOperationException">A listed record can't be copied; the message names it and why.</exception>
     /// <exception cref="FileNotFoundException">The donor or one of its masters isn't there.</exception>
     public static CopyPlan Override(StarfieldMod mod, GameData game, string donorPath, IEnumerable<CopyRecord> records,
-        IEnumerable<ModKey>? masters = null) => Copy(mod, game, donorPath, records.ToList(), null, masters);
+        IEnumerable<ModKey>? masters = null) => CopyOrName(mod, game, donorPath, records.ToList(), null, masters);
 
     /// <summary>Copies each listed record of the donor plugin into <paramref name="mod"/> as a new record of the mod,
     /// under the EditorID given with it and the mod's next free FormID: top-level records into their group, scenes,
@@ -179,8 +180,29 @@ public static partial class RecordCopy
         if (used != null) throw new InvalidOperationException($"the new EditorID {used.EditorID} is already in {mod.ModKey.FileName} ({used.FormKey})");
         var twice = list.GroupBy(e => e.Record.FormKey).FirstOrDefault(g => g.Count() > 1);
         if (twice != null) throw new InvalidOperationException($"{twice.Key} is listed twice (to copy it under two names, call AsNew twice)");
-        return Copy(mod, game, donorPath, list.Select(e => e.Record).ToList(), list.ToDictionary(e => e.Record.FormKey, e => e.NewEditorId), masters);
+        return CopyOrName(mod, game, donorPath, list.Select(e => e.Record).ToList(), list.ToDictionary(e => e.Record.FormKey, e => e.NewEditorId), masters);
     }
+
+    // Mutagen's message about a record that it can't read doesn't name the record, so this one does.
+    static CopyPlan CopyOrName(StarfieldMod mod, GameData game, string donorPath, List<CopyRecord> list,
+        Dictionary<FormKey, string>? newNames, IEnumerable<ModKey>? masters)
+    {
+        try { return Copy(mod, game, donorPath, list, newNames, masters); }
+        catch (RecordException e) when (e.FormKey is { } key)
+        {
+            var listed = list.Any(r => r.FormKey == key);
+            throw new InvalidOperationException($"{key}{(e.EditorID == null ? "" : $" ({GameData.Printable(e.EditorID)})")} can't be read from {Path.GetFileName(donorPath)}: {Reason(e)}. " +
+                $"The record is damaged, or Mutagen can't read one of its fields; {(listed ? "leave it out of the list, or " : "")}look at it in xEdit and correct it there or in the Creation Kit", e);
+        }
+    }
+
+    static string Reason(RecordException e) => GameData.Printable(e.Message.TrimEnd('.', ' '));
+
+    /// <summary>The error for a copy that Mutagen can't read back from the finished plugin: its own message names no record.</summary>
+    internal static InvalidOperationException NotReadBack(RecordException e, CopiedRecord copy) =>
+        new($"{copy.Type} {copy.FormKey}{(copy.EditorId == null ? "" : $" ({GameData.Printable(copy.EditorId)})")}: Mutagen can't read this copy back, so BuildKit can't check it: {Reason(e)}. " +
+            "An item with an owner (COED) in a container, person or leveled list is a known case; " +
+            (copy.IsNew ? $"leave {copy.DonorFormKey} out of the list, or make the new record in the Creation Kit or xEdit" : "copy the record without changing it, or change it in the Creation Kit or xEdit"), e);
 
     // newNames: null copies overrides; else the new EditorID of each record's copy.
     static CopyPlan Copy(StarfieldMod mod, GameData game, string donorPath, List<CopyRecord> list,
@@ -248,6 +270,8 @@ public static partial class RecordCopy
         IStarfieldMajorRecordGetter Source(CopyRecord e)
         {
             var fk = e.FormKey;
+            if (newNames == null && e.Type == "NAVM")
+                throw new InvalidOperationException($"{Name(e)} is a navmesh; BuildKit can't copy navmeshes, so leave it out of the list and change it in the Creation Kit");
             if (newNames == null && fk.ModKey == donor.ModKey && !ofMaster)
                 throw new InvalidOperationException($"{Name(e)} is one of {donorName}'s own new records; an override copy needs it to come from one of its masters, or {donorName} named in masters (your plugin then needs it as a master)");
             if (worldOf.TryGetValue(fk, out var world))
@@ -264,6 +288,9 @@ public static partial class RecordCopy
             if (Sig(r) != e.Type) throw new InvalidOperationException($"{fk} is a {Sig(r)} in {donorName}, listed as {GameData.Printable(e.Type)}");
             if ((e.EditorId ?? "") != (r.EditorID ?? ""))
                 throw new InvalidOperationException($"{fk} is {GameData.Printable(r.EditorID ?? "(no EditorID)")} in {donorName}, listed as {GameData.Printable(e.EditorId ?? "(no EditorID)")}");
+            // The game and Mutagen take a setting's type from the first letter of its EditorID (f, i, s, u or b).
+            if (newNames != null && r is IGameSettingGetter && r.EditorID is { Length: > 0 } setting && newNames[fk][0] != setting[0])
+                throw new InvalidOperationException($"{Name(e)} is a game setting, and the first letter of its EditorID is its type; give its copy a name that starts with \"{setting[0]}\", not \"{newNames[fk]}\"");
             FormKey? actual = parentOf.TryGetValue(fk, out var p) ? p : null;
             if (e.Parent != actual)
                 throw new InvalidOperationException($"{Name(e)} sits under {actual?.ToString() ?? "no parent"} in {donorName}, listed under {e.Parent?.ToString() ?? "none"}");

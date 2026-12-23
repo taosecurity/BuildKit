@@ -48,13 +48,13 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         ocn|out of the range|UniqueOverlayList_Component DATA|LGTM SPGD TRNS
         cn|out of the range|UniquePatternPlacementInfo_Component DATA|CAMS
         ocn|out of the range|UniquePatternPlacementInfo_Component DATA|LGTM SPGD TRNS
-        // Mutagen 0.55.0 can't write an item's owner that it read without a link cache.
-        cn|Object reference|ALCS ALST COCT CNTO COED|QUST
-        cn|Object reference|ALST COCT CNTO COED|QUST
-        cn|Object reference|COCT CNTO COED|CONT FURN NPC_
-        cn|Object reference|LVLO COED|LVLB LVLI LVLN
-        cn|Object reference|TESContainer_Component COCT CNTO COED|ACHR ACTI ADDN ALCH AOPS ARMA ARMO ARTO AVMD BMMO BNDS BOOK COBJ CONT DIAL DOOR EFSH ENCH EXPL FACT FLOR FURN GBFM GRAS HAZD HDPT INFO IPCT LAYR LGDI LIGH LVLB LVLI LVLN LVLP MGEF MISC MSTT NOTE NPC_ OMOD PCBN PDCL PKIN PNDT PROJ RACE REFR SCOL SFBK SFPT SFTR STAT STND TERM WEAP WRLD
-        n|Object reference|TESContainer_Component COCT CNTO COED|ANIO BMOD BPTD CHAL FLST GCVR GLOB KYWD LCRT LMSW PCCN QUST RFGP STBH STDT STMP TODD
+        // Mutagen 0.55.0 can't read an item's owner (COED) back from the finished plugin; the message names the record.
+        cn|can't read this copy back|ALCS ALST COCT CNTO COED|QUST
+        cn|can't read this copy back|ALST COCT CNTO COED|QUST
+        cn|can't read this copy back|COCT CNTO COED|CONT FURN NPC_
+        cn|can't read this copy back|LVLO COED|LVLB LVLI LVLN
+        cn|can't read this copy back|TESContainer_Component COCT CNTO COED|ACHR ACTI ADDN ALCH AOPS ARMA ARMO ARTO AVMD BMMO BNDS BOOK COBJ CONT DIAL DOOR EFSH ENCH EXPL FACT FLOR FURN GBFM GRAS HAZD HDPT INFO IPCT LAYR LGDI LIGH LVLB LVLI LVLN LVLP MGEF MISC MSTT NOTE NPC_ OMOD PCBN PDCL PKIN PNDT PROJ RACE REFR SCOL SFBK SFPT SFTR STAT STND TERM WEAP WRLD
+        n|can't read this copy back|TESContainer_Component COCT CNTO COED|ANIO BMOD BPTD CHAL FLST GCVR GLOB KYWD LCRT LMSW PCCN QUST RFGP STBH STDT STMP TODD
         // Mutagen writes these at another place than the donor has them, so a change of the record can't be placed.
         c|be placed among|BGSActivityTracker ATCP ATAN DNAM CTDA|CAMS CLFM CNDF LSCR LVSC MESG PACK PCMT RSPJ SPEL
         c|be placed among|BGSAddToInventoryOnDestroy_Component INAM|OTFT PMFT
@@ -102,7 +102,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
 
     static string? TypeStop(string type, string mode) =>
         mode == "new" && CantBeNew(type) ? "can't be copied as new records"
-        : type == "NAVM" ? "Unknown major record type"
+        : type == "NAVM" ? "is a navmesh; BuildKit can't copy navmeshes"
         : NoSuchType.Contains(type) ? "isn't in Donor.esm" : null;
 
     static string? FieldStop(string name, string mode) =>
@@ -130,6 +130,49 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         var copied = outcomes.Count(o => o.Second == null);
         output.WriteLine($"{mode}: {copied} of {trials.Count} fields followed the masters, {trials.Count - copied} can't be copied (named above)");
         Assert.True(wrong.Count == 0, $"{wrong.Count} wrong:\n{string.Join("\n", wrong)}");
+    }
+
+    // What Mutagen says about a record that it can't read names no record.
+    [Fact]
+    public void AStopOfMutagensNamesTheRecordAndAWayOut()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        string Stop(Trial trial, string mode) => Assert.Single(Copy(masters.Path, version, [trial], mode))!;
+        var damaged = new Trial("CLFM", "no CNAM", [("FNAM", new byte[4])], 0, []);
+        foreach (var mode in new[] { "override", "changed", "new" })
+            Assert.Equal("stopped: InvalidOperationException: 000900:B.esm (Record0) can't be read from Donor.esm: Did not find expected CNAM subrecord. The record is damaged, or Mutagen can't read one of its fields; " +
+                "leave it out of the list, or look at it in xEdit and correct it there or in the Creation Kit", Stop(damaged, mode));
+        var owned = Read().Trials.First(t => t.Name.StartsWith("CONT") && t.Name.Contains("COED"));
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [owned], "override")));
+        const string Problem = "Mutagen can't read this copy back, so BuildKit can't check it: Object reference not set to an instance of an object. An item with an owner (COED) in a container, person or leveled list is a known case; ";
+        Assert.Equal($"stopped: InvalidOperationException: CONT 000900:B.esm (Record0): {Problem}copy the record without changing it, or change it in the Creation Kit or xEdit", Stop(owned, "changed"));
+        Assert.Equal($"stopped: InvalidOperationException: CONT 000800:Out.esm (NewRecord0): {Problem}leave 000900:B.esm out of the list, or make the new record in the Creation Kit or xEdit", Stop(owned, "new"));
+    }
+
+    // Listed under its cell or without a parent, as Mutagen gives it none.
+    [Fact]
+    public void ANavmeshIsRefusedByName()
+    {
+        using var temp = new TempDir();
+        FormKey mesh, cell;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            var c = new Cell(b) { EditorID = "BaseCell" }; cell = c.FormKey;
+            var n = new NavigationMesh(b); mesh = n.FormKey;
+            c.NavigationMeshes.Add(n);
+            Fixtures.AddInteriorCell(b, c);
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        foreach (var list in new List<CopyRecord>[] { [new(mesh, "NAVM", null)], [new(cell, "CELL", "BaseCell"), new(mesh, "NAVM", null, cell)] })
+        {
+            var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+            var stopped = Assert.Throws<InvalidOperationException>(() => RecordCopy.Override(mod, data, Path.Combine(temp.Path, "Base.esm"), list, [ModKey.FromFileName("Base.esm")]));
+            Assert.Equal($"{mesh} is a navmesh; BuildKit can't copy navmeshes, so leave it out of the list and change it in the Creation Kit", stopped.Message);
+            Assert.Empty(mod.EnumerateMajorRecords());
+        }
     }
 
     // ALLA is a record in a camera action, and an alias number in others.

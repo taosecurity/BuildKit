@@ -350,7 +350,7 @@ records were compared by bytes with vanilla quests, but none has been played yet
 | `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
 | `FillBethesdaFields` | `true` | Fill empty fields that Bethesda always writes, on the plugin's own records only (see below). |
 | `CkFormVersion` | `true` | Own records still at Mutagen's default form version (576) get the Creation Kit's 582. |
-| `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. |
+| `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. A deleted record is written uncompressed, whatever this option says, because Mutagen 0.55.0 can't read it back otherwise; a `RecordCopy` copy keeps the donor's bytes. |
 | `ZeroGroupStamps` | `true` | `BethesdaFields.ZeroGroupStamps`: the two version-control words in every group header are written as zero, as in all of Bethesda's own plugins. A Creation Kit save stamps them, and Mutagen keeps those stamps when a builder copies records or groups from such a plugin. The game doesn't use them. |
 | `XEditRecordCount` | `true` | Set the header's record count to the number of records plus groups after the header, as xEdit counts and writes it (since 0.8.1). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count; xEdit's Check for Errors and `sf-mod-check clean` look at it. |
 | `MasterOrder` | open order | The order masters are listed in the header. |
@@ -591,7 +591,7 @@ BuildKit: copied 2 records from Donor.esm: 1 kept as the donor's stored bytes, 1
 ```
 
 `Override` refuses, naming the record and the fix: a record that isn't in the donor, or is one of the donor's own new
-records and the donor isn't named in `masters`; another type, EditorID or parent than you listed; a record in a worldspace; a
+records and the donor isn't named in `masters`; another type, EditorID or parent than you listed; a navmesh; a record in a worldspace; a
 worldspace that holds records (since 0.10.2 from every donor), because its copy would bring them all along unchecked; a
 record listed twice; a record marked `IsParent` with no listed child; a link outside the allowed masters; and, since 0.10.2,
 a donor that has your own plugin as a master (a patch or add-on for it), because it links to your records by their
@@ -788,7 +788,7 @@ from its overrides. Have the donor author's permission first.
   the new build are known only after `IdLock.Apply`: make its records in your builder; a cell, worldspace, placed
   object or navmesh; a donor's override that is a partial form (it holds only some of the record's fields); a deleted record; a topic whose line list names a line that isn't in the
   list; a new name that is empty, has a space or a character outside plain ASCII, is used twice or is already in the
-  plugin; a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
+  plugin; a new name for a game setting that starts with another letter than the donor's (that letter is its type); a localized donor or plugin; and what `Override` refuses about the list (a record that isn't in the donor,
   another type, EditorID or parent than listed, a record listed twice, a parent without listed children). Unlike
   `Override`, a donor's own new record needs no `masters` entry.
 
@@ -1038,7 +1038,7 @@ These are known and left as they are, because each is rare or needs a hand-made 
 Three limits of [copying records](#copying-records):
 
 - A placed object's keyword count (KSIZ) of 1 can become a wrong number, with no message, when its snap link count is also 1 and your plugin lists a master before the donor's first master. A plugin that starts with Starfield.esm, as plugins do, is not affected. 0.10.1 does this too.
-- A changed or `AsNew` copy of a container, person or leveled list with an item that has an owner (COED) stops with "Object reference not set to an instance of an object", a message that names no record and no way out. 0.10.1 does this too.
+- A changed or `AsNew` copy of a container, person or leveled list with an item that has an owner (COED) stops: Mutagen can't read such a copy back, so BuildKit can't check it. The message names the record. An `Override` copy that you don't change works.
 - Copying many records can be much slower than with 0.10.1, now that every link is checked. In one run, 3,727 records of one large file took 4 minutes 16 seconds, against 53 seconds with 0.10.1. 1,886 records of another file took about 20 seconds with both.
 
 ## Found a mistake?

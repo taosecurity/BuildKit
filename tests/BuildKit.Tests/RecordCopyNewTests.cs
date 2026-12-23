@@ -596,6 +596,34 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         Assert.Contains($"{deleted} (BaseGlobal) is deleted in Donor.esm", Message(new CopyRecord(deleted, "GLOB", "BaseGlobal")));
     }
 
+    // A setting's type is the first letter of its EditorID.
+    [Fact]
+    public void AGameSettingKeepsItsTypeLetter()
+    {
+        using var temp = new TempDir();
+        FormKey key;
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var s = new GameSettingFloat(d) { EditorID = "fDonorSetting", Data = 1.5f }; key = s.FormKey;
+            d.GameSettings.Add(s);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(temp.Path);
+        CopyPlan New(StarfieldMod mod, string name) => RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "Donor.esm"), [(new CopyRecord(key, "GMST", "fDonorSetting"), name)]);
+        foreach (var name in new[] { "BejSetting", "iBejSetting", "FBejSetting" })
+        {
+            var refused = NewMod();
+            var message = Assert.Throws<InvalidOperationException>(() => New(refused, name)).Message;
+            Assert.Equal($"{key} (fDonorSetting) is a game setting, and the first letter of its EditorID is its type; give its copy a name that starts with \"f\", not \"{name}\"", message);
+            Assert.Empty(refused.EnumerateMajorRecords());
+        }
+        var mod = NewMod();
+        New(mod, "fBejSetting");
+        using var back = data.OpenPlugin(PluginWriter.Write(mod, temp.Sub("out"), data, Fixtures.NoGapCheck));
+        Assert.Equal(1.5f, Assert.IsAssignableFrom<IGameSettingFloatGetter>(back.GameSettings.Single()).Data);
+    }
+
     [Fact]
     public void ACopyNeverTakesAFormIdTheBuilderGaveARecord()
     {

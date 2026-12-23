@@ -432,6 +432,42 @@ public class RecordCopyTests(RecordCopyFixture f) : IClassFixture<RecordCopyFixt
         Assert.Equal(expect.ToBytes(), File.ReadAllBytes(copied));
     }
 
+    // PluginWriter takes the compressed flag off deleted records (Mutagen issue #771), but not off a copy: its bytes are the donor's.
+    [Fact]
+    public void ACopyOfADeletedCompressedRecordKeepsTheDonorsBytes()
+    {
+        using var temp = new TempDir();
+        var donorPath = Path.Combine(temp.Path, "Donor.esm");
+        FormKey key;
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            key = b.Npcs.AddNew("BaseNpc").FormKey;
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        using (var game = new GameData(temp.Path))
+        {
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            d.Npcs.GetOrAddAsOverride(game.Open("Base.esm").Npcs.Single());
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        // Deleted, with its compressed data still there, as another tool may write it.
+        var raw = RawPlugin.Read(donorPath);
+        var npc = raw.Records().Single(r => r.Type == "NPC_");
+        var bytes = (byte[])npc.Bytes.Clone();
+        bytes[8] |= 0x20;
+        raw.Splice(new Dictionary<uint, RawRecord> { [npc.FormId] = npc with { Flags = npc.Flags | 0x20, Bytes = bytes } });
+        raw.Write(donorPath);
+        using var data = new GameData(temp.Path);
+        data.Open("Base.esm");
+        var mod = NewMod();
+        RecordCopy.Override(mod, data, donorPath, [new CopyRecord(key, "NPC_", "BaseNpc")]);
+        var copy = Stored(PluginWriter.Write(mod, temp.Sub("out"), data, Fixtures.NoGapCheck), "NPC_", key.ID);
+        Assert.True(copy.IsCompressed);
+        Assert.Equal(bytes, copy.Bytes);
+        Assert.True(mod.Npcs.Single().IsCompressed);
+    }
+
     [Fact]
     public void DonorWithAnotherMasterOrderIsRenumbered()
     {

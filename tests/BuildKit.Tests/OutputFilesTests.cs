@@ -40,6 +40,17 @@ public class OutputFilesTests(ITestOutputHelper output)
         finally { Console.SetError(old); }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void AnEmptyOutputFolderIsNamed(string folder)
+    {
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var stopped = Assert.Throws<ArgumentException>(() => PluginWriter.Write(NewMod(false), folder, game, Fixtures.NoGapCheck));
+        Assert.StartsWith("the output folder is empty, so Out.esm wasn't written; give PluginWriter.Write the folder to write it to", stopped.Message);
+    }
+
     bool OnWindows(string what)
     {
         if (!OperatingSystem.IsWindows()) output.WriteLine($"{what}: skipped (Windows only: elsewhere an open file can be replaced)");

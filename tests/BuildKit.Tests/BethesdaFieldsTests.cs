@@ -186,6 +186,46 @@ public class BethesdaFieldsTests
         Assert.Contains(kept, g => g.Type == 10 && g.Stamp == 0x323E);
     }
 
+    // Mutagen issue #771: it writes a deleted record without data and keeps its compressed flag, and then can't read it back.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADeletedCompressedRecordIsReadBack(bool compressNpcs)
+    {
+        using var t = new TempDir();
+        FormKey npc, cell;
+        using (var game = new GameData(t.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "base master");
+            npc = b.Npcs.AddNew("BaseNpc").FormKey;
+            var c = new Cell(b) { EditorID = "BaseCell" }; cell = c.FormKey;
+            c.NavigationMeshes.Add(new NavigationMesh(b) { IsCompressed = true });
+            Fixtures.AddInteriorCell(b, c);
+            PluginWriter.Write(b, t.Path, game, Fixtures.NoGapCheck);
+        }
+        using var data = new GameData(t.Path);
+        var master = data.Open("Base.esm");
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "deleted records");
+        var theirs = mod.Npcs.GetOrAddAsOverride(master.Npcs.Single());
+        Assert.True(theirs.IsCompressed);
+        theirs.IsDeleted = true;
+        var own = mod.Npcs.AddNew("OwnNpc");
+        own.IsDeleted = true;
+        var kept = mod.Npcs.AddNew("KeptNpc");
+        kept.IsCompressed = true;
+        var over = (Cell)master.Cells.Single().SubBlocks.Single().Cells.Single().DeepCopy();
+        over.NavigationMeshes.Single().IsDeleted = true;   // a record inside another
+        Fixtures.AddInteriorCell(mod, over);
+        var path = PluginWriter.Write(mod, t.Sub("out"), data, new WriteOptions { GapCheck = false, CompressNpcs = compressNpcs });
+        using var back = data.OpenPlugin(path);
+        var read = back.EnumerateMajorRecords().ToDictionary(r => r.FormKey, r => (r.IsDeleted, r.IsCompressed));
+        Assert.Equal((true, false), read[npc]);
+        Assert.Equal((true, false), read[own.FormKey]);
+        Assert.Equal((true, false), read[over.NavigationMeshes.Single().FormKey]);
+        Assert.Equal((false, true), read[kept.FormKey]);
+        Assert.Contains(cell, read.Keys);
+    }
+
     [Fact]
     public void TurnedOffChangesNothing()
     {
