@@ -601,6 +601,36 @@ public class QuestHelpersTests
         Assert.Equal(0x80000u, flags["Note"]);
     }
 
+    [Fact]
+    public void AScriptOnAnAliasPointsAtTheQuestAndTheAlias()
+    {
+        // The shape of RI02 (2AAC9C) DossierZolaAdisa: made inside another alias, with a script that has OnRead on it.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var (mod, q, _, _, _, misc) = AliasSample();
+        var box = q.Aliases!.OfType<QuestReferenceAlias>().Single(a => a.Name == "Box");
+        var slate = Quests.CreatedAlias(q, "Slate", new FormLink<IStarfieldMajorRecordGetter>(misc), box, inside: true, questItem: true);
+        var target = new ScriptObjectProperty { Name = "Thing" };
+        target.Object.SetTo(misc);
+        Quests.AliasScript(q, slate, "QT:SlateScript", new ScriptIntProperty { Name = "StageToSet", Data = 10 }, target);
+        Quests.AliasScript(q, slate, "QT:SecondScript");
+        Quests.AliasScript(q, q.Aliases!.Single(a => a is QuestLocationAlias), "QT:PlaceScript");
+        using var back = game.OpenPlugin(Write(mod, t, game));
+        var quest = back.Quests.Single();
+        var aliases = quest.VirtualMachineAdapter!.Aliases;
+        Assert.Equal([(short)slate.ID, (short)0], aliases.Select(a => a.Property.Alias));
+        Assert.All(aliases, a => Assert.Equal((quest.FormKey, (short)6, (ushort)2), (a.Property.Object.FormKey, a.Version, a.ObjectFormat)));
+        Assert.Equal(["QT:SlateScript", "QT:SecondScript"], aliases[0].Scripts.Select(s => s.Name));
+        Assert.All(aliases[0].Scripts, s => Assert.Equal(ScriptEntry.Flag.Local, s.Flags));
+        Assert.Equal(10, ((IScriptIntPropertyGetter)aliases[0].Scripts[0].Properties[0]).Data);
+        Assert.Equal(misc, ((IScriptObjectPropertyGetter)aliases[0].Scripts[0].Properties[1]).Object.FormKey);
+        Assert.Equal("QT:PlaceScript", aliases[1].Scripts.Single().Name);
+
+        var other = Quests.Basic(mod, "QT_Other", "Other");
+        Assert.Contains("QT_Other: add it first", Assert.Throws<ArgumentException>(() => Quests.AliasScript(other, slate, "QT:SlateScript")).Message);
+        Assert.Throws<ArgumentException>(() => Quests.AliasScript(q, slate, " "));
+    }
+
     /// <summary>The low three bytes of a FormID as written in the file (the high byte is the plugin's own index,
     /// which depends on how the plugin is flagged).</summary>
     internal static byte[] Id(FormKey k) => BitConverter.GetBytes(k.ID)[..3];

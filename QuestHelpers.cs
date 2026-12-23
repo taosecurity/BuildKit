@@ -192,8 +192,9 @@ public static partial class Quests
     /// <summary>A reference alias filled with a new temporary reference of <paramref name="baseObject"/>, created at
     /// (or, with inside, in the inventory of) the reference in <paramref name="atAlias"/>, an alias of the same
     /// quest. questItem = make it a quest item while the alias holds it (the Quest Object flag, which nearly every slate
-    /// and note the game's own quests create has): use it for an item the quest watches, such as one whose
-    /// <c>OnRead</c> or <c>OnContainerChanged</c> sets a stage.</summary>
+    /// and note the game's own quests create has). To notice that the player takes or reads the item, put a script with
+    /// <c>OnContainerChanged</c> or <c>OnRead</c> on the alias with <see cref="AliasScript"/>: in play tests, the quest's own script
+    /// got neither event through <c>RegisterForRemoteEvent</c>.</summary>
     public static QuestReferenceAlias CreatedAlias(Quest quest, string name, IFormLinkGetter<IStarfieldMajorRecordGetter> baseObject,
         QuestReferenceAlias atAlias, bool inside = false, bool optional = false, bool questItem = false)
     {
@@ -210,6 +211,30 @@ public static partial class Quests
             Level = Level.Easy,
         };
         return Add(quest, a);
+    }
+
+    /// <summary>Puts a script on an alias of <paramref name="quest"/> and returns its entry. The script extends
+    /// <c>ReferenceAlias</c> (<c>LocationAlias</c> on a location alias) and gets the events of whatever fills the alias, such as
+    /// <c>OnRead</c>. It is stored in the quest's script data, as an entry that points at the quest and the alias; scripts already
+    /// there stay. properties = its property values, with the names the script declares.</summary>
+    public static ScriptEntry AliasScript(Quest quest, AQuestAlias alias, string scriptName, params IEnumerable<ScriptProperty> properties)
+    {
+        if (string.IsNullOrWhiteSpace(scriptName)) throw new ArgumentException("An alias script needs a name.", nameof(scriptName));
+        if (!HasAlias(quest, alias))
+            throw new ArgumentException($"The alias for the script {GameData.Printable(scriptName)} is not on {quest.EditorID}: add it first.", nameof(alias));
+        var script = new ScriptEntry { Name = scriptName, Flags = ScriptEntry.Flag.Local };
+        script.Properties.AddRange(properties);
+        var id = checked((short)AliasId(alias));
+        var adapter = quest.VirtualMachineAdapter ??= new QuestAdapter { Version = 6, ObjectFormat = 2 };
+        var holder = adapter.Aliases.FirstOrDefault(a => a.Property.Alias == id);
+        if (holder == null)
+        {
+            holder = new QuestFragmentAlias { Property = new ScriptObjectProperty { Alias = id }, Version = 6, ObjectFormat = 2 };
+            holder.Property.Object.SetTo(quest.FormKey);
+            adapter.Aliases.Add(holder);
+        }
+        holder.Scripts.Add(script);
+        return script;
     }
 
     /// <summary>A location alias filled with a fixed location (ALFL).</summary>

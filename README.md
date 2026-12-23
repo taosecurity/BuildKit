@@ -308,8 +308,21 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   the plugin. Delete an old `QF_` file if the quest's FormID changed (`IdLock` keeps it from changing between builds).
 - **Aliases** get the Creation Kit's numbering (one more than the highest alias ID). Pass records as
   `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled. `CreatedAlias` also takes
-  `questItem: true`, the flag that nearly every slate and note made by the game's own quests has: use it for an item
-  your quest watches (see [Known limits](#known-limits)).
+  `questItem: true`, the flag that nearly every slate and note made by the game's own quests has.
+- **Noticing that the player takes or reads an item.** Put a script on the item's alias, as the game's own quests do, with
+  `Quests.AliasScript(quest, alias, "MYM:SlateScript")` and, when the script has properties, their values after the name:
+
+  ```papyrus
+  Scriptname MYM:SlateScript extends ReferenceAlias
+
+  Event OnRead()
+      Debug.Trace("[MYM] the slate was read")
+      GetOwningQuest().SetStage(20)
+  EndEvent
+  ```
+
+  For an item that `CreatedAlias` made inside a character, don't use `RegisterForRemoteEvent` in the quest's script instead
+  (see [Known limits](#known-limits)).
 - **Testing from the game's console.** The console doesn't find the quest of a light plugin by its name
   (`setstage MM_Errand 10` answers "Item 'MM_Errand' not found for parameter Quest."). Use its number: `FE`, then the
   plugin's light index (three hex digits), then the last three digits of the quest's FormID, for example
@@ -1020,7 +1033,7 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `GameplayOptions.Group` checks its name before it adds the group, but not its options list: a null list, or a null entry in it, throws `NullReferenceException` after the group is already in the plugin. Don't write the plugin after that error.
 - `PluginWriter.GapCheck` passes an empty `mastersDir` on to sf-mod-check as an empty `--masters-dir` folder, while `WriteOptions.GapCheckMastersDir` treats an empty value as not set. Pass null to `GapCheck` when there is no folder.
 
-- A quest can miss what happens to an item it watches when another mod moves that item. In one play test, a mod emptied a body that held a slate made with `Quests.CreatedAlias`: the player got the slate and could read it, but the quest received neither `OnContainerChanged` nor `OnRead`, so its next stage was not set. The cause is not known. Give such an alias `questItem: true` as a guard; that guard has not been played with that mod yet.
+- A quest's script can miss what happens to an item that `Quests.CreatedAlias` made inside a character. In two play tests the script had called `RegisterForRemoteEvent` for the item's `OnContainerChanged` and `OnRead`. The player got the item (once from another mod that emptied the body, once by hand) and read it, but neither event came, so the next stage was not set. The cause is not known. Put the events in a script on the item's alias instead (`Quests.AliasScript`), as the game's own quests do. That form has not been played yet. `questItem: true` doesn't make the events arrive: in the second play test the item had it, and what it did was keep the item on the body when the other mod emptied it.
 
 Three limits of [copying records](#copying-records):
 
