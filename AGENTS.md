@@ -9,7 +9,8 @@ BuildKit is a C# library (NuGet package `Taosecurity.Starfield.BuildKit`) for pr
 right flags, writes the plugin the way Bethesda and the Creation Kit do (ONAM, EFIF/MUID, SNAM, Bethesda-style FE/FD
 FormIDs and fields), keeps FormIDs fixed between builds, writes the header's record count (records plus groups) as xEdit does, prints Mutagen's field and enum names on request (`MutagenNames.Describe`), copies another plugin's records into yours and proves only the declared fields changed (`RecordCopy.Override`), copies them as new records under your own EditorIDs (`RecordCopy.AsNew`), changes one field of a record of the game itself, warns about text that may not fit on the screen, adds a "Show Debug Messages (PC only)" Gameplay Option, makes Message
 records for on-screen text that also works on Xbox and PlayStation, and builds quests (stages, objectives, aliases,
-a simple scene and the stage fragment script) in the Creation Kit's layout.
+conversations with choices, new characters, readable items, terminals, a picked location, a simple scene and the stage
+fragment script) in the Creation Kit's layout, and it builds a quest mod from a plain quest file.
 
 Don't use it for: editing a plugin by hand (use xEdit or the Creation Kit), other games, or any Mutagen version other
 than 0.55.0.
@@ -27,7 +28,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.10.2
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.11.0
 ```
 
 ## 4. Prove the install works
@@ -112,13 +113,27 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
 11. Copy another plugin's records as new records of your own (have the author's permission): `var plan = RecordCopy.AsNew(mod, game, donorPath, [(new CopyRecord(formKey, "GLOB", "DonorCount"), "MM_Count")]);`. Every record needs a new EditorID, also a scene, topic, dialogue branch or line, and a child needs its parent in the list. Links between records of one call follow the copies; a link to a donor record that isn't listed is refused (list it too), and so is a donor that has your own plugin as a master (a patch for it). Call `IdLock.Apply(mod, lockPath)` before writing and commit the lock file, then take FormKeys from `plan.NewKey("MM_Count")` (for `plan.Declare` too). Refused: cells, worldspaces, placed objects, navmeshes, partial-form overrides, deleted records and localized plugins. Scripts, meshes, sounds and voice files aren't copied. README.md, "Copies as new records", has a full example.
 12. Text that may not fit on the screen (since 0.10.1): `PluginWriter.Write` prints a `BuildKit: WARNING:` line for each of the plugin's own Aid descriptions over 140 characters and message boxes over 29 rows. Pass `new WriteOptions { TextFit = TextFitMode.Stop }` to fail the build instead, or `TextFitMode.Off`. The limits are estimates from 2560x1440. README.md, "Text that may not fit on the screen".
 
+13. A quest mod without C# or Papyrus (since 0.11.0): a `Builder` project whose `Program.cs` is
+   `return BuildKit.QuestFile.Run(args);`, and one `<Mod>.quest.json` (README.md, "Quest files", has a full example;
+   `page` writes a page that helps a person write it). Run `dotnet run --project Builder -- check <file> <Data folder>`
+   until it says OK, then `dotnet run -c Release --project Builder -- build <file> <Data folder> dist Scripts/Source`.
+   Exit 3 means the plugin is written and a script is new or changed: compile the scripts (the folders under
+   `Scripts\Source` are `QuestFile` and, for a terminal stage, `Fragments/Terminals`) and build again. A `papyrus` line
+   can use `player`, and `Alias_<alias>`, `Record_<id>`, `Given_<id>` or `Placed_<id>` only where the generated script
+   declares them. Tell the user: A mod built from a quest file has been checked by tests and by comparing its records with a hand-built quest. The scripts that the quest file writes have not been played in the game yet. The helpers it uses were played on 2026-12-23: conversations, characters, the slate's alias script, the terminal and the place. `Quests.Scene` (and so `scenes` and `startScene`) has no recorded play, and neither has a failing end (`"end": "fail"`).
+14. The new quest helpers in C# (since 0.11.0): `Quests.Conversation`, `UniqueAlias`, `SpawnedAliases`,
+   `FindLocationAlias`, `MarkerAlias`, `Characters.Npc`, `Items.Slate` and `Note`, `Terminals`; README.md, "Quest
+   helpers". A new character with aggression 0 may stand still until a script raises its aggression and calls
+   `StartCombat`. An alias script's `OnContainerChanged` also arrives once when the quest starts, so check who the new
+   container is.
+
 ## 6. Inputs, outputs, exit codes, log
 
 - Inputs: the `mod` your builder made; masters read from the Data folder you give `GameData`.
 - Output: `<out>\<ModName>.esm`, and its `Strings` files when the plugin is localized. Nothing else is left behind, apart from `ids.lock.json` when you call `IdLock.Apply`.
   A build that stops leaves the files of the last good build in `<out>` as they were (since 0.10.2), so check the exit code, not whether the file exists.
   (The proof program in step 4 also makes an empty `data` folder itself.)
-- Exit codes: BuildKit is a library and never exits the process. Problems are exceptions whose message names the
+- Exit codes: BuildKit is a library and never exits the process (`QuestFile.Run` returns one, see task 13). Problems are exceptions whose message names the
   file or records involved; let them reach your `Main` so the builder exits non-zero.
 - Log: BuildKit writes its decisions to standard output, one line each, starting `  BuildKit:` (fields filled,
   FormIDs changed, group headers zeroed) or `  gap check:`. The `ID lock:` line is the summary your own program
@@ -131,12 +146,13 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
 
 - Never changes or deletes game files or masters; it only reads them.
 - Makes no network calls and uploads nothing (PRIVACY.md).
-- Writes only the plugin you ask for. It doesn't pack BA2 archives, compile Papyrus or make zips. `Quests.Fragments`
+- Writes only what you ask for: the plugin, and for a quest file its ID lock, script sources and page. It doesn't pack BA2
+  archives, compile Papyrus or make zips. `Quests.Fragments`
   returns the fragment script's source as text; your builder writes and compiles it.
 - `Quests.Fragments` and `Quests.Scene` work on the plugin's own quests only: an override of a master's quest is
   refused with a message that names the master. Write stage code in your own quest or script.
-- Quest scenes have no voice or lip files and use only dialogue actions. Quests built with the helpers pass
-  `sf-mod-check gap` and `check` but have not yet been tested in game.
+- Quest scenes and conversations have no voice or lip files and use only dialogue actions. `Quests.Scene` and
+  `Quests.Fragments` have no recorded play in the game. A mod built from a quest file has been checked by tests and by comparing its records with a hand-built quest. The scripts that the quest file writes have not been played in the game yet. The helpers it uses were played on 2026-12-23: conversations, characters, the slate's alias script, the terminal and the place. `Quests.Scene` (and so `scenes` and `startScene`) has no recorded play, and neither has a failing end (`"end": "fail"`).
 - `GameplayOptions.Choice` has been checked in game (2026-12-08); `GameplayOptions.Number` matches a Creation Kit
   option byte for byte but has not been checked in game yet.
 - Mutagen 0.55.0 only. A newer Mutagen needs a new BuildKit release.

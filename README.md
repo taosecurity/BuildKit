@@ -112,6 +112,141 @@ dotnet add package Taosecurity.Starfield.BuildKit
 BuildKit needs the .NET 10 SDK and brings Mutagen.Bethesda.Starfield 0.55.0 with it. Don't add another
 Mutagen version to the same project.
 
+## Quest files
+
+Since 0.11.0 you can make a quest mod without writing C# or Papyrus: one JSON file, `<Mod>.quest.json`, says what the
+stages, characters, items, lines and choices are, and BuildKit builds the plugin and the scripts from it. You need
+the .NET 10 SDK, a Starfield install, a Papyrus compiler (the Creation Kit's) and, for a clean check of the plugin,
+[sf-mod-check](https://github.com/taosecurity/sf-mod-check).
+
+**What has been tried.** A mod built from a quest file has been checked by tests and by comparing its records with a hand-built quest. The scripts that the quest file writes have not been played in the game yet. The helpers it uses were played on 2026-12-23: conversations, characters, the slate's alias script, the terminal and the place. `Quests.Scene` (and so `scenes` and `startScene`) has no recorded play, and neither has a failing end (`"end": "fail"`). Play your quest before you release it.
+
+In your mod's folder, make a `Builder` project once:
+
+```
+dotnet new console -o Builder
+dotnet add Builder package Taosecurity.Starfield.BuildKit
+```
+
+and replace `Builder\Program.cs` with its one line:
+
+```csharp
+return BuildKit.QuestFile.Run(args);
+```
+
+`dotnet run --project Builder -- page` writes `quest-file.html` into the current folder and opens it: a page that asks
+for the quest's name, stages, characters, items, lines and choices, lists what is wrong as you go, draws how the quest
+moves from stage to stage, and saves the quest file. It works without a network. Or write the file by hand. This
+made-up errand, saved as `LostParcel.quest.json`, uses most of what a file can say. `//` comments and trailing commas
+are allowed (the page drops comments when it saves, and says so first):
+
+```json
+{
+  "questFile": 1,
+  "plugin": { "file": "LostParcel.esm", "author": "A Modder", "description": "A made-up errand.", "style": "light" },
+  "masters": ["Starfield.esm"],
+  "prefix": "MYM_",
+  "quest": { "id": "Quest", "name": "The Lost Parcel", "type": "QuestTypeActivities", "startsWithGame": true },
+  "debugOption": { "group": "The Lost Parcel" },
+
+  "characters": [
+    { "id": "Clerk", "gameCharacter": "UC_NA_AlaraKatrango" },
+    { "id": "Thief", "template": "EncEcliptic02", "name": "Parcel Thief", "count": 2 }
+  ],
+  "items": [
+    { "id": "Note", "kind": "note", "shape": "Trait_KidStuff_Backpack_Note", "name": "A Delivery Note", "text": "The parcel never came.", "questItem": true },
+    { "id": "Orders", "kind": "slate", "shape": "CF_KryxHistoryInterview_Slate001", "name": "Orders", "text": "Keep the parcel.", "headerLeft": "Orders", "carriedBy": "Thief", "questItem": true }
+  ],
+  "terminals": [
+    { "id": "Records", "shape": "LC115DoorControlsTerminal", "name": "Delivery Records",
+      "entries": [ { "title": "Parcel", "text": "Status: lost." }, { "title": "Close the case", "text": "Case closed.", "stage": 50 } ] }
+  ],
+  "places": [ { "id": "Hideout", "keywords": ["LocTypeDungeon"], "markerTypes": ["MapMarkerRefType"], "marker": "MapMarkerRefType" } ],
+  "messages": [ { "id": "Msg_Done", "text": "The Lost Parcel: done.", "seconds": 4 } ],
+
+  "stages": [
+    { "stage": 10, "log": "I found a delivery note.", "when": { "arrives": "CityNewAtlantisLocation" }, "do": [ { "give": "Note" }, { "show": 10 } ] },
+    { "stage": 20, "log": "The clerk may know more.", "when": { "read": "Note", "after": 10 }, "do": [ { "complete": 10 }, { "show": 20 } ] },
+    { "stage": 30, "log": "The clerk sent me after the thieves.", "do": [ { "complete": 20 }, { "bring": "Thief", "fight": true }, { "show": 30 } ] },
+    { "stage": 40, "log": "The thieves are dead.", "when": { "killed": "Thief", "after": 30 }, "do": [ { "complete": 30 }, { "place": "Records" }, { "show": 40 } ] },
+    { "stage": 50, "log": "The case is closed.", "end": "complete", "do": [ { "complete": 40 }, { "pay": 100 }, { "message": "Msg_Done" } ] }
+  ],
+  "objectives": [
+    { "objective": 10, "text": "Read the note" },
+    { "objective": 20, "text": "Talk to the clerk", "targets": ["Clerk"] },
+    { "objective": 30, "text": "Deal with the thieves", "targets": ["Thief"] },
+    { "objective": 40, "text": "Close the case in the records" }
+  ],
+  "conversations": [
+    { "id": "AboutTheNote", "speaker": "Clerk", "talkMenu": "About the delivery note.", "if": { "done": [20], "notDone": [30] },
+      "opening": ["You found the note? Good."],
+      "choices": [
+        { "id": "Who", "player": "Who took it?", "reply": "Two thieves. They hang around here." },
+        { "id": "Accept", "player": "I'll get it back.", "reply": "Thank you.", "stage": 30 },
+        { "id": "Bye", "player": "Not now.", "reply": "Come back when you can.", "goodbye": true }
+      ] }
+  ],
+  "scenes": [],
+  "scripts": []
+}
+```
+
+- **EditorIDs of the game** (`template`, `shape`, `type`, `arrives`, `keywords`, `masters`' records) are looked up in
+  your `masters`. `gameCharacter` is a character of the game; `template` makes a new one from a game character, with
+  your `name`, and `count` of them.
+- **Names inside the file** (`id`) are yours: letters, digits and `_`, each used once. `Player` is taken. The plugin's
+  records are called `prefix` + `id`.
+- **A stage** can have `log` (the quest log text), `when` (what sets it: `arrives`, `read`, `has` or `killed`, with
+  `after` naming a stage that must be done first), `do` (`show`, `complete`, `give`, `pay`, `message`, `bring` with
+  `fight`, `place`, `startScene` or `papyrus`) and `end` (`complete` or `fail`). A choice, a scene or a terminal
+  entry can set a stage too.
+- **A choice** sets a `stage`, says `goodbye`, or is a question: after a question the player comes back to the same
+  choices. Give each choice an `id`, so its FormIDs stay when choices move.
+- **Your own script** goes in `scripts`: `{ "name": "MYM:MyScript", "on": "quest", "properties": { "Reward": { "int": 5 } } }`.
+  `on` is `quest`, `Player`, or the `id` of a character, item or place. A `papyrus` line in a stage is one line of your
+  own code. It can use `player`, and a property such as `Alias_Clerk`, `Record_Note`, `Given_Note` or
+  `Placed_Records` only when the generated script already declares it: read the script after the first build. Read a
+  stranger's quest file before you build it, like any source code.
+
+Check the file, then build it:
+
+```
+dotnet run --project Builder -- check LostParcel.quest.json "C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data"
+dotnet run -c Release --project Builder -- build LostParcel.quest.json "C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data" dist Scripts/Source
+```
+
+`check` lists every mistake with its line and its fix, and writes nothing; without the Data folder it doesn't look up
+the game's records. `build` writes `dist\LostParcel.esm` and the Papyrus sources under `Scripts\Source`. Exit codes:
+0 done; 1 the file has mistakes, or the plugin fails the gap check; 2 wrong use, or a file or folder is missing or
+can't be read; 3 the plugin is written and a script is new or changed, so compile the scripts and build again. The
+first build of a quest ends with 3.
+
+**Compiling.** [sf-mod-build](https://github.com/taosecurity/sf-mod-build) compiles and packs the mod. It refuses a
+script folder that holds no `.psc`, so run the first build with `dotnet run` as above. Then write `sfmod.json` in the
+mod's folder and use `sf-mod-build build`. The namespaces are `QuestFile` and, when a terminal entry sets a stage,
+`Fragments/Terminals`:
+
+```json
+{
+  "plugin": "LostParcel.esm",
+  "version": "0.1.0",
+  "scripts": { "source": "Scripts/Source", "namespaces": ["QuestFile", "Fragments/Terminals"] },
+  "builder": { "project": "Builder", "args": ["build", "LostParcel.quest.json", "{data}", "{dist}", "{scripts}"] },
+  "dist": "dist",
+  "stage": ".build/stage"
+}
+```
+
+Without sf-mod-build, compile the sources with the Creation Kit's compiler and ship the `.pex` files in `Scripts`
+under the same folders, then run `build` again. `build` keeps your FormIDs in `ids.lock.json` beside the quest file:
+commit it with the file. When you delete an entry, `build` stops and lists its records; put it back, or add
+`--forget-removed` to give up their FormIDs. It never writes over a script it didn't make.
+
+To test a light plugin's quest from the console, use its number, not its name (see "Quests" below). Version 1 of the
+file can't say: voice files, a choice that opens a second list of choices, placed objects or people of the game as
+aliases, more than one quest, a quest started by another, ships, new interiors, changes to records of the game, or
+more than one language.
+
 ## What's in it
 
 | Type | What it does |
@@ -120,10 +255,12 @@ Mutagen version to the same project.
 | `Plugin` | `Plugin.New(fileName, style, author, description, localized)` makes a master plugin with the Creation Kit's header (Master plus Light or Medium flag, form version 582). `IdRange(style)` gives the FormIDs a style may use. |
 | `PluginWriter` | `Write(mod, outDir, game, options)` fills effect data, writes ONAM like the Creation Kit, takes master flags from the open masters, lists masters in load order and writes on one thread, so the same build gives the same bytes. A build that stops leaves the plugin and the string files of the last good build as they were (since 0.10.2; see "When a build stops" below). See the options below. |
 | `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
-| `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
+| `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Conversation`, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
 | `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
+| `Characters`, `Items`, `Terminals` | `Characters.Npc` makes a new named character from a game character. `Items.Slate` and `Items.Note` make readable items from the shape of a game item. `Terminals.Terminal` makes a computer with a menu of entries, and `Terminals.Fragments` the script its entries run (since 0.11.0; see "Quest helpers" below). |
+| `QuestFile` | `Load`, `Build` and `Run` turn a plain quest file into a plugin and its scripts (since 0.11.0; see "Quest files" above). |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
 | `TextFit` | `Check(mod)` lists the plugin's own Aid item descriptions and message boxes that may not fit on the screen, and `PluginWriter.Write` warns about them or stops (since 0.10.1; see "Text that may not fit on the screen" below). |
 | `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
@@ -272,6 +409,73 @@ Directory.CreateDirectory(Path.GetDirectoryName(psc)!);
 File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_Errand_<8 hex digits>.psc
 ```
 
+#### Quest helpers
+
+Since 0.11.0 there are helpers for what a small quest is made of. This made-up errand has a talk-menu conversation on a
+named character, two new thieves who carry a slate, a place the quest picks when it starts, and a terminal that ends it
+(`game` and `mod` as in the first example, with `using Mutagen.Bethesda.Plugins;` besides):
+
+```csharp
+var player  = game.Get<INpcGetter>("Player");
+var q       = Quests.Basic(mod, "MM_Parcel", "The Lost Parcel", priority: 60, startGameEnabled: true);
+var s10     = Quests.Stage(mod, q, 10, log: "The clerk may know more.");
+var s20     = Quests.Stage(mod, q, 20, log: "The clerk sent me after the thieves.");
+var s30     = Quests.Stage(mod, q, 30, log: "The case is closed.", end: StageEnd.CompleteQuest);
+
+var you     = Quests.UniqueAlias(q, "Player", player.ToLink());
+var clerk   = Quests.UniqueAlias(q, "Clerk", game.Get<INpcGetter>("UC_NA_AlaraKatrango").ToLink(), optional: true);
+var thief   = Characters.Npc(mod, "MM_Thief", game.Get<INpcGetter>("EncEcliptic02"), "Parcel Thief");
+var thieves = Quests.SpawnedAliases(q, "Thief", thief.ToLink(), you, count: 2, optional: true);   // hidden until a script enables them
+
+var orders  = Items.Slate(mod, "MM_Orders", game.Get<IBookGetter>("CF_KryxHistoryInterview_Slate001"),
+    "Orders", "Keep the parcel.", headerLeft: "Orders");
+var carried = Quests.CreatedAlias(q, "Orders", orders.ToLink<IStarfieldMajorRecordGetter>(), thieves[0],
+    inside: true, optional: true, questItem: true);
+Quests.AliasScript(q, carried, "MYM:OrdersScript");                             // your script on the slate's alias (see below)
+
+var hideout = Quests.FindLocationAlias(q, "Hideout",
+    keywords: [game.Get<IKeywordGetter>("LocTypeDungeon").ToLink()],
+    markerTypes: [game.Get<ILocationReferenceTypeGetter>("MapMarkerRefType").ToLink()], optional: true);
+var marker  = Quests.MarkerAlias(q, "HideoutMarker", hideout,
+    game.Get<ILocationReferenceTypeGetter>("MapMarkerRefType").ToLink(), optional: true);
+Quests.Objective(mod, q, 10, "Talk to the clerk", [clerk]);
+
+Quests.Conversation(mod, q, "MM_Parcel_Talk", clerk, ["You're here about the parcel?"],
+    [
+        new Choice("Who took it?", "Two thieves. They hang around here.", Id: "Who"),       // a question: the choices come back
+        new Choice("I'll get it back.", "Thank you.", SetStage: 20, Id: "Accept"),
+        new Choice("Not now.", "Come back when you can.", Goodbye: true, Id: "Bye"),
+    ],
+    talkMenu: new TalkMenu("About the parcel.", [Conditions.StageDone(q.ToLink(), 10), Conditions.StageNotDone(q.ToLink(), 20)]));
+
+var records = Terminals.Terminal(mod, "MM_Records", game.Get<ITerminalGetter>("LC115DoorControlsTerminal"), "Delivery Records",
+    [new TerminalEntry("Parcel", "Status: lost."), new TerminalEntry("Close the case", "Case closed.")]);
+
+IdLock.Apply(mod, "ids.lock.json");                                             // before the terminal's fragments
+var q2  = mod.Quests.First(x => x.EditorID == "MM_Parcel");                     // both again: IdLock may replace them
+var t2  = mod.Terminals.First(x => x.EditorID == "MM_Records");
+var f   = Terminals.Fragments(mod, t2, q2).Line(2, "Debug.Trace(\"[MM] the case is closed\")").SetStage(2, 30);
+f.Apply();
+var psc = Path.Combine(@"Scripts\Source", f.SourcePath);
+Directory.CreateDirectory(Path.GetDirectoryName(psc)!);
+File.WriteAllText(psc, f.Source());                                             // compile it with your other scripts
+```
+
+- `Quests.UniqueAlias` fills an alias with a character there is only one of.
+- `Characters.Npc` makes a new named character that takes everything else from a template, and
+  `Quests.SpawnedAliases` creates a group of them at an alias, hidden until a script enables them (`startDisabled`).
+  A character with aggression 0 may stand still, even as the player's enemy; to be sure of a fight, have a script
+  raise its aggression and call `StartCombat`.
+- `Items.Slate` and `Items.Note` copy the model and keywords of a game item and give it your name and text.
+- `Quests.Conversation` makes a scene with player choices, as an entry in the speaker's talk menu (`talkMenu`) or
+  started by the quest (`beginOnQuestStart`). A choice with `SetStage` or `Goodbye` ends the talk; any other is a
+  question, and the player comes back to the same choices. A conversation of only questions is refused. It has no
+  voice or lip files.
+- `Terminals.Terminal` makes a computer you place yourself or with `PlaceAtMe`; `Terminals.Fragments` collects the
+  script lines an entry runs. Write a `Debug.Trace` line before `SetStage` if you want the entry in the Papyrus log.
+- `Quests.FindLocationAlias` picks a location when the quest starts, and `Quests.MarkerAlias` the marker in it.
+- `Conditions` has the conditions quests use most (stage done or not, the actor, the alias, a global).
+
 - **Stages** keep one log entry each, as the Creation Kit writes them. `log` is the quest log text the player sees,
   `note` is an editor-only note, `startUp` runs the stage when the quest starts, and `end` completes or fails the
   quest when the stage is set.
@@ -322,7 +526,8 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   ```
 
   For an item that `CreatedAlias` made inside a character, don't use `RegisterForRemoteEvent` in the quest's script instead
-  (see [Known limits](#known-limits)).
+  (see [Known limits](#known-limits)). `OnContainerChanged` also arrives once when the quest starts (from nothing into
+  the character who carries the item), so a script must check who the new container is.
 - **Testing from the game's console.** The console doesn't find the quest of a light plugin by its name
   (`setstage MM_Errand 10` answers "Item 'MM_Errand' not found for parameter Quest."). Use its number: `FE`, then the
   plugin's light index (three hex digits), then the last three digits of the quest's FormID, for example
@@ -335,8 +540,10 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   alias or scene name, an alias from another quest, a scene end stage or a fragment stage the quest lacks, a scene
   end stage above 32767, or an EditorID that can't name a Papyrus script.
 
-Not yet tested in game: a quest built with these helpers has passed `sf-mod-check gap` and `check`, and its
-records were compared by bytes with vanilla quests, but none has been played yet.
+What was played (2026-12-23, on a hand-built quest): the conversation with questions and a stage choice,
+`UniqueAlias`, `Characters.Npc` with `SpawnedAliases`, the slate with `CreatedAlias` and an alias script, the
+terminal and its entry's stage, and the picked location. `Quests.Scene` and `Quests.Fragments` have no recorded play,
+and neither has a conversation that has both questions and an `endStage`.
 
 ### Write options
 
@@ -1033,7 +1240,8 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `GameplayOptions.Group` checks its name before it adds the group, but not its options list: a null list, or a null entry in it, throws `NullReferenceException` after the group is already in the plugin. Don't write the plugin after that error.
 - `PluginWriter.GapCheck` passes an empty `mastersDir` on to sf-mod-check as an empty `--masters-dir` folder, while `WriteOptions.GapCheckMastersDir` treats an empty value as not set. Pass null to `GapCheck` when there is no folder.
 
-- A quest's script can miss what happens to an item that `Quests.CreatedAlias` made inside a character. In two play tests the script had called `RegisterForRemoteEvent` for the item's `OnContainerChanged` and `OnRead`. The player got the item (once from another mod that emptied the body, once by hand) and read it, but neither event came, so the next stage was not set. The cause is not known. Put the events in a script on the item's alias instead (`Quests.AliasScript`), as the game's own quests do. That form has not been played yet. `questItem: true` doesn't make the events arrive: in the second play test the item had it, and what it did was keep the item on the body when the other mod emptied it.
+- **Quest files.** A mod built from a quest file has been checked by tests and by comparing its records with a hand-built quest. The scripts that the quest file writes have not been played in the game yet. The helpers it uses were played on 2026-12-23: conversations, characters, the slate's alias script, the terminal and the place. `Quests.Scene` (and so `scenes` and `startScene`) has no recorded play, and neither has a failing end (`"end": "fail"`).
+- A quest's script can miss what happens to an item that `Quests.CreatedAlias` made inside a character. In two play tests the script had called `RegisterForRemoteEvent` for the item's `OnContainerChanged` and `OnRead`. The player got the item (once from another mod that emptied the body, once by hand) and read it, but neither event came, so the next stage was not set. The cause is not known. Put the events in a script on the item's alias instead (`Quests.AliasScript`), as the game's own quests do; that form worked in a play test. `questItem: true` doesn't make the events arrive: in the second play test the item had it, and what it did was keep the item on the body when the other mod emptied it.
 
 Two limits of [copying records](#copying-records):
 

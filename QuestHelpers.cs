@@ -194,7 +194,8 @@ public static partial class Quests
     /// quest. questItem = make it a quest item while the alias holds it (the Quest Object flag, which nearly every slate
     /// and note the game's own quests create has). To notice that the player takes or reads the item, put a script with
     /// <c>OnContainerChanged</c> or <c>OnRead</c> on the alias with <see cref="AliasScript"/>: in play tests, the quest's own script
-    /// got neither event through <c>RegisterForRemoteEvent</c>.</summary>
+    /// got neither event through <c>RegisterForRemoteEvent</c>. <c>OnContainerChanged</c> also arrives once when the quest
+    /// starts (from nothing into the carrier), so the script must check who the new container is.</summary>
     public static QuestReferenceAlias CreatedAlias(Quest quest, string name, IFormLinkGetter<IStarfieldMajorRecordGetter> baseObject,
         QuestReferenceAlias atAlias, bool inside = false, bool optional = false, bool questItem = false)
     {

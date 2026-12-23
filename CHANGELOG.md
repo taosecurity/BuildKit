@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.11.0 (unreleased)
+
+### What's new
+
+BuildKit can now build a quest mod from a plain quest file, and has the helpers such a quest is made of.
+
+- Quest files: one JSON file says the stages, characters, items, lines and choices. `QuestFile.Run(args)` has the commands `build`, `check` (every mistake in one run, each with its line and its fix) and `page`, which writes a web page that helps you write the file, with a flowchart. The page works without a network. New: `QuestFile`, `QuestFileBuild`, `QuestFileProblem` and `QuestFileSource`. README "Quest files".
+- New quest helpers: conversations with choices (`Quests.Conversation`), a unique character in an alias (`Quests.UniqueAlias`), new named characters and groups of them (`Characters.Npc`, `Quests.SpawnedAliases`), readable slates and notes (`Items`), terminals (`Terminals`), and a place the quest picks when it starts (`Quests.FindLocationAlias`, `MarkerAlias`). README "Quests".
+- `Quests.AliasScript` puts a script on a quest alias. `Quests.CreatedAlias` takes `questItem: true`.
+- README: how to name a light plugin's quest in the console, and how to notice that the player takes or reads an item.
+
+What was played: the helpers for conversations, characters, the slate's alias script, the terminal and the place, on a hand-built quest. A mod built from a quest file has been checked by tests and by comparing its records with that hand-built quest; the scripts a quest file writes have not been played yet.
+
+### Example
+
+```csharp
+return BuildKit.QuestFile.Run(args);   // the whole Program.cs of a quest file mod
+```
+
+To update a builder, change the BuildKit package version to 0.11.0 and rebuild.
+
+### Fixed
+
+- A number in a placed object that equals the count of its snap links (XSL1), such as a keyword count (KSIZ) or an item count (XCNT), is no longer changed by `RecordCopy` when your plugin lists the donor's first master at another place than the donor does. 0.9.0, 0.9.1, 0.10.0, 0.10.1 and 0.10.2 can have this bug. If you copied placed objects with snap links into a plugin with another master order, rebuild with 0.11.0.
+- A record of a type that Mutagen has no class for (such as TACT) is refused with a message that says so. Before, the message blamed the FormKey.
+- A record that Mutagen can't read stops `RecordCopy.Override` and `AsNew` with an `InvalidOperationException` that names the record, the donor, Mutagen's reason and what to do. Before, Mutagen's `RecordException` came through, and its message didn't name the record.
+- `RecordCopy.Override` refuses every record listed as a navmesh (NAVM) by name, also under a cell or in a worldspace.
+- `RecordCopy.AsNew` of a game setting refuses a new name whose first letter isn't the donor's. Before, the message was about something else.
+- `PluginWriter.Write` with an empty output folder says so and names the plugin.
+- A deleted record is written without the compressed flag, whatever `CompressNpcs` says: Mutagen can't read such a plugin back ([Mutagen issue 771](https://github.com/Mutagen-Modding/Mutagen/issues/771)). Copies made by `RecordCopy` keep the donor's bytes.
+- `RecordCopy` is much faster on cells with many traversals.
+
 ## 0.10.2 (2026-12-22)
 
 ### Example

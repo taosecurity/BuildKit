@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<!-- BuildKit quest file page. BuildKit's "page" command writes this file, and writes over it the next time it runs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-o734p+/GQtEoZ0mmdnTLPz9B9JmR3hf/PYztry1k9zs=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest file for BuildKit</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --panel2: #edf0f5; --fg: #1b2130; --muted: #5b6476; --line: #dce0e8; --accent: #2f56c9;
+  --side: #141925; --side-text: #c9cfdb; --side-muted: #7f889b; --side-hover: #232a3a; --bad: #a3262f; --warn: #7a5200; --good: #1d6b3a;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace;
+  --tint-s: 70%; --tint-l: 95%; --tint-bd-s: 45%; --tint-bd-l: 85%;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #10131a; --surface: #181c25; --panel2: #232836; --fg: #e3e7ef; --muted: #9aa3b5; --line: #2c3240; --accent: #8ea6ff;
+  --side: #0b0e14; --side-text: #aab2c2; --side-muted: #6c7588; --side-hover: #1a1f2b; --bad: #ff9a9a; --warn: #f0c36a; --good: #86d6a0;
+  --tint-s: 28%; --tint-l: 14%; --tint-bd-s: 25%; --tint-bd-l: 24%; color-scheme: dark } }
+* { box-sizing: border-box; }
+html { background: var(--bg); scroll-padding-top: 84px; }   /* what a link or a key goes to stays clear of the bar */
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+[hidden] { display: none !important; }
+h1, h2 { line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: 26px; font-weight: 650; }
+h2 { font-size: 21px; font-weight: 650; line-height: 1.3; }
+p { margin: 0; }
+code { font-family: var(--mono); font-size: 13.5px; overflow-wrap: anywhere; }
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; align-items: start; }
+.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--side); color: var(--side-text);
+  padding-block: 20px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 12px; }
+.toc ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 1px; }
+.toc a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 4px; color: var(--side-text);
+  text-decoration: none; font-size: 14px; line-height: 1.3; }
+.toc a span { color: var(--side-muted); font: 12px var(--mono); }
+.toc a:hover, .toc a:focus-visible { background: var(--side-hover); color: #fff; }
+.toc a.active { background: rgba(255,255,255,.12); color: #fff; font-weight: 600; }
+.toc a.active:hover { background: rgba(255,255,255,.18); }
+.toc a.edge { box-shadow: inset 4px 0 0 hsl(var(--h) 30% 32%); }
+.toc a:focus-visible { outline: 2px solid #8ea6ff; outline-offset: 1px; }
+main { max-width: 100rem; display: grid; gap: 20px; min-width: 0;
+  padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header, section { display: grid; gap: 12px; min-width: 0; }
+header p { color: var(--muted); }
+.lede { font-size: 16px; }
+section.cat { background: hsl(var(--h) var(--tint-s) var(--tint-l)); border: 1px solid hsl(var(--h) var(--tint-bd-s) var(--tint-bd-l));
+  border-radius: 14px; padding: 16px 18px 18px; }
+section.cat > h2 { padding-bottom: 6px; border-bottom: 1px solid hsl(var(--h) var(--tint-bd-s) var(--tint-bd-l)); }
+.h215 { --h: 215; } .h150 { --h: 150; } .h260 { --h: 260; } .h190 { --h: 190; } .h40 { --h: 40; } .h320 { --h: 320; } .h0 { --h: 0; }
+footer { font-size: 12px; color: var(--muted); text-align: center; border-top: 1px solid var(--line); padding-top: 14px; }
+
+button { padding: 5px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font: 14px var(--body); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+button.link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, pre:focus-visible,
+.row:focus-visible, .err:focus-visible, .flow:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; }
+.bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.bar p { flex: 1 1 16rem; overflow-wrap: anywhere; }
+.notice { padding: 12px 14px; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 8px; background: var(--surface); display: grid; gap: 8px;
+  overflow-wrap: anywhere; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 12px 16px; align-items: start; }
+.field, .group { display: grid; gap: 4px; min-width: 0; align-content: start; }
+.wide { grid-column: 1 / -1; }
+.field label { font-weight: 600; font-size: 14px; }
+.opt { font-weight: 400; color: var(--muted); }
+.check { display: flex; gap: 8px; align-items: center; }
+input, select, textarea { font: 15px var(--body); color: var(--fg); background: var(--surface); border: 1px solid hsl(220 12% 60%); border-radius: 6px; padding: 6px 8px;
+  width: 100%; min-width: 0; }
+input[type=checkbox] { width: 18px; height: 18px; flex: none; }
+textarea { min-height: 4.6em; resize: vertical; }
+.name { font-family: var(--mono); font-size: 14px; }
+.help { font-size: 13px; color: var(--muted); }
+.err { font-size: 13.5px; color: var(--bad); overflow-wrap: anywhere; }
+.err.warning { color: var(--warn); }
+[aria-invalid=true] { border-color: var(--bad); }
+fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 8px 14px 14px; min-width: 0; display: grid; gap: 10px; background: var(--panel2); }
+legend { font-weight: 600; font-size: 14px; padding: 0 6px; }
+details.entry { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; }
+details.entry > summary { padding: 9px 14px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+details.entry > div { padding: 4px 14px 14px; display: grid; gap: 12px; }
+.row { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.list { display: grid; gap: 10px; min-width: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.tools button { font-size: 13px; padding: 3px 9px; }
+#problems ol, .notice ul { margin: 0; padding-left: 1.6em; display: grid; gap: 6px; }
+#problems li { overflow-wrap: anywhere; }
+.good { color: var(--good); }
+.flow { padding: 12px; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.flow svg { display: block; }
+.flow text { fill: var(--fg); font: 14px var(--body); }
+.flow .title { font-weight: 600; }
+.flow .none { fill: var(--warn); }
+.flow rect { fill: var(--panel2); stroke: var(--muted); }
+.flow .unset rect { stroke: var(--warn); stroke-dasharray: 5 4; }
+.flow .end rect { stroke-width: 2.5; }
+.flow path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.flow .head, .flow circle { fill: var(--muted); }
+.flow a { cursor: pointer; outline: none; }
+.flow a:hover rect { stroke: var(--accent); }
+.flow a:focus-visible rect { fill: var(--surface); stroke: var(--accent); stroke-width: 4; stroke-dasharray: none; }
+.entry ul { margin: 0; padding-left: 1.4em; overflow-wrap: anywhere; }
+pre { margin: 0; padding: 12px; max-height: 32rem; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: 13px/1.5 var(--mono); }
+@media (max-width: 860px) {
+  .layout { display: block; }
+  .toc { position: static; height: auto; padding: 14px 16px; }
+  .toc ul { display: flex; flex-wrap: wrap; gap: 4px; }
+  h1 { font-size: 28px; }
+  section.cat { padding: 14px 12px 16px; }
+  .bar { position: static; }
+  html { scroll-padding-top: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+.menu-toggle { display: block; width: 100%; margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--side-hover); border-radius: 4px;
+  background: transparent; color: var(--side-muted); font: 13px var(--body); text-align: left; cursor: pointer; }
+.menu-toggle:hover, .menu-toggle:focus-visible { background: var(--side-hover); color: var(--side-text); }
+.menu-show { display: none; justify-self: start; }
+html.nomenu .layout { grid-template-columns: minmax(0, 1fr); }
+html.nomenu .toc { display: none; }
+html.nomenu .menu-show { display: inline-block; }
+@media (max-width: 860px) {
+  .menu-toggle, .menu-show, html.nomenu .menu-show { display: none; }
+  html.nomenu .toc { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Sections" data-spy-line="110" data-menu-key="buildkit-quest-file"><ul id="menu"><li><a href="#top">Top</a></li></ul></nav>
+  <main>
+    <header id="top">
+      <h1>Quest file for BuildKit</h1>
+      <p class="lede">Fill in the parts your quest needs, and save them as a quest file. BuildKit makes the plugin and its scripts from that file.</p>
+      <p>This page works without the internet, and nothing you write here leaves your PC. It checks what the file says by itself. Only BuildKit's own
+        <code>check</code> and <code>build</code> commands can look up the names of the game's records.</p>
+    </header>
+    <div class="bar">
+      <button type="button" id="open">Open a quest file</button>
+      <button type="button" id="new">New quest</button>
+      <button type="button" id="save" class="main">Save</button>
+      <p id="state" aria-live="polite"></p>
+      <input type="file" id="file" accept=".json,application/json" aria-label="Quest file to open" hidden>
+    </div>
+    <div id="notice" class="notice" role="status" hidden></div>
+    <div id="forms" class="list"></div>
+    <section id="problems" class="cat h0"><h2>What to fix</h2><div id="problem-list" class="list"></div></section>
+    <section id="flow" class="cat h260"><h2>How the quest moves on</h2>
+      <p>This chart has a box for each stage, and the arrows show what sets it. The chart follows the forms as you fill them in. Pick a box to go to that stage's form.</p>
+      <div id="flow-chart" class="flow" tabindex="0" role="region" aria-label="Flowchart of the stages"></div>
+      <details class="entry"><summary>The chart as a list</summary><div><ul id="flow-list"></ul></div></details></section>
+    <section id="preview" class="cat h215"><h2>The quest file</h2>
+      <p>This is the text that Save writes. The line numbers under "What to fix" count from its first line.</p>
+      <pre id="text" tabindex="0" aria-label="The text of the quest file"></pre></section>
+    <footer><p>This page is part of BuildKit, a free and open-source tool. It is not made or endorsed by Bethesda Game Studios.</p></footer>
+  </main>
+</div>
+<datalist id="names-anyItem"></datalist>
+<datalist id="names-record"></datalist>
+<script type="application/json" id="rules">
+{
+"names": {"version":1,"maxCount":99,"player":"Player","debugOption":"Option_Debug","optionGroup":"Options","officialEndings":["Starfield","Constellation","OldMars","ShatteredSpace"],"blueprintStart":"BlueprintShips-"},
+"shapes": {
+"file": {"fields":[{"name":"questFile","kind":"Whole","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"plugin","kind":"Object","required":true,"of":"plugin","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"masters","kind":"Plugin","required":true,"list":true,"min":0,"max":2147483647,"atLeast":1,"atMost":2147483647},{"name":"prefix","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"quest","kind":"Object","required":true,"of":"quest","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"debugOption","kind":"Object","of":"debugOption","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"characters","kind":"Object","list":true,"of":"character","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"items","kind":"Object","list":true,"of":"item","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"terminals","kind":"Object","list":true,"of":"terminal","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"places","kind":"Object","list":true,"of":"place","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"messages","kind":"Object","list":true,"of":"message","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"stages","kind":"Object","required":true,"list":true,"of":"stage","min":0,"max":2147483647,"atLeast":1,"atMost":2147483647},{"name":"objectives","kind":"Object","list":true,"of":"objective","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"conversations","kind":"Object","list":true,"of":"conversation","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"scenes","kind":"Object","list":true,"of":"scene","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"scripts","kind":"Object","list":true,"of":"script","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"plugin": {"fields":[{"name":"file","kind":"Plugin","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"author","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"description","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"style","kind":"Choice","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"values":["light","medium","full"]}]},
+"quest": {"key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"name","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"type","kind":"Game","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"startsWithGame","kind":"Bool","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"debugOption": {"fields":[{"name":"group","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"character": {"title":"character","key":"id","defines":true,"oneOf":["gameCharacter","template"],"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"gameCharacter","kind":"Game","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"template","kind":"Game","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"name","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"with":"template","neededWith":"template"},{"name":"count","kind":"Whole","min":1,"max":99,"atLeast":0,"atMost":2147483647,"with":"template"}]},
+"item": {"title":"item","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"kind","kind":"Choice","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"values":["note","slate"]},{"name":"shape","kind":"Game","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"name","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"headerLeft","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"with":"kind","withValue":"slate"},{"name":"headerRight","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"with":"kind","withValue":"slate"},{"name":"carriedBy","kind":"Ref","of":"newCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"questItem","kind":"Bool","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"terminal": {"title":"terminal","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"shape","kind":"Game","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"name","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"entries","kind":"Object","required":true,"list":true,"of":"entry","min":0,"max":2147483647,"atLeast":1,"atMost":10}]},
+"entry": {"title":"entry","fields":[{"name":"title","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"stage","kind":"Ref","of":"stage","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"place": {"title":"place","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"keywords","kind":"Game","list":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"markerTypes","kind":"Game","list":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"marker","kind":"Game","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"message": {"title":"message","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"seconds","kind":"Whole","min":1,"max":60,"atLeast":0,"atMost":2147483647}]},
+"stage": {"title":"stage","key":"stage","defines":true,"fields":[{"name":"stage","kind":"Whole","required":true,"min":0,"max":65535,"atLeast":0,"atMost":2147483647},{"name":"log","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"when","kind":"Object","of":"when","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"do","kind":"Object","list":true,"of":"action","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"end","kind":"Choice","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"values":["complete","fail"]}]},
+"when": {"oneOf":["arrives","read","has","killed"],"fields":[{"name":"arrives","kind":"Game","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"read","kind":"Ref","of":"item","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"has","kind":"Ref","of":"anyItem","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"count","kind":"Whole","min":1,"max":99,"atLeast":0,"atMost":2147483647,"with":"has"},{"name":"killed","kind":"Ref","of":"character","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"after","kind":"Ref","of":"stage","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"action": {"oneOf":["show","complete","give","pay","message","bring","place","startScene","papyrus"],"fields":[{"name":"show","kind":"Ref","of":"objective","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"complete","kind":"Ref","of":"objective","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"give","kind":"Ref","of":"item","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"pay","kind":"Whole","min":1,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"message","kind":"Ref","of":"message","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"bring","kind":"Ref","of":"newCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"fight","kind":"Bool","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"with":"bring"},{"name":"place","kind":"Ref","of":"terminal","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"startScene","kind":"Ref","of":"scene","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"papyrus","kind":"Papyrus","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"objective": {"title":"objective","key":"objective","defines":true,"fields":[{"name":"objective","kind":"Whole","required":true,"min":0,"max":65535,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"targets","kind":"Ref","list":true,"of":"target","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"conversation": {"title":"conversation","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"speaker","kind":"Ref","required":true,"of":"oneCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"talkMenu","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"if","kind":"Object","of":"if","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"opening","kind":"Text","required":true,"list":true,"min":0,"max":2147483647,"atLeast":1,"atMost":2147483647},{"name":"choices","kind":"Object","required":true,"list":true,"of":"choice","min":0,"max":2147483647,"atLeast":1,"atMost":9}]},
+"if": {"fields":[{"name":"done","kind":"Ref","list":true,"of":"stage","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"notDone","kind":"Ref","list":true,"of":"stage","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"choice": {"title":"choice","key":"id","fields":[{"name":"id","kind":"Id","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"player","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"reply","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"stage","kind":"Ref","of":"stage","min":0,"max":32767,"atLeast":0,"atMost":2147483647},{"name":"goodbye","kind":"Bool","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"scene": {"title":"scene","key":"id","defines":true,"fields":[{"name":"id","kind":"Id","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"first","kind":"Ref","required":true,"of":"oneCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"second","kind":"Ref","required":true,"of":"oneCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"lines","kind":"Object","required":true,"list":true,"of":"line","min":0,"max":2147483647,"atLeast":1,"atMost":2147483647},{"name":"start","kind":"Choice","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647,"values":["quest"]},{"name":"stage","kind":"Ref","of":"stage","min":0,"max":32767,"atLeast":0,"atMost":2147483647}]},
+"line": {"title":"line","fields":[{"name":"by","kind":"Ref","required":true,"of":"oneCharacter","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"script": {"title":"script","key":"name","fields":[{"name":"name","kind":"Script","required":true,"min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"on","kind":"Ref","required":true,"of":"holder","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"properties","kind":"Map","of":"property","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]},
+"property": {"title":"property","oneOf":["record","alias","int","float","bool","text"],"fields":[{"name":"record","kind":"Ref","of":"record","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"alias","kind":"Ref","of":"alias","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"int","kind":"Whole","min":-2147483648,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"float","kind":"Number","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"bool","kind":"Bool","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647},{"name":"text","kind":"Text","min":0,"max":2147483647,"atLeast":0,"atMost":2147483647}]}
+},
+"refs": {
+"character": {"what":"character","needs":"a character","kinds":["character"],"lists":"\"characters\""},
+"newCharacter": {"what":"new character","needs":"a new character (one with a \"template\")","kinds":["character"],"lists":"\"characters\"","only":"new"},
+"oneCharacter": {"what":"character","needs":"one character","kinds":["character"],"lists":"\"characters\"","only":"one"},
+"item": {"what":"item","needs":"an item","kinds":["item"],"lists":"\"items\""},
+"anyItem": {"what":"item","needs":"an item","kinds":["item"],"lists":"\"items\"","orGame":true},
+"terminal": {"what":"terminal","needs":"a terminal","kinds":["terminal"],"lists":"\"terminals\""},
+"message": {"what":"message","needs":"a message","kinds":["message"],"lists":"\"messages\""},
+"scene": {"what":"scene","needs":"a scene","kinds":["scene"],"lists":"\"scenes\""},
+"stage": {"what":"stage","needs":"a stage","kinds":["stage"],"lists":"\"stages\"","numbers":true},
+"objective": {"what":"objective","needs":"an objective","kinds":["objective"],"lists":"\"objectives\"","numbers":true},
+"target": {"what":"character, item or place","needs":"a character, an item or a place with a \"marker\"","kinds":["character","item","place"],"lists":"\"characters\", \"items\" or \"places\"","only":"marker"},
+"holder": {"what":"character, item or place","needs":"\"quest\", \"Player\", a character, an item or a place","kinds":["character","item","place"],"lists":"\"characters\", \"items\" or \"places\"","also":["quest","Player"]},
+"alias": {"what":"alias","needs":"the alias of one character, item or place","kinds":[],"lists":"\"characters\", \"items\" or \"places\"","also":["Player"]},
+"record": {"what":"record","needs":"a record","kinds":["quest","character","item","terminal","message","conversation","scene"],"lists":"\"items\"","orGame":true}
+},
+"texts": {
+"notUtf8": {"what":"the file isn't saved as UTF-8","fix":"save it as UTF-8 in your editor"},
+"syntax": {"what":"the file can't be read any further: {0}","fix":"look for a missing comma, quote or bracket here or on the line before"},
+"version": {"what":"this BuildKit reads quest files of version {0}, not {1}","fix":"write {0}, or use the BuildKit version the file was made for"},
+"unknown": {"what":"there is no field \"{0}\" here","fix":"use {1}"},
+"repeated": {"what":"\"{0}\" is already here on line {1}","fix":"keep one of them"},
+"missing": {"what":"\"{0}\" is missing","fix":"add \"{0}\": {1}"},
+"neededWith": {"what":"\"{0}\" is missing, and \"{2}\" needs it","fix":"add \"{0}\": {1}"},
+"onlyWith": {"what":"\"{0}\" works only together with {1}","fix":"take \"{0}\" out, or add {1}"},
+"needsOne": {"what":"one of {0} is missing","fix":"add the one you want"},
+"onlyOne": {"what":"{0} can't be together in one entry","fix":"keep one of them"},
+"type": {"what":"this is {0}, not {1}","fix":"write {1}, such as {2}"},
+"empty": {"what":"the text is empty","fix":"write a text"},
+"emptyOptional": {"what":"the text is empty","fix":"write a text, or take the field out"},
+"range": {"what":"{0} is not from {1} to {2}","fix":"write a number from {1} to {2}"},
+"value": {"what":"\"{0}\" is not one of its values","fix":"write {1}"},
+"few": {"what":"the list is empty","fix":"add at least {0}"},
+"many": {"what":"the list has {0} entries, and the most is {1}","fix":"take {2} out, or split it into two"},
+"id": {"what":"\"{0}\" can't be used as a name","fix":"use only letters, digits and _, with a letter first"},
+"scriptName": {"what":"\"{0}\" is not a script name","fix":"write the name after Scriptname in the script, such as MyMod:MyQuestScript"},
+"reserved": {"what":"\"{0}\" is the name BuildKit gives to the player","fix":"pick another name"},
+"idTwice": {"what":"\"{0}\" is already used on line {1}","fix":"give every entry a name of its own (capital letters don't make a name different)"},
+"idMade": {"what":"BuildKit makes a record or alias named \"{0}\" for the entry on line {1}, so the name is taken","fix":"pick another name"},
+"numberTwice": {"what":"{0} {1} is already on line {2}","fix":"give every {0} a number of its own"},
+"notThere": {"what":"there is no {0} \"{1}\"","fix":"use one of {2}, or add it to {3}"},
+"noneThere": {"what":"there is no {0} \"{1}\"","fix":"add it to {3}"},
+"wrongKind": {"what":"\"{0}\" is {1}, and this needs {2}","fix":"use {3}"},
+"highStage": {"what":"a choice or a scene can't set stage {0}: the highest is {1}","fix":"give the stage a number up to {1}"},
+"textAlias": {"what":"the text names \u003CAlias={0}>, and the quest has no such alias","fix":"use one of {1}"},
+"percent": {"what":"the text has a \"%\", which the game reads as the place of a number","fix":"write \"percent\""},
+"oneLine": {"what":"the Papyrus has a line break","fix":"write one line per \"papyrus\" entry"},
+"pluginPlain": {"what":"\"{0}\" is not a plain plugin file name","fix":"write a name such as MyMod.esm, without a folder"},
+"pluginEsm": {"what":"BuildKit writes master plugins, and \"{0}\" doesn't end in .esm","fix":"name it {1}.esm"},
+"pluginSpace": {"what":"the plugin name \"{0}\" has a space","fix":"name it {1}"},
+"pluginGame": {"what":"\"{0}\" is the name of one of the game's own plugins","fix":"give your plugin a name of its own"},
+"pluginEnding": {"what":"\"{0}\" ends in the name of the game's plugin {1}, and Starfield doesn't load such plugins","fix":"name it {2}Addon.esm"},
+"pluginBlueprint": {"what":"\"{0}\" starts with BlueprintShips-, and Starfield doesn't load such plugins","fix":"pick another name"},
+"masterTwice": {"what":"\"{0}\" is in the list twice","fix":"take one out"},
+"masterSelf": {"what":"\"{0}\" is the plugin this file makes","fix":"take it out: list only the plugins it uses"},
+"placeAny": {"what":"nothing says which place to pick","fix":"add \"keywords\" or \"markerTypes\""},
+"stageAndGoodbye": {"what":"a choice with a \"stage\" already ends the conversation","fix":"take \"goodbye\" out"},
+"noWayOut": {"what":"no choice ends the conversation, so the player can't leave it","fix":"add \"goodbye\": true or a \"stage\" to a choice"},
+"sameTwo": {"what":"\"first\" and \"second\" are the same character","fix":"name two different ones"},
+"notInScene": {"what":"\"{0}\" is not in this scene","fix":"use {1} or {2}"},
+"sceneNotStarted": {"what":"nothing in this file starts the scene","fix":"add \"start\": \"quest\", or { \"startScene\": \"{0}\" } to a stage, unless your own script starts it"},
+"sceneAtEnd": {"what":"the stage ends the quest, and its scenes stop with it","fix":"start the scene in an earlier stage, and name this stage in the scene's \"stage\""},
+"noEnding": {"what":"no stage ends the quest, so it stays in the player's list","fix":"add \"end\": \"complete\" to the last stage, unless your own script ends it"},
+"master": {"what":"{0}","fix":"check the name and the Data folder, or install that plugin"},
+"gameMissing": {"what":"there is no record \"{0}\" in {1}","fix":"check the EditorID, or add the plugin that has it to \"masters\""},
+"gameNear": {"what":"there is no record \"{0}\" in {1}","fix":"use \"{2}\" if you meant that one, or add the plugin that has the record to \"masters\""},
+"gameKind": {"what":"\"{0}\" is a record of the type {1}, and this needs {2}","fix":"use the EditorID of {2}"},
+"notUnique": {"what":"\"{0}\" is not a unique character, so the game can't tell which one you mean","fix":"use a character there is only one of, or make a new one with \"template\""},
+"cantDie": {"what":"the game keeps \"{0}\" from dying (its Essential flag), so this stage would never be set","fix":"use another character, or make a new one with \"template\""},
+"refused": {"what":"{0}","fix":"change this entry"},
+"removed": {"what":"{0} has records that this file no longer makes: {1}","fix":"put the entries back under their old names, or build with --forget-removed to give up their FormIDs"}
+},
+"warnings": ["sceneNotStarted","noEnding"],
+"kinds": {
+"Text": {"name":"a text","example":"\"...\""},
+"Papyrus": {"name":"a text","example":"\"...\""},
+"Id": {"name":"a text","example":"\"...\""},
+"Script": {"name":"a text","example":"\"...\""},
+"Game": {"name":"a text","example":"\"...\""},
+"Plugin": {"name":"a text","example":"\"...\""},
+"Choice": {"name":"a text","example":"\"...\""},
+"Ref": {"name":"a text","example":"\"...\""},
+"Whole": {"name":"a whole number","example":"10"},
+"Number": {"name":"a number","example":"1.5"},
+"Bool": {"name":"true or false","example":"true"},
+"Object": {"name":"an entry in { }","example":"{ ... }"},
+"Map": {"name":"an entry in { }","example":"{ ... }"}
+},
+"aList": {"name":"a list in [ ]","example":"[ ... ]"}
+}
+</script>
+<script type="application/json" id="words">
+{
+"file.questFile": ["Version", ""],
+"file.plugin": ["Plugin", "This is the mod's plugin file and what its header says."],
+"file.masters": ["Masters", "These are the plugins whose records the quest uses. Most quests need only Starfield.esm."],
+"file.prefix": ["Prefix", "Every record the mod adds has a name that starts with this, such as MYM_. Pick one that no other mod uses, and don't change it after you release the mod."],
+"file.quest": ["Quest", "This is the quest itself, as the player sees it in the quest list."],
+"file.debugOption": ["Debug option", "This adds a switch to the game's Gameplay Options that shows debug messages on a PC. It is off until the player turns it on."],
+"file.characters": ["Characters", "These are the people in the quest. A character is either someone who is already in the game, or a new one that BuildKit makes from one of the game's templates."],
+"file.items": ["Items", "These are notes and slates that the quest gives to the player or that a character carries."],
+"file.terminals": ["Terminals", "These are computers the player can read. A stage of the quest puts them in the world."],
+"file.places": ["Places", "These are locations that the game picks when the quest starts, such as any dungeon."],
+"file.messages": ["Messages", "These are short texts that appear in a corner of the screen."],
+"file.stages": ["Stages", "Stages are the steps of the quest. Each has a number, and the quest moves on when something sets the next stage. Leave gaps between the numbers, such as 10, 20, and 30, so that you can add a stage later."],
+"file.objectives": ["Objectives", "These are the lines that tell the player what to do next. A stage shows and completes them."],
+"file.conversations": ["Conversations", "The player starts a conversation by talking to a character and picking its line in the talk menu."],
+"file.scenes": ["Scenes", "In a scene, two characters talk to each other while the player listens."],
+"file.scripts": ["Scripts of your own", "Leave this empty unless you write Papyrus. BuildKit writes the scripts for the stages by itself."],
+"plugin.file": ["File name", "This is the plugin that BuildKit writes, such as MyMod.esm, without spaces."],
+"plugin.author": ["Author", "This is your name or the name you publish mods under."],
+"plugin.description": ["Description", "This is a sentence about the mod."],
+"plugin.style": ["Size", "Light fits most quest mods, and BuildKit uses it when nothing is picked."],
+"quest.id": ["Name in the file", "Use letters, digits, and _ only. The prefix goes in front of it."],
+"quest.name": ["Title", "The player sees this in the quest list."],
+"quest.type": ["Quest type", "This is the EditorID of the game's keyword for the kind of quest, such as QuestTypeActivities."],
+"quest.startsWithGame": ["Starts by itself when a game is loaded", "Without this, something else has to start the quest."],
+"debugOption.group": ["Heading in Gameplay Options", "The switch appears under this heading, so use the mod's name."],
+"character.?": ["Who this is", ""],
+"character.id": ["Name in the file", "Other parts of the quest use this name. Use letters, digits, and _ only."],
+"character.gameCharacter": ["Someone in the game", "This is the EditorID of a character there is only one of, such as UC_NA_AlaraKatrango."],
+"character.template": ["A new character", "This is the EditorID of the character to copy the looks and the gear from, such as EncEcliptic02."],
+"character.name": ["Name in the game", "The player sees this name."],
+"character.count": ["How many", "This makes a group of the same character. One is made when this is empty."],
+"item.id": ["Name in the file", "Other parts of the quest use this name. Use letters, digits, and _ only."],
+"item.kind": ["Kind", "A note is a piece of paper, and a slate is a data slate."],
+"item.shape": ["Looks like", "This is the EditorID of one of the game's own notes or slates, such as Trait_KidStuff_Backpack_Note or CF_KryxHistoryInterview_Slate001."],
+"item.name": ["Name in the game", "The player sees this name."],
+"item.text": ["Text to read", "", "area"],
+"item.headerLeft": ["Header on the left", "This is the small text above a slate's text."],
+"item.headerRight": ["Header on the right", "This is the small text above a slate's text."],
+"item.carriedBy": ["Carried by", "The player finds the item on this new character. In a group, the first one has it."],
+"item.questItem": ["Quest item", "The player can't drop or sell a quest item."],
+"terminal.id": ["Name in the file", "Other parts of the quest use this name. Use letters, digits, and _ only."],
+"terminal.shape": ["Looks like", "This is the EditorID of one of the game's own terminals, such as LC115DoorControlsTerminal."],
+"terminal.name": ["Name in the game", "The player sees this name."],
+"terminal.entries": ["Entries", "Each entry is one line the player can pick on the screen."],
+"entry.title": ["Line to pick", ""],
+"entry.text": ["Text it shows", "", "area"],
+"entry.stage": ["Stage it sets", "The quest moves to this stage when the player picks the entry."],
+"place.id": ["Name in the file", "Other parts of the quest use this name. Use letters, digits, and _ only."],
+"place.keywords": ["Keywords", "The place must have all of these. Each is the EditorID of one of the game's keywords, such as LocTypeDungeon."],
+"place.markerTypes": ["Marker types", "The place must have a marker of each of these types. Each is an EditorID, such as MapMarkerRefType."],
+"place.marker": ["Marker to point at", "An objective can point at a place only when this is filled in, for example with MapMarkerRefType."],
+"message.id": ["Name in the file", "A stage uses this name to show the message. Use letters, digits, and _ only."],
+"message.text": ["Text", ""],
+"message.seconds": ["Seconds on the screen", "It stays for 2 seconds when this is empty."],
+"stage.stage": ["Number", ""],
+"stage.log": ["Quest log", "The player reads this in the quest's log when the stage is set.", "area"],
+"stage.when": ["What sets this stage", "Leave this out when a choice, a scene, or a terminal entry sets the stage."],
+"stage.do": ["What happens at this stage", "These things happen from top to bottom."],
+"stage.end": ["Ends the quest", "Pick this for the last stage. The quest is either completed or failed."],
+"when.?": ["It is set when", ""],
+"when.arrives": ["The player arrives somewhere", "This is the EditorID of a location of the game, such as CityNewAtlantisLocation."],
+"when.read": ["The player reads an item", ""],
+"when.has": ["The player has an item", "Pick an item of this quest, or write the EditorID of an item of the game, such as InorgCommonIron."],
+"when.count": ["How many", "One is enough when this is empty."],
+"when.killed": ["A character is dead", "For a group, all of them must be dead."],
+"when.after": ["Only after stage", "It doesn't count before this stage is done."],
+"action.?": ["What happens", ""],
+"action.show": ["Show an objective", ""],
+"action.complete": ["Complete an objective", ""],
+"action.give": ["Give the player an item", ""],
+"action.pay": ["Pay the player credits", ""],
+"action.message": ["Show a message", ""],
+"action.bring": ["Bring in a new character", "The character appears about 12 meters in front of the player."],
+"action.fight": ["They attack the player", ""],
+"action.place": ["Place a terminal", "The terminal appears in front of the player."],
+"action.startScene": ["Start a scene", ""],
+"action.papyrus": ["Run a line of Papyrus", "This is one line of your own code. The build puts it into the quest's script as it is."],
+"objective.objective": ["Number", "Many quests give an objective the number of the stage that shows it."],
+"objective.text": ["Text", "The player sees this on the screen and in the quest list."],
+"objective.targets": ["Points at", "The game shows a marker on each of these."],
+"conversation.id": ["Name in the file", "Use letters, digits, and _ only."],
+"conversation.speaker": ["Who the player talks to", ""],
+"conversation.talkMenu": ["Line in the talk menu", "The player picks this line to start the conversation."],
+"conversation.if": ["Only at some stages", "Without this, the player can always start the conversation."],
+"conversation.opening": ["What the character says first", "Each line is spoken after the one above it."],
+"conversation.choices": ["What the player can answer", "At least one choice has to end the conversation, with a stage or a goodbye. After any other choice, the player comes back to the same choices."],
+"if.done": ["These stages are done", ""],
+"if.notDone": ["These stages are not done", ""],
+"choice.id": ["Name in the file", "It keeps the records of this choice the same when you move or reword it. Don't change it after you release the mod."],
+"choice.player": ["The player says", ""],
+"choice.reply": ["The character answers", ""],
+"choice.stage": ["Stage it sets", "This ends the conversation too."],
+"choice.goodbye": ["Ends the conversation", "This is for a choice that sets no stage."],
+"scene.id": ["Name in the file", "Use letters, digits, and _ only."],
+"scene.first": ["First character", ""],
+"scene.second": ["Second character", ""],
+"scene.lines": ["Lines", ""],
+"scene.start": ["Starts with", "Pick quest to start the scene when the quest starts. Leave this empty when a stage starts the scene."],
+"scene.stage": ["Stage it sets at its end", ""],
+"line.by": ["Who speaks", ""],
+"line.text": ["What they say", ""],
+"script.name": ["Script name", "This is the name after Scriptname in your script, such as MyMod:MyQuestScript."],
+"script.on": ["Attached to", ""],
+"script.properties": ["Properties", "Each property needs the name it has in the script."],
+"property.?": ["What it holds", ""],
+"property.record": ["A record", "Pick a name from this file, or write the EditorID of a record of the game."],
+"property.alias": ["An alias", ""],
+"property.int": ["A whole number", ""],
+"property.float": ["A number", ""],
+"property.bool": ["True or false", "The box is ticked for true."],
+"property.text": ["A text", ""]
+}
+</script>
+<script>
+'use strict';
+// The page has three parts: it reads and checks a quest file as BuildKit does (the rules above are a copy of
+// QuestFileRules.cs), it writes the file, and it draws the forms. Everything from a file goes on the page as text, never as HTML.
+const RULES = JSON.parse(document.getElementById('rules').textContent);
+const WORDS = JSON.parse(document.getElementById('words').textContent);
+const SHAPES = RULES.shapes;
+const NAMES = RULES.names;
+
+// ---- reading: JSON with the line of each value (QuestNode in QuestFileReader.cs) ----
+
+class Unreadable extends Error {
+  constructor(line, why) { super(why); this.line = line; }
+}
+
+function readJson(text) {
+  let at = 0, line = 1, depth = 0, comments = false;
+  const fail = (why) => { throw new Unreadable(line, why); };
+
+  function skip() {
+    for (;;) {
+      const c = text[at];
+      if (c === '\n') { line++; at++; }
+      else if (c === ' ' || c === '\t' || c === '\r') at++;
+      else if (text.startsWith('//', at)) {
+        comments = true;
+        while (at < text.length && text[at] !== '\n' && text[at] !== '\r') at++;
+      } else if (text.startsWith('/*', at)) {
+        comments = true;
+        const end = text.indexOf('*/', at + 2);
+        if (end < 0) fail('a comment has no end');
+        line += text.slice(at, end).split('\n').length - 1;
+        at = end + 2;
+      } else return;
+    }
+  }
+
+  function string() {
+    const from = at++;
+    for (; text[at] !== '"'; at++) {
+      if (at >= text.length) fail('a text has no end');
+      if (text[at] < ' ') fail('a text has no end on its line, or has a tab in it');
+      if (text[at] !== '\\') continue;
+      at++;
+      if (text[at] === 'u' ? !/^[0-9a-f]{4}$/i.test(text.slice(at + 1, at + 5)) : !/^["\\/bfnrt]$/.test(text[at] ?? '')) fail('a text has a \\ that means nothing');
+    }
+    const value = JSON.parse(text.slice(from, ++at));
+    if (/\p{Cs}/u.test(value)) fail('a text has half of a \\u pair');
+    return value;
+  }
+
+  function value() {
+    skip();
+    const node = { kind: 'null', line, text: '', items: [], fields: [], path: '' };
+    const c = text[at];
+    if (c === '{' || c === '[') {
+      if (++depth > 64) fail('its entries are inside each other too many times');
+      const close = c === '{' ? '}' : ']';
+      node.kind = c === '{' ? 'object' : 'list';
+      at++;
+      for (skip(); text[at] !== close; skip()) {
+        if (c === '[') node.items.push(value());
+        else {
+          if (text[at] !== '"') fail(at < text.length ? 'the name of a field in quotes is expected here' : 'it ends too early');
+          const field = { line, name: string() };
+          skip();
+          if (text[at] !== ':') fail('a : is expected here');
+          at++;
+          field.value = value();
+          node.fields.push(field);
+        }
+        skip();
+        if (text[at] === ',') at++;
+        else if (text[at] !== close) fail(at < text.length ? `a comma or a ${close} is expected here` : 'it ends too early');
+      }
+      at++;
+      depth--;
+    } else if (c === '"') {
+      node.kind = 'text';
+      node.text = string();
+    } else {
+      const word = /(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![\w.+-])/y;
+      word.lastIndex = at;
+      const found = word.exec(text)?.[0] ?? fail(at < text.length ? 'a value is expected here' : 'it ends too early');
+      at += found.length;
+      node.kind = found === 'null' ? 'null' : found === 'true' || found === 'false' ? 'bool' : 'number';
+      node.text = found;
+    }
+    return node;
+  }
+
+  const root = value();
+  skip();
+  if (at < text.length) fail('there is more after the end');
+  return { root, comments };
+}
+
+const get = (node, name) => node?.fields.find((f) => f.name === name)?.value;
+const numberOf = (node) => node?.kind === 'number' ? Number(node.text) : null;
+const textOf = (node) => node?.kind === 'text' ? node.text : null;
+const isTrue = (node) => node?.kind === 'bool' && node.text === 'true';
+function wholeOf(node) {
+  const n = numberOf(node);
+  return n !== null && Math.floor(n) === n && n >= -2147483648 && n <= 2147483647 ? n : null;
+}
+
+// ---- checking: the same steps, in the same order, as QuestFileReader.cs ----
+
+const printable = (s) => Array.from({ length: s.length }, (_, i) => {
+  const code = s.charCodeAt(i).toString(16).toUpperCase();
+  return /\p{Cc}/u.test(s[i]) ? '\\x' + code.padStart(2, '0') : /\p{Cf}/u.test(s[i]) ? '\\u' + code.padStart(4, '0') : s[i];
+}).join('');
+const quote = (name) => `"${printable(name)}"`;
+const join = (at, name) => at === '' ? name : `${at}, ${name}`;
+const listOf = (names, last) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${last} ${names.at(-1)}`;
+const sameName = (a, b) => a.toUpperCase() === b.toUpperCase();
+const isId = (name) => /^[A-Za-z][A-Za-z0-9_]*$/.test(name);
+const isBlank = (text) => /^[\t-\r\x85\p{Z}]*$/u.test(text);
+const isPlainPlugin = (name) => !isBlank(name) && name.length <= 255 && !/[/\\:"<>|*?\p{Cc}]/u.test(name) && !name.startsWith('.') && /\.es[mpl]$/i.test(name);
+const isNumbers = (field) => field.kind === 'Ref' && !!RULES.refs[field.of].numbers;
+const isNumeric = (field) => field.kind === 'Whole' || field.kind === 'Number' || isNumbers(field);
+
+/** How many letters to add, take out or change to get from one name to the other, in any case. */
+function distance(a, b) {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let corner = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const best = Math.min(Math.min(row[j], row[j - 1]) + 1, corner + (a[i - 1] === b[j - 1] ? 0 : 1));
+      corner = row[j];
+      row[j] = best;
+    }
+  }
+  return row[b.length];
+}
+
+function closest(written, names) {
+  const near = (n) => Math.max(1, Math.floor(n.length / 3));
+  return names.filter((n) => Math.abs(n.length - written.length) <= near(n)).map((n) => ({ n, off: distance(written, n) }))
+    .filter((x) => x.off <= near(x.n)).sort((x, y) => x.off - y.off)[0]?.n;
+}
+
+const offer = (written, names) => (names.length <= 8 ? names
+  : names.map((n) => ({ n, off: distance(written, n) })).sort((x, y) => x.off - y.off).slice(0, 8).map((x) => x.n)).join(', ');
+
+const isNew = (character) => !!get(character, 'template');
+const groupSize = (character) => wholeOf(get(character, 'count')) ?? 1;
+
+function describe(d) {
+  switch (d.kind) {
+    case 'character': return !isNew(d.entry) ? 'a character of the game' : groupSize(d.entry) === 1 ? 'a new character' : `a group of ${groupSize(d.entry)} characters`;
+    case 'place': return get(d.entry, 'marker') ? 'a place' : 'a place without a "marker"';
+    case 'quest': return 'the quest';
+    case 'item': return 'an item';
+    default: return 'a ' + d.kind;
+  }
+}
+
+/** The aliases BuildKit makes for one entry. */
+function aliasNames(d) {
+  if (d.kind === 'character' && isNew(d.entry))
+    return Array.from({ length: Math.min(Math.max(groupSize(d.entry), 1), NAMES.maxCount) }, (_, i) => d.name + String(i + 1).padStart(2, '0'));
+  if (d.kind === 'place' && get(d.entry, 'marker')) return [d.name, d.name + 'Marker'];
+  return ['character', 'item', 'place'].includes(d.kind) ? [d.name] : [];
+}
+
+class Checker {
+  problems = [];
+  defined = [];
+  references = [];
+  texts = [];
+
+  /** path = the entry or field the problem is about, as the forms name it: stages/3/do/0/give */
+  add(line, at, id, path, ...parts) {
+    const { what, fix } = RULES.texts[id];
+    const fill = (form) => form.replace(/\{([0-9])\}/g, (_, i) => printable(String(parts[i])));
+    const short = `${fill(what)}. Fix: ${fill(fix)}.`;
+    this.problems.push({ id, line, path, short, warning: RULES.warnings.includes(id), message: (at === '' ? '' : at + ': ') + short });
+  }
+
+  check(root) {
+    this.walk(root, 'file', '', '', '');
+    for (const r of this.references) this.resolve(r);
+    for (const { value, at } of this.texts) this.checkAliases(value, at);
+    if (root.kind === 'object') this.checkRules(root);
+  }
+
+  wrongType(node, kind, at) {
+    const names = { object: RULES.kinds.Object.name, list: RULES.aList.name, text: RULES.kinds.Text.name, number: `the number ${node.text}`, bool: node.text, null: 'null' };
+    const want = kind === 'List' ? RULES.aList : RULES.kinds[kind];
+    this.add(node.line, at, 'type', node.path, names[node.kind], want.name, want.example);
+  }
+
+  example(field) {
+    if (field.list) return RULES.aList.example;
+    if (field.name === 'questFile') return NAMES.version;
+    return field.kind === 'Choice' ? listOf(field.values.map(quote), 'or') : RULES.kinds[field.kind].example;
+  }
+
+  walk(node, shapeName, at, holder, path) {
+    const shape = SHAPES[shapeName];
+    const self = holder === '' ? at : join(at, quote(holder));
+    const under = (name) => path === '' ? name : `${path}/${name}`;
+    if (!shape.title && at === '') at = self;
+    node.path = path;
+    if (node.kind !== 'object') { this.wrongType(node, 'Object', self); return; }
+
+    for (const { name, line, value } of node.fields) {
+      const field = shape.fields.find((f) => f.name === name);
+      if (!field) {
+        const known = shape.fields.map((f) => f.name);
+        const near = closest(name, known);
+        this.add(line, self, 'unknown', path, name, near ? quote(near) : 'one of ' + listOf(known.map(quote), 'and'));
+      } else if (get(node, name) !== value) this.add(line, self, 'repeated', path, name, node.fields.find((f) => f.name === name).line);
+      else this.checkField(value, field, at, under(name));
+    }
+    for (const field of shape.fields.filter((f) => !get(node, f.name))) {
+      if (field.required) this.add(node.line, self, 'missing', under(field.name), field.name, this.example(field));
+      else if (field.neededWith && get(node, field.neededWith)) this.add(node.line, self, 'neededWith', under(field.name), field.name, this.example(field), field.neededWith);
+    }
+    if (shape.oneOf) {
+      const there = [...new Set(node.fields.map((f) => f.name))].filter((n) => shape.oneOf.includes(n)).map(quote);
+      if (there.length === 0) this.add(node.line, self, 'needsOne', path, listOf(shape.oneOf.map(quote), 'or'));
+      else if (there.length > 1) this.add(node.line, self, 'onlyOne', path, listOf(there, 'and'));
+    }
+    for (const field of shape.fields) {
+      const it = field.with && node.fields.find((f) => f.name === field.name);
+      if (!it) continue;
+      const other = get(node, field.with);
+      if (field.withValue ? textOf(other) !== null && textOf(other) !== field.withValue : !other)
+        this.add(it.line, self, 'onlyWith', under(field.name), field.name, field.withValue ? `${quote(field.with)}: ${quote(field.withValue)}` : quote(field.with));
+    }
+    if (shape.defines && get(node, shape.key)) this.define(shapeName, node, get(node, shape.key), self);
+  }
+
+  checkField(value, field, at, path) {
+    const here = join(at, quote(field.name));
+    value.path = path;
+    if (field.kind === 'Map') {
+      if (value.kind !== 'object') { this.wrongType(value, field.kind, here); return; }
+      value.fields.forEach(({ name, line, value: property }, i) => {
+        if (!isId(name)) this.add(line, here, 'id', `${path}/${i}`, name);
+        else if (get(value, name) !== property) this.add(line, here, 'repeated', `${path}/${i}`, name, value.fields.find((f) => f.name === name).line);
+        else this.walk(property, field.of, join(at, `${SHAPES[field.of].title} ${quote(name)}`), '', `${path}/${i}`);
+      });
+    } else if (!field.list) {
+      if (field.kind === 'Object') this.walk(value, field.of, at, field.name, path);
+      else this.checkValue(value, field, here, path);
+    } else if (value.kind !== 'list') {
+      this.wrongType(value, 'List', here);
+    } else {
+      const count = value.items.length;
+      if (count < field.atLeast) this.add(value.line, here, 'few', path, field.atLeast);
+      if (count > field.atMost) this.add(value.line, here, 'many', path, count, field.atMost, count - field.atMost);
+      value.items.forEach((item, i) => {
+        const label = field.kind === 'Object' ? this.label(item, field, i) : null;
+        if (field.kind !== 'Object') this.checkValue(item, field, here, `${path}/${i}`);
+        else if (label !== null) this.walk(item, field.of, join(at, label), '', `${path}/${i}`);
+        else this.walk(item, field.of, at, field.name, `${path}/${i}`);
+      });
+    }
+  }
+
+  /** An entry of a list in words: stage 40, character "Clerk", or by its place when it has no name. */
+  label(entry, field, index) {
+    const shape = SHAPES[field.of];
+    if (!shape.title) return null;
+    const key = shape.key ? get(entry, shape.key) : null;
+    if (key?.kind === 'text') return `${shape.title} ${quote(key.text)}`;
+    if (key?.kind === 'number') return `${shape.title} ${key.text}`;
+    return !shape.key || shape.title === 'choice' ? `${shape.title} ${index + 1}` : `entry ${index + 1} of ${quote(field.name)}`;
+  }
+
+  checkValue(value, field, at, path) {
+    value.path = path;
+    const kind = isNumbers(field) ? 'Whole' : field.kind;
+    if (kind === 'Bool') { if (value.kind !== 'bool') this.wrongType(value, kind, at); return; }
+    if (kind === 'Number') { if (numberOf(value) === null) this.wrongType(value, kind, at); return; }
+    if (kind === 'Whole') {
+      const number = numberOf(value), whole = wholeOf(value);
+      if (number === null || Math.floor(number) !== number) this.wrongType(value, kind, at);
+      else if (isNumbers(field)) this.references.push({ value, field, at });
+      else if (field.name !== 'questFile' && (whole === null || whole < field.min || whole > field.max)) this.add(value.line, at, 'range', path, value.text, field.min, field.max);
+      return;
+    }
+    if (value.kind !== 'text') { this.wrongType(value, kind, at); return; }
+    const text = value.text;
+    if (isBlank(text)) { this.add(value.line, at, field.required || field.list ? 'empty' : 'emptyOptional', path); return; }
+    if (kind === 'Text') this.texts.push({ value, at });
+    else if (kind === 'Ref') this.references.push({ value, field, at });
+    else if (kind === 'Papyrus' && /[\r\n]/.test(text)) this.add(value.line, at, 'oneLine', path);
+    else if (kind === 'Id' && !isId(text)) this.add(value.line, at, 'id', path, text);
+    else if (kind === 'Script' && !text.split(':').every(isId)) this.add(value.line, at, 'scriptName', path, text);
+    else if (kind === 'Plugin' && !isPlainPlugin(text)) this.add(value.line, at, 'pluginPlain', path, text);
+    else if (kind === 'Choice' && !field.values.includes(text)) this.add(value.line, at, 'value', path, text, listOf(field.values.map(quote), 'or'));
+  }
+
+  define(kind, entry, key, at) {
+    at = join(at, quote(SHAPES[kind].key));
+    if (key.kind === 'number') {
+      const number = wholeOf(key);
+      if (number === null) return;
+      const same = this.defined.find((d) => d.kind === kind && d.name === String(number));
+      if (same) this.add(key.line, '', 'numberTwice', key.path, kind, number, same.key.line);
+      else this.defined.push({ kind, name: String(number), entry, key });
+      return;
+    }
+    if (key.kind !== 'text') return;
+    const twin = this.defined.find((d) => d.key.kind === 'text' && sameName(d.name, key.text));
+    if (sameName(key.text, NAMES.player)) this.add(key.line, at, 'reserved', key.path, key.text);
+    else if (twin) this.add(key.line, at, 'idTwice', key.path, key.text, twin.key.line);
+    else this.defined.push({ kind, name: key.text, entry, key });
+  }
+
+  allowed(refName) {
+    const ref = RULES.refs[refName];
+    const fits = (d) => ref.kinds.includes(d.kind) && (ref.only === 'new' ? isNew(d.entry) : ref.only === 'one' ? groupSize(d.entry) === 1
+      : ref.only === 'marker' ? d.kind !== 'place' || !!get(d.entry, 'marker') : true);
+    return [...(ref.also ?? []), ...(refName === 'alias' ? this.defined.flatMap(aliasNames) : this.defined.filter(fits).map((d) => d.name))];
+  }
+
+  resolve({ value, field, at }) {
+    const ref = RULES.refs[field.of];
+    const name = ref.numbers ? String(wholeOf(value) ?? value.text) : value.text;
+    const allowed = this.allowed(field.of);
+    if (allowed.includes(name)) {
+      if (ref.numbers && wholeOf(value) > field.max) this.add(value.line, at, 'highStage', value.path, name, field.max);
+      return;
+    }
+    const shown = offer(name, allowed);
+    const other = ref.numbers ? null : this.defined.find((d) => d.key.kind === 'text' && d.name === name);
+    if (other) this.add(value.line, at, 'wrongKind', value.path, name, describe(other), ref.needs, allowed.length === 0 ? ref.needs : 'one of ' + shown);
+    else if (!ref.orGame) this.add(value.line, at, allowed.length === 0 ? 'noneThere' : 'notThere', value.path, ref.what, name, shown, ref.lists);
+  }
+
+  checkAliases(value, at) {
+    for (const [, name] of value.text.matchAll(/<Alias(?:\.[\p{L}\p{Mn}\p{Nd}\p{Pc}]+)?=([^<>]*)>/giu)) {
+      const names = this.allowed('alias');
+      if (!names.includes(name)) this.add(value.line, at, 'textAlias', value.path, name, offer(name, names));
+    }
+  }
+
+  // what the table can't say
+
+  checkRules(root) {
+    const list = (node) => node?.kind === 'list' ? node.items : [];
+    const entries = (shape) => {
+      const field = SHAPES.file.fields.find((f) => f.of === shape);
+      return list(get(root, field.name)).map((entry, i) => ({ entry, at: this.label(entry, field, i) })).filter((e) => e.entry.kind === 'object');
+    };
+    const version = get(root, 'questFile');
+    if (version?.kind === 'number' && numberOf(version) !== NAMES.version) this.add(version.line, quote('questFile'), 'version', version.path, NAMES.version, version.text);
+    const file = get(get(root, 'plugin'), 'file');
+    if (textOf(file) !== null && isPlainPlugin(file.text)) this.checkPluginName(file);
+    const seen = [];
+    for (const master of list(get(root, 'masters')).filter((m) => m.kind === 'text')) {
+      if (seen.some((s) => sameName(s, master.text))) this.add(master.line, quote('masters'), 'masterTwice', master.path, master.text);
+      else if (textOf(file) !== null && sameName(file.text, master.text)) this.add(master.line, quote('masters'), 'masterSelf', master.path, master.text);
+      seen.push(master.text);
+    }
+    this.checkMadeNames(root);
+
+    for (const { entry, at } of entries('place'))
+      if (list(get(entry, 'keywords')).length + list(get(entry, 'markerTypes')).length === 0) this.add(entry.line, at, 'placeAny', entry.path);
+    for (const { entry, at } of entries('message')) {
+      const text = get(entry, 'text');
+      if (textOf(text)?.includes('%')) this.add(text.line, join(at, quote('text')), 'percent', text.path);
+    }
+    for (const { entry, at } of entries('conversation')) {
+      const choices = list(get(entry, 'choices')), ids = [];
+      for (const choice of choices) {
+        const id = get(choice, 'id'), goodbye = get(choice, 'goodbye');
+        if (id?.kind === 'text') {
+          const twin = ids.find((i) => sameName(i.text, id.text));
+          if (twin) this.add(id.line, join(join(at, `choice ${quote(id.text)}`), quote('id')), 'idTwice', id.path, id.text, twin.line);
+          ids.push(id);
+        }
+        if (get(choice, 'stage') && isTrue(goodbye)) this.add(goodbye.line, at, 'stageAndGoodbye', goodbye.path);
+      }
+      if (choices.length > 0 && choices.every((c) => !get(c, 'stage') && !isTrue(get(c, 'goodbye'))))
+        this.add(get(entry, 'choices').line, at, 'noWayOut', get(entry, 'choices').path);
+    }
+    const stages = list(get(root, 'stages'));
+    const started = stages.flatMap((s) => list(get(s, 'do'))).map((a) => textOf(get(a, 'startScene')));
+    for (const { entry, at } of entries('scene')) {
+      const first = textOf(get(entry, 'first')), second = textOf(get(entry, 'second')), id = textOf(get(entry, 'id'));
+      if (first !== null && second !== null) {
+        if (first === second) this.add(get(entry, 'second').line, at, 'sameTwo', get(entry, 'second').path);
+        else for (const line of list(get(entry, 'lines'))) {
+          const by = get(line, 'by');
+          if (textOf(by) !== null && by.text !== first && by.text !== second && this.allowed('oneCharacter').includes(by.text))
+            this.add(by.line, at, 'notInScene', by.path, by.text, first, second);
+        }
+      }
+      if (id !== null && !get(entry, 'start') && !started.includes(id)) this.add(entry.line, at, 'sceneNotStarted', entry.path, id);
+    }
+    for (const { entry, at } of entries('stage'))
+      if (get(entry, 'end'))
+        for (const action of list(get(entry, 'do')).filter((a) => get(a, 'startScene')))
+          this.add(action.line, join(at, quote('startScene')), 'sceneAtEnd', action.path);
+    if (stages.length > 0 && stages.every((s) => !get(s, 'end'))) this.add(get(root, 'stages').line, quote('stages'), 'noEnding', 'stages');
+  }
+
+  checkPluginName({ line, path, text }) {
+    const at = '"plugin", "file"';
+    const stem = text.slice(0, text.lastIndexOf('.')), upper = stem.toUpperCase();
+    const ending = NAMES.officialEndings.find((o) => upper.endsWith(o.toUpperCase()));
+    if (!/\.esm$/i.test(text)) this.add(line, at, 'pluginEsm', path, text, stem);
+    else if (stem.includes(' ')) this.add(line, at, 'pluginSpace', path, text, stem.replaceAll(' ', '') + '.esm');
+    else if (NAMES.officialEndings.some((o) => sameName(o, stem)) || /^SFBGS[0-9A-F]{3}$/i.test(stem)) this.add(line, at, 'pluginGame', path, text);
+    else if (ending) this.add(line, at, 'pluginEnding', path, text, ending, stem);
+    else if (upper.startsWith(NAMES.blueprintStart.toUpperCase())) this.add(line, at, 'pluginBlueprint', path, text);
+  }
+
+  /** Names BuildKit makes itself (Thief01, HideoutMarker, Records_Menu, Options) that an entry already has. */
+  checkMadeNames(root) {
+    const made = this.defined.flatMap((d) => (d.kind === 'terminal' ? [d.name + '_Menu'] : aliasNames(d).filter((n) => n !== d.name)).map((name) => ({ name, line: d.key.line })));
+    const debug = get(root, 'debugOption');
+    if (debug) made.push({ name: NAMES.debugOption, line: debug.line }, { name: NAMES.optionGroup, line: debug.line });
+    for (const d of this.defined.filter((x) => x.key.kind === 'text')) {
+      const taken = made.find((m) => sameName(m.name, d.name));
+      if (taken) this.add(d.key.line, quote(SHAPES[d.kind].key), 'idMade', d.key.path, d.name, taken.line);
+    }
+  }
+}
+
+/** Reads and checks the text of a quest file. root is null when it can't be read. */
+function checkText(text) {
+  const checker = new Checker();
+  let root = null, comments = false;
+  try { ({ root, comments } = readJson(text)); } catch (e) {
+    if (!(e instanceof Unreadable)) throw e;
+    checker.add(e.line, '', 'syntax', '', e.message);
+  }
+  if (root) checker.check(root);
+  checker.problems.sort((a, b) => a.line - b.line);
+  return { text, root, comments, checker, problems: checker.problems };
+}
+
+function checkBytes(bytes) {
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {
+    const checker = new Checker();
+    checker.add(1, '', 'notUtf8', '');
+    return { text: '', root: null, comments: false, checker, problems: checker.problems };
+  }
+  return checkText(text);
+}
+
+// ---- the quest the forms change: { field: value }, with numbers as they are written and properties as [{ name, value }] ----
+
+class CantEdit extends Error {}
+
+/** The quest of a file, for the forms. Throws CantEdit when the file holds something the forms have no place for. */
+function modelOf(node, shapeName) {
+  const shape = SHAPES[shapeName], model = {};
+  if (node.kind !== 'object') throw new CantEdit();
+  for (const { name, value } of node.fields) {
+    const field = shape.fields.find((f) => f.name === name);
+    if (!field || Object.hasOwn(model, name)) throw new CantEdit();
+    if (field.list && value.kind !== 'list') throw new CantEdit();
+    model[name] = field.list ? value.items.map((item) => valueOf(item, field)) : valueOf(value, field);
+  }
+  if (shape.oneOf && shape.oneOf.filter((n) => Object.hasOwn(model, n)).length > 1) throw new CantEdit();
+  return model;
+}
+
+function valueOf(node, field) {
+  if (field.kind === 'Object') return modelOf(node, field.of);
+  if (field.kind === 'Map' && node.kind === 'object') return node.fields.map((f) => ({ name: f.name, value: modelOf(f.value, field.of) }));
+  if (field.kind === 'Bool' && node.kind === 'bool') return node.text === 'true';
+  if (field.kind !== 'Bool' && field.kind !== 'Map' && (node.kind === 'text' || (node.kind === 'number' && isNumeric(field)))) return node.text;
+  throw new CantEdit();
+}
+
+/** A new entry: the texts it needs are there and empty, so that the checks ask for them. */
+function newEntry(shapeName) {
+  const model = {};
+  for (const field of SHAPES[shapeName].fields.filter((f) => f.required))
+    if (field.list) model[field.name] = [newListItem(field, [])];
+    else if (field.kind === 'Object') model[field.name] = newEntry(field.of);
+    else if (field.kind === 'Choice') model[field.name] = field.values[0];
+    else if (!isNumeric(field)) model[field.name] = '';
+  return model;
+}
+
+const newItem = (field) => field.kind === 'Object' ? newEntry(field.of) : '';
+
+/** An entry added to a list gets the next number, and a choice the next free name. */
+function newListItem(field, list) {
+  const item = newItem(field), shape = SHAPES[field.of];
+  if (field.kind !== 'Object' || !shape.key) return item;
+  const taken = list.map((e) => e[shape.key] ?? '');
+  if (shape.key === 'stage' || shape.key === 'objective') item[shape.key] = String(Math.max(0, ...taken.map((t) => Math.floor(Number(t) / 10) || 0)) * 10 + 10);
+  if (field.of === 'choice') {
+    let n = list.length + 1;
+    while (taken.some((t) => sameName(t, `Choice${n}`))) n++;
+    item.id = `Choice${n}`;
+  }
+  return item;
+}
+
+function newQuest() {
+  const quest = newEntry('file');
+  quest.questFile = String(NAMES.version);
+  quest.masters = ['Starfield.esm'];
+  quest.quest.id = 'Quest';
+  quest.stages = [{ stage: '10' }, { stage: '100', end: 'complete' }];
+  return quest;
+}
+
+/** The text of the file: the fields in the order of the rules, two spaces, one value on each line. */
+function fileText(model) {
+  const block = (open, close, lines, indent) => lines.length ? `${open}\n${lines.map((l) => `${indent}  ${l}`).join(',\n')}\n${indent}${close}` : open + close;
+  const entry = (value, shapeName, indent) => block('{', '}', SHAPES[shapeName].fields
+    .filter((f) => value[f.name] !== undefined && (f.required || !Array.isArray(value[f.name]) || value[f.name].length))
+    .map((f) => `${JSON.stringify(f.name)}: ${f.list ? block('[', ']', value[f.name].map((v) => one(v, f, indent + '    ')), indent + '  ') : one(value[f.name], f, indent + '  ')}`), indent);
+  const one = (value, field, indent) => {
+    if (field.kind === 'Object') return entry(value, field.of, indent);
+    if (field.kind === 'Map') return block('{', '}', value.map((p) => `${JSON.stringify(p.name)}: ${entry(p.value, field.of, indent + '  ')}`), indent);
+    return field.kind === 'Bool' || (isNumeric(field) && /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(value)) ? String(value) : JSON.stringify(value);
+  };
+  return entry(model, 'file', '') + '\n';
+}
+
+// ---- the forms ----
+
+const SECTIONS = [
+  { id: 'plugin', hue: 'h215', fields: ['plugin', 'masters', 'prefix'] },
+  { id: 'quest', hue: 'h215', fields: ['quest', 'debugOption'] },
+  { id: 'characters', hue: 'h150' }, { id: 'items', hue: 'h150' }, { id: 'terminals', hue: 'h150' }, { id: 'places', hue: 'h150' }, { id: 'messages', hue: 'h150' },
+  { id: 'stages', hue: 'h260' }, { id: 'objectives', hue: 'h260' },
+  { id: 'conversations', hue: 'h190' }, { id: 'scenes', hue: 'h190' },
+  { id: 'scripts', hue: 'h40' },
+];
+const fileField = (name) => SHAPES.file.fields.find((f) => f.name === name);
+const byId = (id) => document.getElementById(id);
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+let quest;               // what the forms change
+let last;                // the newest check of its text
+let savedText = '';      // the text when it was last opened or saved
+let fileName = null;     // the name of the opened or saved file
+let hadComments = false; // the opened file has comments, which a save loses
+let timer = 0;
+let live = [];           // what to refresh after each check: the lists of names, the headings
+const slots = new Map(); // the place for problems of each entry and field, by its path
+const folded = new WeakSet(); // the entries that are folded up
+
+/** An element. Children that are texts become text nodes, so nothing from a file is ever read as HTML. */
+const el = (tag, props, ...children) => fill(document.createElement(tag), props, children);
+const svg = (tag, props, ...children) => fill(document.createElementNS('http://www.w3.org/2000/svg', tag), props, children);
+
+function fill(node, props, children) {
+  for (const [name, value] of Object.entries(props ?? {}))
+    if (typeof value === 'function') node.addEventListener(name, value);
+    else if (value !== false && value != null) node.setAttribute(name, value === true ? '' : value);
+  node.append(...children.flat(Infinity).filter((c) => c != null));
+  return node;
+}
+
+const idOf = (path) => 'f-' + path.replaceAll('/', '-');
+const words = (shapeName, name) => WORDS[`${shapeName}.${name}`];
+
+function slot(path) {
+  const err = el('p', { class: 'err', id: idOf(path) + '-err', tabindex: '-1', hidden: true });
+  slots.set(path, err);
+  return err;
+}
+
+const short = (text, most) => text.length > most ? text.slice(0, most) + '...' : text;
+const button = (label, about, click) => el('button', { type: 'button', click, 'aria-label': about ? `${label}: ${about}` : null }, label);
+
+/** Draws the forms again after an entry came, went or changed its kind, and puts the focus back. */
+function redraw(focusPath) {
+  update(false);
+  slots.clear();
+  live = [];
+  for (const section of SECTIONS) {
+    const body = byId(section.id + '-body');
+    body.replaceChildren(section.fields
+      ? el('div', { class: 'fields' }, section.fields.map((name) => name === section.id ? shapeForm(quest[name], name, name) : fieldForm(quest, fileField(name), 'file', name)), slot(section.id))
+      : el('div', { class: 'list' }, listForm(quest, fileField(section.id), section.id, words('file', section.id)[0])));
+  }
+  show();
+  if (focusPath) placeOf(focusPath)?.focus();
+}
+
+/** What gets the focus for a path: its field or heading, else the first field inside it, else the text of its problem. */
+const placeOf = (path) => byId(idOf(path)) ?? document.querySelector(`[id^="${idOf(path)}-"]:is(input, select, textarea, summary)`) ?? slots.get(path);
+
+/** The fields of one entry, with a picker where exactly one of several fields can be there. */
+function shapeForm(model, shapeName, path) {
+  const shape = SHAPES[shapeName], parts = [];
+  let picker = shape.oneOf;
+  for (const field of shape.fields) {
+    const there = model[field.name] !== undefined;
+    if (shape.oneOf?.includes(field.name)) {
+      if (picker) parts.push(pickerForm(model, shape, shapeName, path));
+      picker = null;
+      if (!there) continue;
+    } else if (field.with && !there && (model[field.with] === undefined || (field.withValue && model[field.with] !== field.withValue))) continue;
+    parts.push(fieldForm(model, field, shapeName, `${path}/${field.name}`));
+  }
+  return parts;
+}
+
+function pickerForm(model, shape, shapeName, path) {
+  const id = idOf(path + '/?'), now = shape.oneOf.find((n) => model[n] !== undefined);
+  const pick = el('select', { id, change: () => {
+    for (const field of shape.fields) if (shape.oneOf.includes(field.name) || shape.oneOf.includes(field.with)) delete model[field.name];
+    if (pick.value) model[pick.value] = shape.fields.find((f) => f.name === pick.value).kind === 'Bool' ? false : '';
+    redraw(path + '/?');
+  } }, now ? null : el('option', { value: '' }, 'Pick one'), shape.oneOf.map((n) => el('option', { value: n, selected: n === now }, words(shapeName, n)[0])));
+  return el('div', { class: 'field' }, el('label', { for: id }, words(shapeName, '?')[0]), pick);
+}
+
+function fieldForm(model, field, shapeName, path) {
+  const [label, help, area] = words(shapeName, field.name);
+  if (field.list && field.kind === 'Object' || field.kind === 'Map')
+    return el('fieldset', { class: 'wide' }, el('legend', null, label), listForm(model, field, path, label, help));
+  if (field.list) return el('fieldset', null, el('legend', null, label), valueList(model, field, path, label, help));
+  if (field.kind === 'Object') {
+    const there = model[field.name] !== undefined;
+    return el('fieldset', { class: 'wide' }, el('legend', null, label), el('p', { class: 'help' }, help),
+      there ? el('div', { class: 'fields' }, shapeForm(model[field.name], field.of, path)) : null, slot(path),
+      field.required ? null : el('div', { class: 'tools' }, there
+        ? button('Remove', label, () => { delete model[field.name]; redraw(path); })
+        : el('button', { type: 'button', id: idOf(path), click: () => { model[field.name] = newEntry(field.of); redraw(path); } }, `Add: ${label}`)));
+  }
+  const needed = field.required || SHAPES[shapeName].oneOf?.includes(field.name) || (field.neededWith && model[field.neededWith] !== undefined);
+  const set = (value) => { if (value === '' && !(needed && !isNumeric(field)) && !SHAPES[shapeName].oneOf?.includes(field.name)) delete model[field.name]; else model[field.name] = value; };
+  const id = idOf(path), name = [label, needed || field.kind === 'Bool' ? null : el('span', { class: 'opt' }, ' (optional)')];
+  const input = control(model[field.name], set, field, path, area);
+  return el('div', { class: area ? 'field wide' : 'field' },
+    field.kind === 'Bool' ? el('div', { class: 'check' }, input, el('label', { for: id }, name)) : [el('label', { for: id }, name), input],
+    help ? el('p', { class: 'help', id: id + '-help' }, help) : null, slot(path));
+}
+
+/** The input for one value. set gets each new value. */
+function control(value, set, field, path, area, label) {
+  const id = idOf(path);
+  const props = { id, 'aria-label': label, 'aria-describedby': `${id}-help ${id}-err` };
+  if (field.kind === 'Bool') {
+    // Left out means no, except for the quest's own start. A script's property always says which.
+    const usual = field.name === 'startsWithGame', always = field.name === 'bool';
+    const box = el('input', { ...props, type: 'checkbox', change: () => { set(!always && box.checked === usual ? '' : box.checked); changed(); } });
+    box.checked = value ?? usual;
+    return box;
+  }
+  if (field.kind === 'Choice' || (field.kind === 'Ref' && !RULES.refs[field.of].orGame)) {
+    const pick = el('select', { ...props, change: () => { set(value = pick.value); redraw(path); } });
+    const fill = () => {
+      const names = field.kind === 'Choice' ? field.values : last.checker.allowed(field.of).filter((n) => !isBlank(n));
+      const known = (value ?? '') === '' || names.includes(value);
+      pick.replaceChildren(el('option', { value: '' }, names.length || !known ? 'Nothing picked' : 'There is nothing to pick yet'),
+        ...(known ? [] : [el('option', { value }, `${value} (not there)`)]),
+        ...names.map((n) => el('option', { value: n }, isNumbers(field) ? numberLabel(field.of, n) : n)));
+      pick.value = value ?? '';
+    };
+    fill();
+    if (field.kind === 'Ref') live.push(fill);
+    return pick;
+  }
+  const many = area || /[\r\n]/.test(value ?? '');
+  const input = el(many ? 'textarea' : 'input', { ...props, type: many ? null : 'text', class: ['Text', 'Whole', 'Number'].includes(field.kind) ? null : 'name',
+    inputmode: field.kind === 'Whole' ? 'numeric' : null, list: field.kind === 'Ref' ? 'names-' + field.of : null, spellcheck: field.kind === 'Text' ? null : 'false',
+    autocomplete: 'off', input: () => { set(input.value); changed(); } });
+  input.value = value ?? '';
+  return input;
+}
+
+/** A stage or objective in a list of names: its number and the start of its text. */
+function numberLabel(kind, number) {
+  const entry = quest[SHAPES.file.fields.find((f) => f.of === kind).name]?.find((e) => String(Number(e[kind])) === number);
+  const text = entry?.log ?? entry?.text;
+  return text ? `${number}: ${short(text, 50)}` : number;
+}
+
+function moves(list, i, path, about, removed) {
+  const move = (to) => { list.splice(to, 0, ...list.splice(i, 1)); redraw(`${path}/${to}`); };
+  return el('div', { class: 'tools' },
+    i > 0 ? button('Move up', about, () => move(i - 1)) : null,
+    i < list.length - 1 ? button('Move down', about, () => move(i + 1)) : null,
+    button('Remove', about, () => { if (removed && !confirm(`Remove ${about}?`)) return; list.splice(i, 1); redraw(path); }));
+}
+
+/** A list of texts, names or numbers. */
+function valueList(model, field, path, label, help) {
+  const list = model[field.name] ?? [];
+  const add = () => { list.push(''); model[field.name] = list; redraw(`${path}/${list.length - 1}`); };
+  return [help ? el('p', { class: 'help' }, help) : null,
+    list.map((value, i) => el('div', { class: 'row' }, control(value, (v) => { list[i] = v; }, field, `${path}/${i}`, false, `${label}, number ${i + 1}`),
+      slot(`${path}/${i}`), moves(list, i, path, `${label}, number ${i + 1}`))),
+    slot(path), el('div', { class: 'tools' }, el('button', { type: 'button', id: idOf(path), click: add }, 'Add another'))];
+}
+
+/** A list of entries, or the properties of a script. */
+function listForm(model, field, path, label, help) {
+  const list = model[field.name] ?? [], shape = SHAPES[field.of], map = field.kind === 'Map';
+  const add = () => {
+    list.push(map ? { name: '', value: newEntry(field.of) } : newListItem(field, list));
+    model[field.name] = list;
+    redraw(`${path}/${list.length - 1}`);
+  };
+  const rows = list.map((item, i) => {
+    const here = `${path}/${i}`, id = idOf(here);
+    if (map) {
+      const name = el('input', { id, type: 'text', class: 'name', spellcheck: 'false', autocomplete: 'off', input: () => { item.name = name.value; changed(); } });
+      name.value = item.name;
+      return el('div', { class: 'row' }, el('div', { class: 'fields' }, el('div', { class: 'field' }, el('label', { for: id }, 'Name of the property'), name),
+        shapeForm(item.value, field.of, here)), slot(here), moves(list, i, path, `property ${i + 1}`));
+    }
+    const inside = [el('div', { class: 'fields' }, shapeForm(item, field.of, here)), slot(here)];
+    if (!shape.key) return el('div', { class: 'row', id, tabindex: '-1' }, ...inside, moves(list, i, path, `${label}, number ${i + 1}`));
+    const title = el('summary', { id });
+    const name = () => {
+      const more = ['name', 'text', 'log', 'talkMenu', 'player', 'gameCharacter', 'template'].filter((n) => n !== shape.key).map((n) => item[n]).find((t) => t);
+      return `${shape.title[0].toUpperCase()}${shape.title.slice(1)} ${item[shape.key] || i + 1}` + (more ? `: ${short(more, 70)}` : '');
+    };
+    const retitle = () => { title.textContent = name(); };
+    retitle();
+    live.push(retitle);
+    const box = el('details', { class: 'entry', open: !folded.has(item), toggle: () => { if (box.open) folded.delete(item); else folded.add(item); } },
+      title, el('div', null, ...inside, moves(list, i, path, `${shape.title} ${item[shape.key] || i + 1}`, true)));
+    return box;
+  });
+  const what = map ? 'a property' : !shape.title ? 'something that happens' : /^[aeiou]/.test(shape.title) ? `an ${shape.title}` : `a ${shape.title}`;
+  return [help ? el('p', { class: 'help' }, help) : null, el('div', { class: 'list' }, rows), slot(path),
+    el('div', { class: 'tools' }, el('button', { type: 'button', id: idOf(path), click: add }, `Add ${what}`))];
+}
+
+// ---- after each change ----
+
+/** Something was typed: check soon, but not at every key. */
+function changed() {
+  clearTimeout(timer);
+  timer = setTimeout(update, 200);
+}
+
+function update(draw = true) {
+  clearTimeout(timer);
+  last = checkText(fileText(quest));
+  if (draw) show();
+}
+
+const isChanged = () => last.text !== savedText;
+const mistakesIn = (problems) => problems.filter((p) => !p.warning).length;
+const countsOf = (problems) => `${count(mistakesIn(problems), 'mistake')} and ${count(problems.length - mistakesIn(problems), 'warning')}`;
+
+/** Puts the result of the last check on the page. */
+function show() {
+  for (const refresh of live) refresh();
+  for (const section of SECTIONS) if (!section.fields) byId(section.id + '-count').textContent = quest[section.id]?.length || '';
+  for (const name of ['anyItem', 'record']) byId('names-' + name).replaceChildren(...last.checker.allowed(name).map((n) => el('option', { value: n })));
+
+  for (const [path, err] of slots) {
+    err.hidden = true;
+    err.textContent = '';
+    err.classList.remove('warning');
+    byId(idOf(path))?.removeAttribute('aria-invalid');
+  }
+  for (const p of last.problems) {
+    p.path = shownPath(p.path);
+    const err = slots.get(p.path);
+    if (!err) continue;
+    err.textContent += (err.textContent ? ' ' : '') + (p.warning ? 'Warning: ' : '') + shortWords(p);
+    err.classList.toggle('warning', p.warning);
+    err.hidden = false;
+    if (!p.warning && byId(idOf(p.path))?.matches('input, select, textarea')) byId(idOf(p.path)).setAttribute('aria-invalid', 'true');
+  }
+
+  byId('problems-count').textContent = last.problems.length || '';
+  byId('problem-list').replaceChildren(last.problems.length
+    ? el('ol', null, last.problems.map((p) => el('li', null, `Line ${p.line}: ${p.warning ? 'WARNING: ' : ''}${p.message} `,
+      el('button', { type: 'button', class: 'link', 'aria-label': `Go to the field for line ${p.line}`, click: () => goTo(p.path) }, 'Go there'))))
+    : el('p', { class: 'good' }, 'The page found nothing to fix. BuildKit still has to look up the names of the game\'s records.'));
+  drawFlow();
+  byId('text').textContent = last.text;
+  byId('state').textContent = `${fileName ?? 'A new quest'}${isChanged() ? ', not saved yet' : ''}: ${countsOf(last.problems)}.`;
+}
+
+/** A problem beside its field. The messages are about the file, so an empty field and an empty picker get words of their own. */
+function shortWords(p) {
+  const input = byId(idOf(p.path));
+  if (p.id === 'needsOne') return 'Pick one first.';
+  return ['type', 'empty', 'missing', 'neededWith'].includes(p.id) && input?.matches('input, select, textarea') && input.value === '' ? 'This is still empty.' : p.short;
+}
+
+/** The nearest path that has a place on the page: a field that isn't shown belongs to its entry. */
+function shownPath(path) {
+  while (path && !slots.has(path)) path = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+  return path;
+}
+
+function goTo(path) {
+  const target = placeOf(path);
+  if (!target) return;
+  for (let box = target.closest('details'); box; box = box.parentElement.closest('details')) box.open = true;
+  target.scrollIntoView({ block: 'center' });
+  target.focus({ preventScroll: true });
+}
+
+// ---- the flowchart ----
+
+let flowWidth = 0;       // the width the chart was last drawn for
+const pen = document.createElement('canvas').getContext('2d');   // measures texts
+
+/** The stages in the order of their numbers, each with what sets it: { words, from: the stages (or the start) it can follow }. */
+function flowOf() {
+  const list = (name) => quest[name] ?? [];
+  const numberOfStage = (text) => isBlank(text ?? '') || isNaN(text) ? null : Number(text);
+  const begin = { title: 'The quest starts', about: quest.quest.startsWithGame === false ? 'Something else has to start it.' : 'It starts by itself when a game is loaded.' };
+  const stages = list('stages').map((entry, i) => {
+    const number = numberOfStage(entry.stage);
+    return { entry, number, path: `stages/${i}`, title: number === null ? 'A stage without a number' : `Stage ${number}`, about: short(entry.log ?? '', 90),
+      end: { complete: 'The quest ends here, completed.', fail: 'The quest ends here, failed.' }[entry.end], setters: [] };
+  }).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || 0);
+  const stageAt = (text) => numberOfStage(text) === null ? undefined : stages.find((s) => s.number === numberOfStage(text));
+  const that = (action, name) => name ? stages.filter((s) => s.entry.do?.some((a) => a[action] === name)) : [];
+
+  /** Where a thing comes from: the stages that bring it in, or the start for what is in the game already. */
+  const origin = (name) => {
+    const item = list('items').find((i) => i.id === name), own = item || list('terminals').some((t) => t.id === name) || list('characters').some((c) => c.id === name && c.template !== undefined);
+    return !name || !own ? [begin] : stages.filter((s) => [...that('give', name), ...that('bring', name), ...that('place', name), ...that('bring', item?.carriedBy)].includes(s));
+  };
+  const add = (stage, words, after, thing) => {
+    const from = after ? [stageAt(after)].filter((s) => s) : origin(thing);
+    stageAt(stage)?.setters.push({ from, words: words + (from.length ? '' : after ? `, after stage ${after}, which isn't there` : `, but no stage brings in ${thing}`) });
+  };
+
+  for (const { entry } of stages) {
+    const when = entry.when ?? {}, many = Number(when.count) > 1 ? `${when.count} of ` : '';
+    const group = Number(list('characters').find((c) => c.id === when.killed)?.count) > 1;
+    if (when.arrives !== undefined) add(entry.stage, `The player arrives at ${when.arrives || 'a place'}`, when.after);
+    if (when.read !== undefined) add(entry.stage, `The player reads ${when.read || 'an item'}`, when.after, when.read);
+    if (when.has !== undefined) add(entry.stage, `The player has ${many}${when.has || 'an item'}`, when.after, when.has);
+    if (when.killed !== undefined) add(entry.stage, group ? `Everyone in ${when.killed} is dead` : `${when.killed || 'A character'} is dead`, when.after, when.killed);
+  }
+  for (const talk of list('conversations')) {
+    const after = (talk.if?.done ?? []).filter((n) => numberOfStage(n) !== null).sort((a, b) => a - b).at(-1);   // all of them are needed, so the last one counts
+    for (const choice of talk.choices ?? []) add(choice.stage, `The player says "${short(choice.player ?? '', 60)}" to ${talk.speaker || 'a character'}`, after, talk.speaker);
+  }
+  for (const terminal of list('terminals'))
+    for (const entry of terminal.entries ?? []) add(entry.stage, `The player picks "${short(entry.title ?? '', 60)}" on ${terminal.id || 'a terminal'}`, undefined, terminal.id);
+  for (const scene of list('scenes')) {
+    const from = [...(scene.start ? [begin] : []), ...that('startScene', scene.id)];
+    stageAt(scene.stage)?.setters.push({ from, words: `The scene ${scene.id ?? ''} ends` + (from.length ? '' : ', but nothing starts it') });
+  }
+  return [begin, ...stages];
+}
+
+/** Breaks a text into lines that fit. */
+function wrap(text, width, font) {
+  pen.font = font;
+  const fits = (t) => pen.measureText(t).width <= width, lines = [];
+  let line = '';
+  for (const word of text.split(/\s+/)) {
+    if (fits(`${line} ${word}`)) { line = line ? `${line} ${word}` : word; continue; }
+    if (line) lines.push(line);
+    for (line = word; !fits(line);) {   // a word that is wider than the box
+      let n = line.length - 1;
+      while (n > 1 && !fits(line.slice(0, n))) n--;
+      lines.push(line.slice(0, n));
+      line = line.slice(n);
+    }
+  }
+  return [...lines, line];
+}
+
+/** Draws one column of boxes from the start down. What sets a stage stands above its box, beside the arrow into it.
+    An arrow from a stage that isn't the one just above comes down (or up) a lane on the left. */
+function drawFlow() {
+  const nodes = flowOf(), stages = nodes.slice(1), frame = byId('flow-chart');
+  flowWidth = frame.clientWidth;
+
+  // the lanes: one for each stage with an arrow that passes other boxes, and the shortest nearest to the boxes
+  let at = 0;
+  nodes.forEach((node, i) => {
+    node.above = nodes[i - 1];
+    node.setters?.sort((a, b) => b.from.includes(node.above) - a.from.includes(node.above));
+    for (const setter of node.setters ?? []) setter.at = at++;
+    node.at = at++;
+  });
+  const lanes = [];
+  for (const node of nodes) {
+    const rows = stages.flatMap((s) => s.setters.filter((r) => node !== s.above && r.from.includes(node)));
+    if (rows.length) lanes.push({ node, rows, first: Math.min(node.at, rows[0].at), last: Math.max(node.at, rows.at(-1).at) });
+  }
+  const columns = [];
+  for (const lane of lanes.sort((a, b) => (a.last - a.first) - (b.last - b.first))) {
+    lane.column = columns.findIndex((others) => others.every((o) => o.last < lane.first || o.first > lane.last));
+    if (lane.column < 0) lane.column = columns.push([]) - 1;
+    columns[lane.column].push(lane);
+  }
+
+  const LINE = 19, left = 2 + columns.length * 14, width = Math.max(220, Math.min(640, flowWidth - 26 - left)), trunk = left + 18;
+  const family = getComputedStyle(document.body).fontFamily, plain = `14px ${family}`, bold = `600 14px ${family}`;
+  const lines = svg('g', { 'aria-hidden': 'true' }), boxes = svg('g');
+  const line = (d) => lines.append(svg('path', { d }));
+  const dot = (cx, cy) => lines.append(svg('circle', { cx, cy, r: 3 }));
+  const write = (texts, x, y, cls) => texts.map((t, i) => svg('text', { x, y: y + i * LINE, class: cls }, t));
+  const told = (node) => [node.title + (node.about || node.end ? ':' : ''), node.about, node.end].filter((t) => t).join(' ');
+  let y = 2;
+  for (const node of nodes) {
+    const setters = node.setters ?? [], direct = setters.some((r) => r.from.includes(node.above)), top = y;
+    if (node.above) y += 12;
+    for (const row of setters) {
+      const texts = wrap((row === setters[0] ? '' : 'Or: ') + row.words, width - 34, plain);
+      row.y = y + 10;
+      lines.append(...write(texts, trunk + 14, y + 15));
+      y += texts.length * LINE + 6;
+    }
+    if (setters.length) {
+      y += 12;
+      line(`M${trunk} ${direct ? top : setters[0].y}V${y - 6}`);
+      lines.append(svg('path', { class: 'head', d: `M${trunk - 5} ${y - 9}L${trunk + 5} ${y - 9}L${trunk} ${y - 1}Z` }));
+      for (const row of setters) if (row.from.some((n) => n !== node.above) || !row.from.length) dot(trunk, row.y);
+    }
+    const unset = node.setters && !setters.length ? 'Nothing here sets this stage yet.' : '';
+    const parts = [[node.title, 'title', bold], [node.about, null, plain], [node.end, null, plain], [unset, 'none', plain]].filter(([text]) => text)
+      .map(([text, cls, font]) => [wrap(text, width - 28, font), cls]);
+    const height = parts.reduce((sum, [texts]) => sum + texts.length * LINE, 0) + 16;
+    const inside = [svg('rect', { x: left, y, width, height, rx: node.path ? 8 : 20 })];
+    let down = y + 22;
+    for (const [texts, cls] of parts) { inside.push(...write(texts, left + 14, down, cls)); down += texts.length * LINE; }
+    boxes.append(node.path ? svg('a', { href: '#' + idOf(node.path), class: `${unset ? 'unset' : ''}${node.end ? ' end' : ''}`,
+      'aria-label': `${told(node)}${unset && ` ${unset}`} (go to its form)`, click: (e) => { e.preventDefault(); goTo(node.path); } }, inside)
+      : svg('g', null, inside));
+    node.y = y + height / 2;
+    y += height;
+  }
+  for (const { node, rows, column } of lanes) {
+    const x = left - 10 - column * 14, stops = [node.y, ...rows.map((r) => r.y)], high = Math.min(...stops), low = Math.max(...stops);
+    line(`M${x} ${high}V${low}M${left} ${node.y}H${x}${rows.map((r) => `M${x} ${r.y}H${trunk}`).join('')}`);
+    for (const stop of stops) if (stop > high && stop < low) dot(x, stop);
+  }
+
+  // A redraw keeps the focus and the place in the frame.
+  const focused = frame.contains(document.activeElement) && document.activeElement.getAttribute('href'), scrolled = frame.scrollLeft;
+  frame.replaceChildren(svg('svg', { width: left + width + 2, height: y + 2, role: 'group', 'aria-label': 'The stages' }, lines, boxes));
+  frame.scrollLeft = scrolled;
+  if (focused) frame.querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
+
+  byId('flow-list').replaceChildren(...nodes.map((node) => el('li', null, told(node),
+    !node.setters ? null : el('ul', null, node.setters.length
+      ? node.setters.map((r) => el('li', null, (r.from.length ? `From ${listOf(r.from.map((n) => n.path ? n.title : 'the start'), 'or')}: ` : '') + r.words))
+      : el('li', null, 'Nothing here sets this stage yet.')))));
+}
+
+// ---- opening and saving ----
+
+function say(...parts) {
+  byId('notice').replaceChildren(...parts.filter((p) => p));
+  byId('notice').hidden = parts.length === 0;
+}
+
+function start(model, name, comments) {
+  quest = model;
+  fileName = name;
+  hadComments = comments;
+  savedText = fileText(quest);
+  redraw();
+}
+
+/** Opens the bytes of a file, or says why it can't and leaves the forms as they are. */
+function openBytes(name, bytes) {
+  const found = checkBytes(bytes);
+  let model = null;
+  try { if (found.root && !found.problems.some((p) => p.id === 'version')) model = modelOf(found.root, 'file'); } catch (e) { if (!(e instanceof CantEdit)) throw e; }
+  if (!model) {
+    say(el('p', null, `${name} can't be opened here, because it holds something this page has no form for. Fix it in a text editor first, and then open it again:`),
+      el('ul', null, found.problems.map((p) => el('li', null, `Line ${p.line}: ${p.message}`))));
+    byId('notice').scrollIntoView({ block: 'center' });
+    return;
+  }
+  model.questFile = String(NAMES.version);
+  for (const name of ['plugin', 'quest']) model[name] ??= newEntry(name);
+  start(model, name, found.comments);
+  say(el('p', null, `${name} is open.` + (found.comments ? ' It has comments, and this page can\'t keep them: saving over the file removes them.' : '')));
+}
+
+const leaveIt = () => !isChanged() || confirm('Your changes are not saved. Go on without them?');
+
+async function save() {
+  update();
+  if (!hadComments) { await writeFile(); return; }
+  say(el('p', null, `${fileName} has comments, and this page can't keep them. If you save over the file, they are gone.`),
+    el('div', { class: 'tools' }, button('Save without the comments', null, () => { byId('save').focus(); writeFile(); }),
+      button('Don\'t save', null, () => { byId('save').focus(); say(); })));
+  byId('notice').scrollIntoView({ block: 'center' });
+  byId('notice').querySelector('button').focus();
+}
+
+async function writeFile() {
+  const text = last.text, plugin = quest.plugin?.file ?? '';
+  const name = fileName ?? (isPlainPlugin(plugin) ? plugin.slice(0, plugin.lastIndexOf('.')) : 'MyMod') + '.quest.json';
+  if (window.showSaveFilePicker) {
+    try {
+      const file = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Quest file', accept: { 'application/json': ['.json'] } }] });
+      const out = await file.createWritable();
+      await out.write(text);
+      await out.close();
+      saved(file.name, text, `${file.name} is saved`);
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') { say(el('p', null, 'Nothing was saved.')); return; }
+      // Any other reason: the browser doesn't allow its save dialog here, so the file goes to the downloads.
+    }
+  }
+  const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  saved(name, text, `${name} went to your browser's downloads. Move it to your mod's folder`);
+}
+
+function saved(name, text, how) {
+  fileName = name;
+  savedText = text;
+  hadComments = false;
+  const { problems } = checkText(text);
+  say(el('p', null, `${how}. ${mistakesIn(problems) ? `It still has ${countsOf(problems)}, so BuildKit won't build it yet.`
+    : 'Next, let BuildKit look up the game\'s records. Run this in the mod\'s folder, with the path of your game\'s Data folder:'}`),
+  mistakesIn(problems) ? null : el('p', null, el('code', null, `dotnet run -c Release --project Builder -- check "${name}" "<Data folder>"`)));
+  show();
+}
+
+for (const section of SECTIONS) {
+  const [title, help] = words('file', section.id);
+  byId('menu').append(el('li', null, el('a', { class: 'edge ' + section.hue, href: '#' + section.id }, title, el('span', { id: section.id + '-count' }))));
+  byId('forms').append(el('section', { id: section.id, class: 'cat ' + section.hue }, el('h2', null, title), el('p', null, help), el('div', { id: section.id + '-body' })));
+}
+byId('menu').append(el('li', null, el('a', { class: 'edge h0', href: '#problems' }, 'What to fix', el('span', { id: 'problems-count' }))),
+  el('li', null, el('a', { class: 'edge h260', href: '#flow' }, 'How the quest moves on')),
+  el('li', null, el('a', { class: 'edge h215', href: '#preview' }, 'The quest file')));
+
+byId('open').addEventListener('click', () => { update(); if (leaveIt()) byId('file').click(); });
+byId('file').addEventListener('change', async () => {
+  const file = byId('file').files[0];
+  if (!file) return;
+  try { openBytes(file.name, await file.arrayBuffer()); } catch (e) { say(el('p', null, `${file.name} can't be read: ${e.message}`)); }
+  byId('file').value = '';
+});
+byId('new').addEventListener('click', () => { update(); if (leaveIt()) { start(newQuest(), null, false); say(); } });
+byId('save').addEventListener('click', save);
+window.addEventListener('beforeunload', (e) => { update(false); if (isChanged()) e.preventDefault(); });
+start(newQuest(), null, false);
+new ResizeObserver(() => { if (byId('flow-chart').clientWidth !== flowWidth) drawFlow(); }).observe(byId('flow-chart'));
+</script>
+<script>
+/* Menu highlight (2026-11-29)
+   Lights the menu link of the section in view. It is the same script on every Richard Presents page. Link it
+   with <script src> at the end of <body>. Don't paste it inline: a Content Security Policy that blocks inline
+   script, as every kit-built site's does, stops a pasted copy from running. It has no dependencies and changes
+   nothing but the links' "active" class and aria-current.
+
+   Settings, as attributes on the menu element (all optional):
+     data-spy="a.sec"      which links inside the menu take part (default: every a[href^="#"]). A page can use
+                           a.sec so the indented card links never light up.
+     data-spy-line="100"   how far from the top of the window, in px, a section's top must reach to count as
+                           "in view" (default 100). Keep it larger than the sections' scroll-margin-top, so a
+                           menu click always lights the section it jumped to.
+   The menu element is the first element with a data-spy attribute, or else the first .toc.
+
+   window.houseSpy.refresh() asks for a fresh check. The script already rechecks after scrolling, resizing,
+   an address-bar change, any change in the page's size (a search that hides rows or sections, a fold that
+   opens, a chart that draws) and any change to a section's hidden, class or style attribute, so a page
+   rarely needs it. */
+(function () {
+  'use strict';
+  // At the end of <body> it starts at once; anywhere earlier it waits for the page to be parsed.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  function start() {
+    var menu = document.querySelector('[data-spy]') || document.querySelector('.toc');
+    if (!menu) return;
+    var sel = menu.getAttribute('data-spy') || 'a[href^="#"]';
+    var line = parseFloat(menu.getAttribute('data-spy-line'));
+    if (!(line >= 0)) line = 100;
+    var found;
+    try { found = [].slice.call(menu.querySelectorAll(sel)); } catch (err) { return; }   // a bad selector turns it off, quietly
+
+    function byId(raw) {   // an id as written, or as the address bar percent-encodes it
+      var el = document.getElementById(raw);
+      if (!el) { try { el = document.getElementById(decodeURIComponent(raw)); } catch (err) { el = null; } }
+      return el;
+    }
+    var pairs = [], targets = [];   // pairs: each taking-part link and its section; targets: the sections, in page order
+    found.forEach(function (a) {
+      var href = a.getAttribute('href') || '';
+      if (href.charAt(0) !== '#' || href.length < 2) return;
+      var t = byId(href.slice(1));
+      if (!t) return;
+      pairs.push({ a: a, t: t });
+      if (targets.indexOf(t) < 0) targets.push(t);
+    });
+    if (!targets.length) return;
+    targets.sort(function (x, y) { return x.compareDocumentPosition(y) & 4 ? -1 : 1; });   // 4 = y follows x
+
+    // A section a search or filter has hidden (display: none, on itself or a parent) has no boxes; it is never lit.
+    function shown(t) { return t.getClientRects().length > 0; }
+
+    // The section the address bar points at (a menu click, Back/Forward or a shared link sets it), if it is on screen.
+    // The hash may name the section itself or anything inside it.
+    function hashSection(vis) {
+      var el = location.hash.length > 1 ? byId(location.hash.slice(1)) : null;
+      while (el && vis.indexOf(el) < 0) el = el.parentElement;
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      return r.top < window.innerHeight && r.bottom > 0 ? el : null;
+    }
+
+    var current, queued = false;   // current starts undefined, so the first check always sets the links
+    function update() {
+      queued = false;
+      var vis = targets.filter(shown), cur = null;
+      if (vis.length) {
+        cur = vis[0];
+        for (var i = 0; i < vis.length; i++) { if (vis[i].getBoundingClientRect().top <= line) cur = vis[i]; }
+        // At the very bottom the sections near the end can't reach the line: light the one the reader jumped to if it
+        // is on screen, else the last one. Not when the whole page fits.
+        var h = document.documentElement.scrollHeight;
+        var bottom = h > window.innerHeight && Math.ceil(window.innerHeight + window.scrollY) >= h - 4;
+        if (bottom) {
+          // only a jump to a section after the one at the line counts; an old jump the reader scrolled past doesn't
+          var jumped = hashSection(vis);
+          cur = jumped && vis.indexOf(jumped) > vis.indexOf(cur) ? jumped : vis[vis.length - 1];
+        }
+      }
+      if (cur === current) return;
+      current = cur;
+      pairs.forEach(function (p) {
+        var on = p.t === cur;
+        p.a.classList.toggle('active', on);
+        if (on) p.a.setAttribute('aria-current', 'location'); else p.a.removeAttribute('aria-current');
+      });
+    }
+    function queue() { if (!queued) { queued = true; requestAnimationFrame(update); } }
+
+    window.addEventListener('hashchange', queue);
+    window.addEventListener('scroll', queue, { passive: true });
+    window.addEventListener('resize', queue);
+    window.addEventListener('load', queue);
+    if ('ResizeObserver' in window) new ResizeObserver(queue).observe(document.body);
+    if ('MutationObserver' in window) {
+      var mo = new MutationObserver(queue);
+      targets.forEach(function (t) { mo.observe(t, { attributes: true, attributeFilter: ['hidden', 'class', 'style'] }); });
+    }
+    window.houseSpy = { refresh: queue };
+    update();
+  }
+})();
+</script>
+<script>
+/* Hide menu (2026-12-09)
+   Lets the reader hide the left menu so the page gets the whole width, which helps wide tables. It adds a
+   "Hide menu" button at the top of the menu (.toc) and, while the menu is hidden, a "Show menu" button at the
+   top of <main>. Any other element on the page with a data-menu-toggle attribute also toggles it and shows
+   "Hide menu" or "Show menu" to match. The choice is remembered in localStorage when the browser allows it, and
+   the page works the same without it. Pages whose menu carries the same data-menu-key="name" share one choice, so
+   hiding the menu lasts across a whole site; a menu without the attribute has a choice of its own (a folder's
+   address and its index.html share it).
+   At 860px and below the menu is a row of chips above the page, so the buttons are not shown there.
+
+   Link it with <script src> at the end of <body>, after spy.js. Don't paste it inline: a Content Security Policy
+   that blocks inline script, as every kit-built site's does, stops a pasted copy from running. It needs the
+   "Hide menu" block of house.css.
+   window.houseMenu.hide(), .show() and .toggle() let a page's own script change it. */
+(function () {
+  'use strict';
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  function start() {
+    var root = document.documentElement;
+    var toc = document.querySelector('.layout > .toc') || document.querySelector('.toc');
+    var main = document.querySelector('main');
+    if (!toc || !main || window.houseMenu) return;
+    var key = 'house-nomenu:' + (toc.getAttribute('data-menu-key') || location.pathname.replace(/\/index\.html$/, '/'));
+    var hideBtn = button('Hide menu', 'menu-toggle');
+    var showBtn = button('Show menu', 'menu-show');
+    toc.insertBefore(hideBtn, toc.firstChild);
+    main.insertBefore(showBtn, main.firstChild);
+    var extra = [].slice.call(document.querySelectorAll('[data-menu-toggle]'));
+    extra.forEach(function (b) { b.addEventListener('click', toggle); });
+
+    function button(text, cls) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = cls;
+      b.textContent = text;
+      b.addEventListener('click', function () { toggle(); (root.classList.contains('nomenu') ? showBtn : hideBtn).focus(); });
+      return b;
+    }
+    function apply(off) {
+      root.classList.toggle('nomenu', off);
+      extra.forEach(function (b) {
+        b.textContent = off ? 'Show menu' : 'Hide menu';
+        b.setAttribute('aria-pressed', off ? 'true' : 'false');
+      });
+      if (window.houseSpy && window.houseSpy.refresh) window.houseSpy.refresh();
+    }
+    function set(off) {
+      apply(off);
+      try { localStorage.setItem(key, off ? '1' : '0'); } catch (err) { /* storage blocked: the choice lasts until the page is closed */ }
+    }
+    function toggle() { set(!root.classList.contains('nomenu')); }
+
+    function saved() {
+      try { return localStorage.getItem(key); } catch (err) { return null; }
+    }
+    apply(saved() === '1');
+    // Back and Forward can bring back a page as the reader left it, from before a choice made on a later page
+    window.addEventListener('pageshow', function (e) { if (e.persisted && saved() !== null) apply(saved() === '1'); });
+    window.houseMenu = { hide: function () { set(true); }, show: function () { set(false); }, toggle: toggle };
+  }
+})();
+</script>
+</body>
+</html>
