@@ -17,25 +17,32 @@ Only the files your builder points it at:
 - a localized plugin's string tables, in the `Strings` folder or the `.ba2` archives beside it;
 - the donor plugin you pass to `RecordCopy`;
 - the ID lock file you pass to `IdLock.Apply`;
-- plugins you open with `GameData.OpenPlugin`, such as the one you just wrote.
+- plugins you open with `GameData.OpenPlugin`, such as the one you just wrote;
+- the quest file you name in a `QuestFile` command, and the scripts an earlier build made for it.
 
 ## What it writes
 
 - the plugin (and, for a localized plugin, its `Strings` files) in the output folder you pass to `PluginWriter.Write`,
   first in a temporary folder there, which it deletes;
-- the ID lock file you pass to `IdLock.Apply`, when a record is added.
+- the ID lock file you pass to `IdLock.Apply`, when a record is added;
+- with a quest file, `ids.lock.json` beside it and the Papyrus sources in the script source folder you name. It deletes
+  a source it made for that quest when the quest no longer needs it, and never writes over a script it didn't make;
+- with the `page` command, `quest-file.html` in the folder you name (or the current one). The page runs in your browser,
+  makes no network connections, and saves a quest file only when you tell it to. Your browser remembers whether you hid
+  the page's menu, nothing else.
 
 It prints progress lines to the console.
 
 ## Other programs it starts
 
 When the optional `sf-mod-check` program is found (README, "The gap check"), BuildKit runs it on your computer, with the
-path of the plugin just written, your output folder, your Data folder and any extra folders of masters. Nothing else is started.
+path of the plugin just written, your output folder, your Data folder and any extra folders of masters. The `page` command
+opens the page it wrote in your default browser. Nothing else is started.
 
 ## Personal data
 
 BuildKit handles none. The only personal detail that can end up in a plugin is the author name and description your
-builder passes to `Plugin.New`; those go into the plugin's header, as in any plugin.
+builder passes to `Plugin.New` or your quest file names; those go into the plugin's header, as in any plugin.
 
 ## Downloading the package
 

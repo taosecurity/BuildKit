@@ -448,8 +448,9 @@ internal sealed partial class QuestFileReader
         var stem = Path.GetFileNameWithoutExtension(file);
         if (!SameName(Path.GetExtension(file), ".esm")) Add(line, at, "pluginEsm", file, stem);
         else if (stem.Contains(' ')) Add(line, at, "pluginSpace", file, stem.Replace(" ", "") + ".esm");
-        else if (QuestFileRules.OfficialEndings.Any(o => SameName(o, stem)) || OfficialCreation().IsMatch(stem)) Add(line, at, "pluginGame", file);
-        else if (QuestFileRules.OfficialEndings.FirstOrDefault(o => stem.EndsWith(o, StringComparison.OrdinalIgnoreCase)) is { } official)
+        else if (QuestFileRules.OfficialEndings.Any(o => SameName(o, stem)) || OfficialCreation().Match(stem) is { Success: true, Index: 0 }) Add(line, at, "pluginGame", file);
+        else if ((QuestFileRules.OfficialEndings.FirstOrDefault(o => stem.EndsWith(o, StringComparison.OrdinalIgnoreCase))
+            ?? OfficialCreation().Match(stem).Value) is { Length: > 0 } official)
             Add(line, at, "pluginEnding", file, official, stem);
         else if (stem.StartsWith(QuestFileRules.BlueprintStart, StringComparison.OrdinalIgnoreCase)) Add(line, at, "pluginBlueprint", file);
     }
@@ -540,7 +541,7 @@ internal sealed partial class QuestFileReader
     internal static partial Regex AliasPattern();
 
     // The game's own Creations are named SFBGS001.esm and so on.
-    [GeneratedRegex(@"^SFBGS[0-9A-F]{3}\z", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"SFBGS[0-9A-F]{3}\z", RegexOptions.IgnoreCase)]
     private static partial Regex OfficialCreation();
 }
 

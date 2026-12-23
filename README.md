@@ -205,8 +205,10 @@ are allowed (the page drops comments when it saves, and says so first):
 - **Names in texts.** `<Alias=Clerk>` in the quest's name, a stage's `log`, an objective, a conversation or a scene shows
   the name of that character, item or place in the game (of a group, `<Alias=Thief01>`). It has not been played yet.
   Items, terminals and messages can't have it, and `check` says so.
-- **A terminal** that a stage places is taken away when the quest ends, except the one whose entry just ended it. An
-  ending stage can't place one.
+- **A terminal** that a stage places is taken away when the quest ends. One with an entry that sets the ending stage
+  stays, because the player may still be using it; its entries then set no more stages. An ending stage can't place one.
+- **A message** in a stage that ends the quest, gives an item or pays credits comes last, after 3 seconds, because the
+  game's own notices would hide it.
 - **Your own script** goes in `scripts`: `{ "name": "MYM:MyScript", "on": "quest", "properties": { "Reward": { "int": 5 } } }`.
   `on` is `quest`, `Player`, or the `id` of a character, item or place (a script on a place extends `LocationAlias`,
   one on a character or an item `ReferenceAlias`). With a script of yours on the quest and no `when` or `do` in any stage,
@@ -250,7 +252,7 @@ with code 3", because it compiled the old script first. Run it again, and it com
 
 Without sf-mod-build, compile the sources with the Creation Kit's compiler and ship the `.pex` files in `Scripts`
 under the same folders, then run `build` again. `build` keeps your FormIDs in `ids.lock.json` beside the quest file:
-commit it with the file. When you delete an entry, `build` stops and lists its records; put it back, or add
+commit it with the file, and give each quest file a folder of its own. When you delete an entry, `build` stops and lists its records; put it back, or add
 `--forget-removed` to give up their FormIDs. It never writes over a script it didn't make.
 
 To test a light plugin's quest from the console, use its number, not its name (see "Quests" below). Version 1 of the

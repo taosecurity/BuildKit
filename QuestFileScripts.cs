@@ -20,7 +20,7 @@ internal sealed class QuestFileScripts
 {
     /// <summary>In every source BuildKit makes, the terminals' fragments too.</summary>
     internal const string Marker = "Made by BuildKit";
-    /// <summary>Seconds before the messages of an ending stage, so the pickup notices are gone (as played).</summary>
+    /// <summary>Seconds before a message, so the pickup notices are gone (as played in an ending stage).</summary>
     const string MessageDelay = "3.0";
     /// <summary>Brought characters stand 4 m apart (as played) in rows of five, the first row 12 m ahead of the player.</summary>
     const int RowOf = 5;
@@ -179,16 +179,25 @@ internal sealed class QuestFileScripts
             Line(1, "; From here nothing sets another stage.");
             Line(1, "QuestOver = true");
         }
-        foreach (var action in stage.Do) Act(action, mark, ends);
+        // The notices of an ending, an item or credits would hide a message that comes at once.
+        var wait = ends || stage.Do.Any(a => a.Kind is "give" or "pay");
+        var late = stage.Do.Where(a => wait && a.Kind == "message").ToList();
+        foreach (var action in stage.Do.Where(a => !wait || a.Kind != "message")) Act(action, mark);
         // The fights come last: each waits until its character is in the world.
         foreach (var bring in stage.Do.Where(a => a.Fight))
             foreach (var alias in AliasesOf(bring.Name!)) Line(1, $"Fight({alias})");
         if (ends) End(stage, mark);
+        if (late.Count > 0)
+        {
+            Line(1, "; The pickup notices would hide a message that comes at once.");
+            Line(1, $"Utility.Wait({MessageDelay})");
+            foreach (var message in late) Act(message, mark);
+        }
         Line("EndFunction");
         Line();
     }
 
-    void Act(QuestFileAction action, string mark, bool ends)
+    void Act(QuestFileAction action, string mark)
     {
         switch (action.Kind)
         {
@@ -198,7 +207,6 @@ internal sealed class QuestFileScripts
                 Line(1, $"player.AddItem(Game.GetCredits(), {N(action.Number)})");
                 Line(1, $"Log(\"{mark}{N(action.Number)} credits paid\")");
                 break;
-            case "message" when ends: break;   // End shows it
             case "message": Line(1, $"{Record("Message", action.Name!)}.Show()"); break;
             case "startScene":
                 Line(1, $"{Record("Scene", action.Name!)}.Start()");
@@ -246,7 +254,7 @@ internal sealed class QuestFileScripts
 
     void End(QuestFileStage stage, string mark)
     {
-        // The terminal whose entry sets this stage stays: the player is still using it.
+        // A terminal with an entry that sets this stage stays: the player may still be using it.
         foreach (var id in file.Stages.SelectMany(s => s.Do).Where(a => a.Kind == "place").Select(a => a.Name!).Distinct())
         {
             if (file.Terminals.First(t => t.Id == id).Entries.Any(e => e.Stage == stage.Stage)) continue;
@@ -259,11 +267,6 @@ internal sealed class QuestFileScripts
         foreach (var item in questItems) Line(1, $"{Alias(item.Id)}.Clear()");
         Line(1, "Stop()");
         Line(1, $"Log(\"{mark}the quest {(stage.End == StageEnd.CompleteQuest ? "is complete" : "failed")} and stopped\")");
-        var messages = stage.Do.Where(a => a.Kind == "message").ToList();
-        if (messages.Count == 0) return;
-        Line(1, "; The pickup notices would hide a message that comes at once.");
-        Line(1, $"Utility.Wait({MessageDelay})");
-        foreach (var message in messages) Line(1, $"{Record("Message", message.Name!)}.Show()");
     }
 
     void RemovePlaced(string placed)

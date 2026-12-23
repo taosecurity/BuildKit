@@ -309,7 +309,7 @@ internal static class QuestFileRules
         ["notUnique"] = new("\"{0}\" is not a unique character, so the game can't tell which one you mean", "use a character there is only one of, or make a new one with \"template\""),
         ["cantDie"] = new("the game keeps \"{0}\" from dying (its Essential flag), so this stage would never be set", "use another character, or make a new one with \"template\""),
         ["refused"] = new("{0}", "change this entry"),
-        ["removed"] = new("{0} has records that this file no longer makes: {1}", "put the entries back under their old names, or build with --forget-removed to give up their FormIDs"),
+        ["removed"] = new("{0} has records that this file no longer makes: {1}", "put the entries back under their old names, or build with --forget-removed to give up their FormIDs. If they belong to another quest file in this folder, don't: give each quest file a folder of its own"),
     };
 
     /// <summary>The messages that don't stop a build.</summary>

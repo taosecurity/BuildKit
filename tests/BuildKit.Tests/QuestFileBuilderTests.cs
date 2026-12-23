@@ -45,6 +45,7 @@ public class QuestFileBuilderTests
         foreach (var type in new[] { "MapMarkerRefType", "BossRefType" }) mod.LocationReferenceTypes.AddNew(type);
         mod.Locations.AddNew("CityNewAtlantisLocation");
         mod.MiscItems.AddNew("InorgCommonIron");
+        mod.LeveledItems.AddNew("QB_List");
         using var game = new GameData(dir);
         PluginWriter.Write(mod, dir, game, Fixtures.NoGapCheck);
     }
@@ -281,6 +282,15 @@ public class QuestFileBuilderTests
         Assert.Equal([option.FormKey], ((GameplayOptionsGroupLeaf)group.Options!).GameplayOptions.Select(o => o.FormKey));
     }
 
+    // Nothing fills a tag in an option's text, so the quest's name can't be in it.
+    [Fact]
+    public void TheDebugOptionIsNamedAfterItsGroup()
+    {
+        using var bench = new Bench();
+        var mod = bench.Read(Edit(QuestFileTests.Example, "\"name\": \"The Lost Parcel\", \"type\"", "\"name\": \"A Favor for <Alias=Clerk>\", \"type\""));
+        Assert.StartsWith("Shows The Lost Parcel's log lines on screen. ", mod.GameplayOptions.Single().Description!.String);
+    }
+
     [Fact]
     public void WithoutADebugOptionThereAreNoOptionRecords()
     {
@@ -391,7 +401,8 @@ public class QuestFileBuilderTests
         var (mod, problems) = bench.Make(without);
         Assert.Null(mod);
         Assert.Equal(["LostParcel.quest.json(1): ids.lock.json has records that this file no longer makes: MYM_Msg_Done. " +
-            "Fix: put the entries back under their old names, or build with --forget-removed to give up their FormIDs."], problems);
+            "Fix: put the entries back under their old names, or build with --forget-removed to give up their FormIDs. " +
+            "If they belong to another quest file in this folder, don't: give each quest file a folder of its own."], problems);
         Assert.Equal(locked, File.ReadAllText(bench.LockPath));
 
         (mod, problems) = bench.Make(without, forgetRemoved: true);
@@ -426,6 +437,9 @@ public class QuestFileBuilderTests
     [InlineData("something to have that is no item",
         new[] { "\"when\": { \"read\": \"Note\", \"after\": 10 }", "\"when\": { \"has\": \"LocTypeDungeon\", \"count\": 5 }" },
         "(26): stage 20, \"has\": \"LocTypeDungeon\" is a record of the type Keyword, and this needs an item. Fix: use the EditorID of an item.")]
+    [InlineData("a leveled list to have, which the player never holds",
+        new[] { "\"when\": { \"read\": \"Note\", \"after\": 10 }", "\"when\": { \"has\": \"QB_List\" }" },
+        "(26): stage 20, \"has\": \"QB_List\" is a record of the type LeveledItem, and this needs an item. Fix: use the EditorID of an item.")]
     [InlineData("a death the game doesn't allow",
         new[] { "\"gameCharacter\": \"UC_NA_AlaraKatrango\"", "\"gameCharacter\": \"QB_Boss\"", "\"when\": { \"killed\": \"Thief\"", "\"when\": { \"killed\": \"Clerk\"" },
         "(28): stage 40, \"killed\": the game keeps \"QB_Boss\" from dying (its Essential flag), so this stage would never be set. Fix: use another character, or make a new one with \"template\".")]

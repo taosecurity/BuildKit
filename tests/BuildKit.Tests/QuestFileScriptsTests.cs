@@ -264,6 +264,24 @@ public class QuestFileScriptsTests
         Assert.Contains("ElseIf (akSender == Given_Note || akSender == Alias_Note.GetRef()) && GetStageDone(10) && !GetStageDone(20)", Body(source, "Event ObjectReference.OnRead("));
     }
 
+    // As in an ending stage: the notice of what the player gets would hide a message that comes at once.
+    [Theory]
+    [InlineData("{ \"message\": \"Msg_Done\" }, { \"pay\": 100 }")]
+    [InlineData("{ \"message\": \"Msg_Done\" }, { \"give\": \"Note\" }")]
+    public void AMessageComesAfterThePickupNotices(string actions)
+    {
+        var body = Body(SourcesOf(Edit(QuestFileTests.Example, "{ \"bring\": \"Thief\", \"fight\": true }", "{ \"bring\": \"Thief\", \"fight\": true }, " + actions))[QuestSource], "Function Stage30(");
+        Assert.Equal(["Fight(Alias_Thief02)", "; The pickup notices would hide a message that comes at once.", "Utility.Wait(3.0)", "Record_Msg_Done.Show()"], body.TakeLast(4));
+        Assert.Single(body, l => l.EndsWith(".Show()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheSameActionTwiceIsDoneTwice()
+    {
+        var body = Body(SourcesOf(Edit(QuestFileTests.Example, "{ \"pay\": 100 }", "{ \"pay\": 100 }, { \"pay\": 100 }"))[QuestSource], "Function Stage50(");
+        Assert.Equal(2, body.Count(l => l == "player.AddItem(Game.GetCredits(), 100)"));
+    }
+
     /// <summary>The example, with a stage 45 that a conversation sets and that ends the quest too.</summary>
     static readonly string TwoEndings = Edit(QuestFileTests.Example,
         "\"goodbye\": true }", "\"stage\": 45 }", "    { \"stage\": 50,", "    { \"stage\": 45, \"end\": \"fail\" },\n    { \"stage\": 50,");
@@ -415,7 +433,9 @@ public class QuestFileScriptsTests
         Assert.Equal([2], fragments.Fragments.Select(f => (int)f.FragmentIndex));
         var source = Assert.Single(mod.Sources(), s => s.Key.StartsWith("Fragments/", StringComparison.Ordinal));
         Assert.Equal(fragments.Script.Name.Replace(':', '/') + ".psc", source.Key);
-        Assert.Contains("Debug.Trace(\"[MYM] terminal Records: entry 2 picked, setting stage 50\")\r\nOwnerQuest.SetStage(50)\r\n", source.Value);
+        // the terminal may still be there when the quest is over, and SetStage would start a stopped quest again
+        Assert.Contains("If OwnerQuest.IsRunning()\r\nDebug.Trace(\"[MYM] terminal Records: entry 2 picked, setting stage 50\")\r\nOwnerQuest.SetStage(50)\r\n" +
+            "Else\r\nDebug.Trace(\"[MYM] terminal Records: entry 2 picked, but the quest isn't running\")\r\nEndIf\r\n;END CODE", source.Value);
     }
 
     [Fact]
@@ -538,7 +558,8 @@ public class QuestFileScriptsTests
         var without = Edit(QuestFileTests.Example, ", { \"message\": \"Msg_Done\" }", "", "{ \"id\": \"Msg_Done\", \"text\": \"The Lost Parcel: done.\", \"seconds\": 4 }", "");
         var (code, output, _) = mod.Build(without);
         Assert.Equal(1, code);
-        Assert.Contains("ids.lock.json has records that this file no longer makes: MYM_Msg_Done.", output);
+        Assert.Contains("ids.lock.json has records that this file no longer makes: MYM_Msg_Done. Fix: put the entries back under their old names, " +
+            "or build with --forget-removed to give up their FormIDs. If they belong to another quest file in this folder, don't: give each quest file a folder of its own.", output);
         Assert.EndsWith("\nFAILED: 1 mistake, 0 warnings, so nothing was written.\n", output);
         Assert.Equal(plugin, File.ReadAllBytes(mod.PluginPath));
         Assert.Equal(sources, mod.Sources());

@@ -200,6 +200,9 @@ public class QuestFileReaderTests
     [InlineData("a name that ends in the game's",
         new[] { "\"LostParcel.esm\"", "\"LostParcel-ShatteredSpace.esm\"" },
         "(3): \"plugin\", \"file\": \"LostParcel-ShatteredSpace.esm\" ends in the name of the game's plugin ShatteredSpace, and Starfield doesn't load such plugins. Fix: name it LostParcel-ShatteredSpaceAddon.esm.")]
+    [InlineData("a name that ends in a Creation's",
+        new[] { "\"LostParcel.esm\"", "\"LostParcel-sfbgs003.esm\"" },
+        "(3): \"plugin\", \"file\": \"LostParcel-sfbgs003.esm\" ends in the name of the game's plugin sfbgs003, and Starfield doesn't load such plugins. Fix: name it LostParcel-sfbgs003Addon.esm.")]
     [InlineData("a BlueprintShips name",
         new[] { "\"LostParcel.esm\"", "\"BlueprintShips-LostParcel.esm\"" },
         "(3): \"plugin\", \"file\": \"BlueprintShips-LostParcel.esm\" starts with BlueprintShips-, and Starfield doesn't load such plugins. Fix: pick another name.")]

@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-iIL7i/Q2z956FIB7beBRpwr/daHBGKCb8QAAw9kapmc=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JxqqNzBLA3Eta6Xcve6VMLT2LI12QQvWJvrzKzYwk0w=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest file for BuildKit</title>
 <style>
@@ -261,7 +261,7 @@ html.nomenu .menu-show { display: inline-block; }
 "notUnique": {"what":"\"{0}\" is not a unique character, so the game can't tell which one you mean","fix":"use a character there is only one of, or make a new one with \"template\""},
 "cantDie": {"what":"the game keeps \"{0}\" from dying (its Essential flag), so this stage would never be set","fix":"use another character, or make a new one with \"template\""},
 "refused": {"what":"{0}","fix":"change this entry"},
-"removed": {"what":"{0} has records that this file no longer makes: {1}","fix":"put the entries back under their old names, or build with --forget-removed to give up their FormIDs"}
+"removed": {"what":"{0} has records that this file no longer makes: {1}","fix":"put the entries back under their old names, or build with --forget-removed to give up their FormIDs. If they belong to another quest file in this folder, don't: give each quest file a folder of its own"}
 },
 "warnings": ["sceneNotStarted","noEnding","notGiven","notBrought","notPlaced","notSet"],
 "kinds": {
@@ -826,10 +826,11 @@ class Checker {
   checkPluginName({ line, path, text }) {
     const at = '"plugin", "file"';
     const stem = text.slice(0, text.lastIndexOf('.')), upper = stem.toUpperCase();
-    const ending = NAMES.officialEndings.find((o) => upper.endsWith(o.toUpperCase()));
+    const creation = /SFBGS[0-9A-F]{3}$/i.exec(stem);
+    const ending = NAMES.officialEndings.find((o) => upper.endsWith(o.toUpperCase())) ?? creation?.[0];
     if (!/\.esm$/i.test(text)) this.add(line, at, 'pluginEsm', path, text, stem);
     else if (stem.includes(' ')) this.add(line, at, 'pluginSpace', path, text, stem.replaceAll(' ', '') + '.esm');
-    else if (NAMES.officialEndings.some((o) => sameName(o, stem)) || /^SFBGS[0-9A-F]{3}$/i.test(stem)) this.add(line, at, 'pluginGame', path, text);
+    else if (NAMES.officialEndings.some((o) => sameName(o, stem)) || creation?.index === 0) this.add(line, at, 'pluginGame', path, text);
     else if (ending) this.add(line, at, 'pluginEnding', path, text, ending, stem);
     else if (upper.startsWith(NAMES.blueprintStart.toUpperCase())) this.add(line, at, 'pluginBlueprint', path, text);
   }

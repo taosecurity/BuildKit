@@ -133,7 +133,7 @@ internal sealed partial class QuestFileBuilder
         foreach (var scene in file.Scenes) MakeScene(quest, scene);
         if (file.DebugGroup != null)
         {
-            var debug = GameplayOptions.Debug(mod, file.Prefix + QuestFileRules.DebugOption, $"{file.QuestName}'s log lines on screen");
+            var debug = GameplayOptions.Debug(mod, file.Prefix + QuestFileRules.DebugOption, $"{file.DebugGroup}'s log lines on screen");
             records[QuestFileRules.DebugOption] = debug.FormKey;
             GameplayOptions.Group(mod, file.Prefix + QuestFileRules.OptionGroup, file.DebugGroup, [debug]);
         }
@@ -159,7 +159,7 @@ internal sealed partial class QuestFileBuilder
     }
 
     /// <summary>The scripts of the terminal entries that set a stage. The ID lock replaces the records it moves, so the
-    /// terminals and the quest are looked up again.</summary>
+    /// terminals and the quest are looked up again. A terminal can outlast the quest, and SetStage starts a quest that is stopped.</summary>
     void LinkTerminals()
     {
         var quest = mod.Quests.Single();
@@ -168,9 +168,15 @@ internal sealed partial class QuestFileBuilder
             var fragments = Terminals.Fragments(mod, mod.Terminals.Single(t => t.EditorID == file.Prefix + terminal.Id), quest);
             foreach (var (entry, number) in terminal.Entries.Select((e, i) => (e, (ushort)(i + 1))))
                 if (entry.Stage is { } stage)
-                    fragments.Line(number, string.Create(CultureInfo.InvariantCulture,
-                            $"Debug.Trace(\"{QuestFileScripts.LogMark(file)} terminal {terminal.Id}: entry {number} picked, setting stage {stage}\")"))
-                        .SetStage(number, stage);
+                {
+                    var picked = string.Create(CultureInfo.InvariantCulture, $"{QuestFileScripts.LogMark(file)} terminal {terminal.Id}: entry {number} picked");
+                    fragments.Line(number, "If OwnerQuest.IsRunning()")
+                        .Line(number, string.Create(CultureInfo.InvariantCulture, $"Debug.Trace(\"{picked}, setting stage {stage}\")"))
+                        .SetStage(number, stage)
+                        .Line(number, "Else")
+                        .Line(number, $"Debug.Trace(\"{picked}, but the quest isn't running\")")
+                        .Line(number, "EndIf");
+                }
             fragments.Apply();
             sources.Add(new(fragments.SourcePath, fragments.Source()));
         }
@@ -264,7 +270,10 @@ internal sealed partial class QuestFileBuilder
         if (stage.When is not { } when) return;
         var at = Field(string.Create(CultureInfo.InvariantCulture, $"stage {stage.Stage}"), when.Kind);
         if (when.Kind == "arrives") Find<ILocationGetter>(when.Line, at, when.Name, "a location");
-        else if (when.Kind == "has" && file.Items.All(i => i.Id != when.Name)) Find<IItemGetter>(when.Line, at, when.Name, "an item");
+        else if (when.Kind == "has" && file.Items.All(i => i.Id != when.Name)
+            // Mutagen counts leveled lists as items, but the player only ever holds what a list gives.
+            && Find<IItemGetter>(when.Line, at, when.Name, "an item") is ILeveledItemGetter list)
+            Add(when.Line, at, "gameKind", when.Name, list.Registration.Name, "an item");
     }
 
     /// <summary>What an objective points at: every character of a group, an item, or a place's marker.</summary>
