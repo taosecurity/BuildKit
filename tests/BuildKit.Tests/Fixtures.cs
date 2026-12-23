@@ -6,6 +6,11 @@ using Noggog;
 
 namespace BuildKit.Tests;
 
+/// <summary>Tests that redirect the console or the gap check's variables. They run by themselves: every other test that writes a
+/// plugin prints to the same console, and its lines would end up in what these tests read.</summary>
+[Xunit.CollectionDefinition("GapCheckEnv", DisableParallelization = true)]
+public sealed class GapCheckEnv;
+
 public sealed class TempDir : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("buildkit-test-").FullName;

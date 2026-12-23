@@ -51,6 +51,16 @@
     <None Include="README.md;LICENSE;PRIVACY.md;AGENTS.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!-- The guided page of the quest file, which its "page" command writes. -->
+  <ItemGroup>
+    <EmbeddedResource Include="quest-page\*.html" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The tests compare the page with the rules, which are internal. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="BuildKit.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Remove="SelfTest\**;tests\**" />
     <None Remove="SelfTest\**;tests\**" />
