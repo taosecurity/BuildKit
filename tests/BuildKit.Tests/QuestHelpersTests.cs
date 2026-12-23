@@ -582,6 +582,25 @@ public class QuestHelpersTests
         return (mod, q, loc.FormKey, placed.FormKey, kw.FormKey, misc.FormKey);
     }
 
+    [Fact]
+    public void ACreatedQuestItemHasTheVanillaFlags()
+    {
+        // 80004 (made by the quest, quest item) is what most slates and notes that vanilla quests create have, such as
+        // City_NewAtlantis_Z_ReliableCare (11378F) ResearchNotes; optional adds 2. Without questItem the flag stays off.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var (mod, q, _, _, _, misc) = AliasSample();
+        var box = q.Aliases!.OfType<QuestReferenceAlias>().Single(a => a.Name == "Box");
+        var item = new FormLink<IStarfieldMajorRecordGetter>(misc);
+        Quests.CreatedAlias(q, "Slate", item, box, inside: true, questItem: true);
+        Quests.CreatedAlias(q, "Spare", item, box, optional: true, questItem: true);
+        using var back = game.OpenPlugin(Write(mod, t, game));
+        var flags = back.Quests.Single().Aliases!.OfType<IQuestReferenceAliasGetter>().ToDictionary(a => a.Name!, a => (uint)a.Flags!);
+        Assert.Equal(0x80004u, flags["Slate"]);
+        Assert.Equal(0x80006u, flags["Spare"]);
+        Assert.Equal(0x80000u, flags["Note"]);
+    }
+
     /// <summary>The low three bytes of a FormID as written in the file (the high byte is the plugin's own index,
     /// which depends on how the plugin is flagged).</summary>
     internal static byte[] Id(FormKey k) => BitConverter.GetBytes(k.ID)[..3];

@@ -307,7 +307,13 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
   stages or fragment lines, run `sf-mod-build plugin` and then `sf-mod-build build`, so the compiled script matches
   the plugin. Delete an old `QF_` file if the quest's FormID changed (`IdLock` keeps it from changing between builds).
 - **Aliases** get the Creation Kit's numbering (one more than the highest alias ID). Pass records as
-  `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled.
+  `record.ToLink()`. `optional: true` lets the quest start when the alias can't be filled. `CreatedAlias` also takes
+  `questItem: true`, the flag that nearly every slate and note made by the game's own quests has: use it for an item
+  your quest watches (see [Known limits](#known-limits)).
+- **Testing from the game's console.** The console doesn't find the quest of a light plugin by its name
+  (`setstage MM_Errand 10` answers "Item 'MM_Errand' not found for parameter Quest."). Use its number: `FE`, then the
+  plugin's light index (three hex digits), then the last three digits of the quest's FormID, for example
+  `setstage FE08D802 10`. The light index can change when light plugins are added, removed or moved.
 - **Scenes** give each line its own phase, dialogue action and scene topic with one response. Actor 0 is the first
   alias and 1 the second; both must be filled with actors (a container or other object can't speak). The topics and responses are named `<scene>_Line01`, `<scene>_Line01_Info` and so on,
   so `IdLock` keeps their FormIDs too. BuildKit writes no voice files or lip files, and the scene uses only
@@ -1013,6 +1019,8 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - A plugin file that can't be opened for access makes `Open` and `TryOpen` throw `UnauthorizedAccessException`. If the plugin opens but Mutagen is refused access to one of its string tables or archives, the error comes as `InvalidDataException`, with a message that names the plugin and the refused file. A builder that skips unreadable plugins should catch both.
 - `GameplayOptions.Group` checks its name before it adds the group, but not its options list: a null list, or a null entry in it, throws `NullReferenceException` after the group is already in the plugin. Don't write the plugin after that error.
 - `PluginWriter.GapCheck` passes an empty `mastersDir` on to sf-mod-check as an empty `--masters-dir` folder, while `WriteOptions.GapCheckMastersDir` treats an empty value as not set. Pass null to `GapCheck` when there is no folder.
+
+- A quest can miss what happens to an item it watches when another mod moves that item. In one play test, a mod emptied a body that held a slate made with `Quests.CreatedAlias`: the player got the slate and could read it, but the quest received neither `OnContainerChanged` nor `OnRead`, so its next stage was not set. The cause is not known. Give such an alias `questItem: true` as a guard; that guard has not been played with that mod yet.
 
 Three limits of [copying records](#copying-records):
 

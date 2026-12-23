@@ -191,13 +191,17 @@ public static partial class Quests
 
     /// <summary>A reference alias filled with a new temporary reference of <paramref name="baseObject"/>, created at
     /// (or, with inside, in the inventory of) the reference in <paramref name="atAlias"/>, an alias of the same
-    /// quest.</summary>
+    /// quest. questItem = make it a quest item while the alias holds it (the Quest Object flag, which nearly every slate
+    /// and note the game's own quests create has): use it for an item the quest watches, such as one whose
+    /// <c>OnRead</c> or <c>OnContainerChanged</c> sets a stage.</summary>
     public static QuestReferenceAlias CreatedAlias(Quest quest, string name, IFormLinkGetter<IStarfieldMajorRecordGetter> baseObject,
-        QuestReferenceAlias atAlias, bool inside = false, bool optional = false)
+        QuestReferenceAlias atAlias, bool inside = false, bool optional = false, bool questItem = false)
     {
         if (!HasAlias(quest, atAlias))
             throw new ArgumentException($"Alias \"{atAlias.Name}\" is not on {quest.EditorID}: add it first.", nameof(atAlias));
-        var a = RefAlias(quest, name, AQuestAlias.Flag.CreateRefTemp, optional);
+        var flags = AQuestAlias.Flag.CreateRefTemp;
+        if (questItem) flags |= AQuestAlias.Flag.QuestObject;
+        var a = RefAlias(quest, name, flags, optional);
         a.CreateReferenceToObject = new CreateReferenceToObject
         {
             Object = new FormLink<IStarfieldMajorRecordGetter>(baseObject.FormKey),

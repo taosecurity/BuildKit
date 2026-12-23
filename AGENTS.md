@@ -89,7 +89,9 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    `var f = Quests.Fragments(mod, q2).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`. Write `f.Source()` to
    `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the `.pex` ships in
    `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script missing and the stages
-   do nothing. README.md, "Quests", has a full example.
+   do nothing. README.md, "Quests", has a full example. Give `CreatedAlias` `questItem: true` for an item the quest
+   watches. In console commands for a light plugin's quest, write its number (`setstage FE08D802 10`: FE, the plugin's
+   light index, the last three digits of the FormID), never its EditorID, which the console doesn't find.
 8. A multi-choice or number option: `GameplayOptions.Choice(mod, editorId, name, description, IReadOnlyList<(string Label, string Explain)> choices, int defaultIndex, FormKey? key = null, Func<string,TranslatedString>? text = null, ushort? formVersion = Plugin.CkFormVersion)`
    (Papyrus reads the chosen index 0..n-1) and `GameplayOptions.Number(mod, editorId, name, description, float min, float max, float step, float defaultValue, FormKey? key = null, Func<string,TranslatedString>? text = null, ushort? formVersion = ...)`
    (Papyrus reads the number itself). In Papyrus, `GetValue()` returns a Float, so read a choice with
