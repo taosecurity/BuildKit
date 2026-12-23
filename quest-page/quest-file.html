@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-o734p+/GQtEoZ0mmdnTLPz9B9JmR3hf/PYztry1k9zs=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WxbZK07Npc/JT8EFApHJ/ZOQxbjhMCo0msWaKgjWPvo=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest file for BuildKit</title>
 <style>
@@ -247,6 +247,11 @@ html.nomenu .menu-show { display: inline-block; }
 "sceneNotStarted": {"what":"nothing in this file starts the scene","fix":"add \"start\": \"quest\", or { \"startScene\": \"{0}\" } to a stage, unless your own script starts it"},
 "sceneAtEnd": {"what":"the stage ends the quest, and its scenes stop with it","fix":"start the scene in an earlier stage, and name this stage in the scene's \"stage\""},
 "noEnding": {"what":"no stage ends the quest, so it stays in the player's list","fix":"add \"end\": \"complete\" to the last stage, unless your own script ends it"},
+"afterSelf": {"what":"the stage waits for itself, so it would never be set","fix":"name the stage that comes before it, or take \"after\" out"},
+"notGiven": {"what":"no stage gives this item and nobody carries it, so the player can't get it","fix":"add { \"give\": \"{0}\" } to a stage, or \"carriedBy\" to the item"},
+"notBrought": {"what":"no stage brings this character in, so it stays hidden","fix":"add { \"bring\": \"{0}\" } to a stage"},
+"notPlaced": {"what":"no stage places this terminal, so the player can't use it","fix":"add { \"place\": \"{0}\" } to a stage"},
+"notSet": {"what":"nothing sets this stage, so the quest never gets to it","fix":"add \"when\" to it, or set it with the \"stage\" of a choice, a scene or a terminal entry"},
 "master": {"what":"{0}","fix":"check the name and the Data folder, or install that plugin"},
 "gameMissing": {"what":"there is no record \"{0}\" in {1}","fix":"check the EditorID, or add the plugin that has it to \"masters\""},
 "gameNear": {"what":"there is no record \"{0}\" in {1}","fix":"use \"{2}\" if you meant that one, or add the plugin that has the record to \"masters\""},
@@ -256,7 +261,7 @@ html.nomenu .menu-show { display: inline-block; }
 "refused": {"what":"{0}","fix":"change this entry"},
 "removed": {"what":"{0} has records that this file no longer makes: {1}","fix":"put the entries back under their old names, or build with --forget-removed to give up their FormIDs"}
 },
-"warnings": ["sceneNotStarted","noEnding"],
+"warnings": ["sceneNotStarted","noEnding","notGiven","notBrought","notPlaced","notSet"],
 "kinds": {
 "Text": {"name":"a text","example":"\"...\""},
 "Papyrus": {"name":"a text","example":"\"...\""},
@@ -793,7 +798,25 @@ class Checker {
       if (get(entry, 'end'))
         for (const action of list(get(entry, 'do')).filter((a) => get(a, 'startScene')))
           this.add(action.line, join(at, quote('startScene')), 'sceneAtEnd', action.path);
+    for (const { entry, at } of entries('stage').filter((s) => this.defined.some((d) => d.entry === s.entry))) {   // not one whose number is taken
+      const after = get(get(entry, 'when'), 'after'), number = wholeOf(get(entry, 'stage'));
+      if (number !== null && wholeOf(after) === number) this.add(after.line, join(at, quote('after')), 'afterSelf', after.path);
+    }
     if (stages.length > 0 && stages.every((s) => !get(s, 'end'))) this.add(get(root, 'stages').line, quote('stages'), 'noEnding', 'stages');
+
+    // What the quest needs and never gets. Only without mistakes, because one may be the reason, and without the modder's own code, which may do it.
+    const actions = stages.flatMap((s) => list(get(s, 'do')));
+    if (this.problems.some((p) => !p.warning) || list(get(root, 'scripts')).length > 0 || actions.some((a) => get(a, 'papyrus'))) return;
+    const warn = (shape, text, there) => {
+      for (const { entry, at } of entries(shape)) if (!there(entry, get(entry, 'id').text)) this.add(entry.line, at, text, entry.path, get(entry, 'id').text);
+    };
+    const done = (action, id) => actions.some((a) => get(a, action)?.text === id);
+    warn('item', 'notGiven', (item, id) => !!get(item, 'carriedBy') || done('give', id));
+    warn('character', 'notBrought', (character, id) => !isNew(character) || done('bring', id));
+    warn('terminal', 'notPlaced', (_, id) => done('place', id));
+    const parts = (shape, field) => entries(shape).flatMap(({ entry }) => list(get(entry, field)));
+    const set = [...parts('conversation', 'choices'), ...parts('terminal', 'entries'), ...entries('scene').map((s) => s.entry)].map((s) => wholeOf(get(s, 'stage')));
+    for (const { entry, at } of entries('stage')) if (!get(entry, 'when') && !set.includes(wholeOf(get(entry, 'stage')))) this.add(entry.line, at, 'notSet', entry.path);
   }
 
   checkPluginName({ line, path, text }) {

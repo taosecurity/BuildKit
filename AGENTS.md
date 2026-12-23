@@ -118,7 +118,8 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    `page` writes a page that helps a person write it). Run `dotnet run --project Builder -- check <file> <Data folder>`
    until it says OK, then `dotnet run -c Release --project Builder -- build <file> <Data folder> dist Scripts/Source`.
    Exit 3 means the plugin is written and a script is new or changed: compile the scripts (the folders under
-   `Scripts\Source` are `QuestFile` and, for a terminal stage, `Fragments/Terminals`) and build again. A `papyrus` line
+   `Scripts\Source` are `QuestFile` and, for a terminal stage, `Fragments/Terminals`) and build again. `sf-mod-build build`
+   stops there with "the builder exited with code 3"; run it once more. A `papyrus` line
    can use `player`, and `Alias_<alias>`, `Record_<id>`, `Given_<id>` or `Placed_<id>` only where the generated script
    declares them. Tell the user: A mod built from a quest file has been checked by tests and by comparing its records with a hand-built quest. The scripts that the quest file writes have not been played in the game yet. The helpers it uses were played on 2026-12-23: conversations, characters, the slate's alias script, the terminal and the place. `Quests.Scene` (and so `scenes` and `startScene`) has no recorded play, and neither has a failing end (`"end": "fail"`).
 14. The new quest helpers in C# (since 0.11.0): `Quests.Conversation`, `UniqueAlias`, `SpawnedAliases`,

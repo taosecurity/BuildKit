@@ -293,6 +293,11 @@ internal static class QuestFileRules
         ["sceneNotStarted"] = new("nothing in this file starts the scene", "add \"start\": \"quest\", or { \"startScene\": \"{0}\" } to a stage, unless your own script starts it"),
         ["sceneAtEnd"] = new("the stage ends the quest, and its scenes stop with it", "start the scene in an earlier stage, and name this stage in the scene's \"stage\""),
         ["noEnding"] = new("no stage ends the quest, so it stays in the player's list", "add \"end\": \"complete\" to the last stage, unless your own script ends it"),
+        ["afterSelf"] = new("the stage waits for itself, so it would never be set", "name the stage that comes before it, or take \"after\" out"),
+        ["notGiven"] = new("no stage gives this item and nobody carries it, so the player can't get it", "add { \"give\": \"{0}\" } to a stage, or \"carriedBy\" to the item"),
+        ["notBrought"] = new("no stage brings this character in, so it stays hidden", "add { \"bring\": \"{0}\" } to a stage"),
+        ["notPlaced"] = new("no stage places this terminal, so the player can't use it", "add { \"place\": \"{0}\" } to a stage"),
+        ["notSet"] = new("nothing sets this stage, so the quest never gets to it", "add \"when\" to it, or set it with the \"stage\" of a choice, a scene or a terminal entry"),
         // The second pass, which looks up the game's records (QuestFileBuilder.cs). The page can't have these.
         ["master"] = new("{0}", "check the name and the Data folder, or install that plugin"),
         ["gameMissing"] = new("there is no record \"{0}\" in {1}", "check the EditorID, or add the plugin that has it to \"masters\""),
@@ -305,7 +310,7 @@ internal static class QuestFileRules
     };
 
     /// <summary>The messages that don't stop a build.</summary>
-    public static readonly string[] Warnings = ["sceneNotStarted", "noEnding"];
+    public static readonly string[] Warnings = ["sceneNotStarted", "noEnding", "notGiven", "notBrought", "notPlaced", "notSet"];
 
     /// <summary>What a kind of field is called in messages, and an example of it.</summary>
     public static readonly IReadOnlyDictionary<QuestFieldKind, (string Name, string Example)> Kinds =

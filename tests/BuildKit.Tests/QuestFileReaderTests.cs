@@ -219,6 +219,9 @@ public class QuestFileReaderTests
     [InlineData("a conversation nobody can leave",
         new[] { "\"stage\": 30 }", "\"goodbye\": false }", "\"goodbye\": true }", "\"goodbye\": false }" },
         "(40): conversation \"AboutTheNote\": no choice ends the conversation, so the player can't leave it. Fix: add \"goodbye\": true or a \"stage\" to a choice.")]
+    [InlineData("a stage that waits for itself",
+        new[] { "\"after\": 10", "\"after\": 20" },
+        "(26): stage 20, \"after\": the stage waits for itself, so it would never be set. Fix: name the stage that comes before it, or take \"after\" out.")]
     public void ARuleTheFileBreaksIsRefused(string what, string[] edits, params string[] expected) { _ = what; Expect(edits, expected); }
 
     [Theory]
@@ -336,10 +339,35 @@ public class QuestFileReaderTests
             QuestFileTests.Messages(text, ok: true));
     }
 
+    const string NotGiven = "(14): WARNING: item \"Note\": no stage gives this item and nobody carries it, so the player can't get it. " +
+        "Fix: add { \"give\": \"Note\" } to a stage, or \"carriedBy\" to the item.";
+    const string NotBrought = "(11): WARNING: character \"Thief\": no stage brings this character in, so it stays hidden. Fix: add { \"bring\": \"Thief\" } to a stage.";
+    const string NotPlaced = "(18): WARNING: terminal \"Records\": no stage places this terminal, so the player can't use it. Fix: add { \"place\": \"Records\" } to a stage.";
+    const string NotSet = "(26): WARNING: stage 20: nothing sets this stage, so the quest never gets to it. " +
+        "Fix: add \"when\" to it, or set it with the \"stage\" of a choice, a scene or a terminal entry.";
+
+    [Theory]
+    [InlineData("an item nobody gives", NotGiven, "{ \"give\": \"Note\" }, ", "")]
+    [InlineData("a character no stage brings", NotBrought, "{ \"bring\": \"Thief\", \"fight\": true }, ", "")]
+    [InlineData("a terminal no stage places", NotPlaced, "{ \"place\": \"Records\" }, ", "")]
+    [InlineData("a stage nothing sets", NotSet, "\"when\": { \"read\": \"Note\", \"after\": 10 }, ", "")]
+    public void AQuestThatCantGoOnGetsAWarning(string what, string warning, string old, string changed)
+    {
+        _ = what;
+        var text = QuestFileTests.Example.Replace(old, changed);
+        Assert.NotEqual(QuestFileTests.Example, text);
+        Assert.Equal([QuestFileTests.FileName + warning], QuestFileTests.Messages(text, ok: true));
+        // The modder's own code may do it, and BuildKit can't tell.
+        Assert.Empty(QuestFileTests.Messages(text.Replace("{ \"pay\": 100 }", "{ \"papyrus\": \"SetStage(20)\" }")));
+        Assert.Empty(QuestFileTests.Messages(text.Replace("\"scripts\": []", "\"scripts\": [ { \"name\": \"MYM:Mine\", \"on\": \"quest\" } ]")));
+        // With a mistake in the file, only the mistake is shown: it may be the reason.
+        Assert.StartsWith(QuestFileTests.FileName + "(5): \"prefix\"", Assert.Single(QuestFileTests.Messages(text.Replace("MYM_", "MYM-"))));
+    }
+
     [Theory]
     [InlineData("a scene started by a stage", "\"scenes\": []",
         "\"scenes\": [ { \"id\": \"Talk\", \"first\": \"Thief\", \"second\": \"Clerk\", \"lines\": [ { \"by\": \"Clerk\", \"text\": \"Hm.\" } ], \"stage\": 40 } ]",
-        "\"count\": 2 }", "\"count\": 1 }", "{ \"place\": \"Records\" }", "{ \"startScene\": \"Talk\" }")]
+        "\"count\": 2 }", "\"count\": 1 }", "{ \"place\": \"Records\" }", "{ \"place\": \"Records\" }, { \"startScene\": \"Talk\" }")]
     [InlineData("a script with every kind of property", "\"scripts\": []",
         "\"scripts\": [ { \"name\": \"MyMod:QuestScript\", \"on\": \"quest\", \"properties\": { \"Goods\": { \"record\": \"Note\" }, " +
         "\"Iron\": { \"record\": \"InorgCommonIron\" }, \"Boss\": { \"alias\": \"Thief01\" }, \"Need\": { \"int\": -5 }, \"Wait\": { \"float\": 3 }, " +

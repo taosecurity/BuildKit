@@ -400,8 +400,35 @@ internal sealed partial class QuestFileReader
             foreach (var action in Items(stage.Entry["do"]).Where(a => a["startScene"] != null))
                 Add(action.Line, Join(stage.At, Quote("startScene")), "sceneAtEnd");
 
+        foreach (var stage in Entries(root, "stage").Where(s => defined.Any(d => d.Entry == s.Entry)))   // not one whose number is taken
+            if (stage.Entry["when"]?["after"] is { Whole: { } after } self && after == stage.Entry["stage"]?.Whole)
+                Add(self.Line, Join(stage.At, Quote("after")), "afterSelf");
+
         var stages = Items(root["stages"]);
         if (stages.Count > 0 && stages.All(s => s["end"] == null)) Add(root["stages"]!.Line, Quote("stages"), "noEnding");
+        CheckReach(root);
+    }
+
+    /// <summary>Warns about what the quest needs and never gets. Only in a file without mistakes, because a mistake may be the reason,
+    /// and without code of the modder's own, because that code may do it.</summary>
+    void CheckReach(QuestNode root)
+    {
+        var actions = Items(root["stages"]).SelectMany(s => Items(s["do"])).ToList();
+        if (problems.Any(p => !p.IsWarning) || Items(root["scripts"]).Count > 0 || actions.Any(a => a["papyrus"] != null)) return;
+        void Warn(string shape, string text, Func<QuestNode, string, bool> there)
+        {
+            foreach (var (entry, at) in Entries(root, shape))
+                if (!there(entry, entry["id"]!.Text)) Add(entry.Line, at, text, entry["id"]!.Text);
+        }
+        bool Done(string action, string id) => actions.Any(a => a[action]?.Text == id);
+        Warn("item", "notGiven", (item, id) => item["carriedBy"] != null || Done("give", id));
+        Warn("character", "notBrought", (character, id) => !IsNew(character) || Done("bring", id));
+        Warn("terminal", "notPlaced", (_, id) => Done("place", id));
+
+        var set = Items(root["conversations"]).SelectMany(c => Items(c["choices"])).Concat(Items(root["terminals"]).SelectMany(t => Items(t["entries"])))
+            .Concat(Items(root["scenes"])).Select(s => s["stage"]?.Whole).ToHashSet();
+        foreach (var (entry, at) in Entries(root, "stage"))
+            if (entry["when"] == null && !set.Contains(entry["stage"]!.Whole)) Add(entry.Line, at, "notSet");
     }
 
     static List<QuestNode> Items(QuestNode? list) => list?.Kind == QuestNodeKind.List ? list.Items : [];

@@ -216,7 +216,8 @@ dotnet run -c Release --project Builder -- build LostParcel.quest.json "C:\Progr
 ```
 
 `check` lists every mistake with its line and its fix, and writes nothing; without the Data folder it doesn't look up
-the game's records. `build` writes `dist\LostParcel.esm` and the Papyrus sources under `Scripts\Source`. Exit codes:
+the game's records. When the file has no mistakes, no `scripts` and no `papyrus` line, it also warns about a stage that
+nothing sets, and about an item, a new character or a terminal that no stage brings in. A warning doesn't stop a build. `build` writes `dist\LostParcel.esm` and the Papyrus sources under `Scripts\Source`. Exit codes:
 0 done; 1 the file has mistakes, or the plugin fails the gap check; 2 wrong use, or a file or folder is missing or
 can't be read; 3 the plugin is written and a script is new or changed, so compile the scripts and build again. The
 first build of a quest ends with 3.
@@ -236,6 +237,9 @@ mod's folder and use `sf-mod-build build`. The namespaces are `QuestFile` and, w
   "stage": ".build/stage"
 }
 ```
+
+When you change the quest file later and a script changes with it, `sf-mod-build build` stops at "the builder exited
+with code 3", because it compiled the old script first. Run it again, and it compiles the new one.
 
 Without sf-mod-build, compile the sources with the Creation Kit's compiler and ship the `.pex` files in `Scripts`
 under the same folders, then run `build` again. `build` keeps your FormIDs in `ids.lock.json` beside the quest file:

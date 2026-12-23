@@ -6,7 +6,7 @@
 
 BuildKit can now build a quest mod from a plain quest file, and has the helpers such a quest is made of.
 
-- Quest files: one JSON file says the stages, characters, items, lines and choices. `QuestFile.Run(args)` has the commands `build`, `check` (every mistake in one run, each with its line and its fix) and `page`, which writes a web page that helps you write the file, with a flowchart. The page works without a network. New: `QuestFile`, `QuestFileBuild`, `QuestFileProblem` and `QuestFileSource`. README "Quest files".
+- Quest files: one JSON file says the stages, characters, items, lines and choices. `QuestFile.Run(args)` has the commands `build`, `check` (every mistake in one run, each with its line and its fix, and a warning for a quest that can't go on, such as a stage that nothing sets) and `page`, which writes a web page that helps you write the file, with a flowchart. The page works without a network. New: `QuestFile`, `QuestFileBuild`, `QuestFileProblem` and `QuestFileSource`. README "Quest files".
 - New quest helpers: conversations with choices (`Quests.Conversation`), a unique character in an alias (`Quests.UniqueAlias`), new named characters and groups of them (`Characters.Npc`, `Quests.SpawnedAliases`), readable slates and notes (`Items`), terminals (`Terminals`), and a place the quest picks when it starts (`Quests.FindLocationAlias`, `MarkerAlias`). README "Quests".
 - `Quests.AliasScript` puts a script on a quest alias. `Quests.CreatedAlias` takes `questItem: true`.
 - README: how to name a light plugin's quest in the console, and how to notice that the player takes or reads an item.
