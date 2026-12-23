@@ -103,7 +103,12 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     static string? TypeStop(string type, string mode) =>
         mode == "new" && CantBeNew(type) ? "can't be copied as new records"
         : type == "NAVM" ? "is a navmesh; BuildKit can't copy navmeshes"
-        : NoSuchType.Contains(type) ? "isn't in Donor.esm" : null;
+        : NoSuchType.Contains(type) ? $"is listed as {type}, a record type that Mutagen has no class for" : null;
+
+    // The message above is right only when every other type is known.
+    [Fact]
+    public void EveryTypeButTheseHasAClassInMutagen() =>
+        Assert.Equal(NoSuchType.Order(), Read().Trials.Select(t => t.Type).Distinct().Where(t => !RecordCopy.RecordTypes.Value.Contains(t)).Order());
 
     static string? FieldStop(string name, string mode) =>
         Stops.TryGetValue((name, mode[0]), out var reason) || Stops.TryGetValue((name.Split(" kind ")[0], mode[0]), out reason) || Stops.TryGetValue((name.Split(" VMAD ")[0] + " VMAD", mode[0]), out reason) ? reason : null;

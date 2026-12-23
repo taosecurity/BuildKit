@@ -110,7 +110,7 @@ public static partial class RecordCopy
         foreach (var snapshot in plan.Snapshots.Values)
         {
             var r = snapshot;
-            var taken = Links(r).Where(k => k.ModKey != mod.ModKey && !order.Contains(k.ModKey)).Distinct().ToDictionary(k => k, _ => gone.Value);
+            var taken = Links(r, snapCount: true).Where(k => k.ModKey != mod.ModKey && !order.Contains(k.ModKey)).Distinct().ToDictionary(k => k, _ => gone.Value);
             var compressed = (r.MajorRecordFlagsRaw & (int)RawRecord.Compressed) != 0;
             if (taken.Count > 0 || compressed) r = r.DeepCopy();
             if (taken.Count > 0) Remap((IMajorRecord)r, taken);

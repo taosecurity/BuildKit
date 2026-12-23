@@ -136,6 +136,11 @@ public static partial class RecordCopy
         return ((RecordType)v).Type;
     }
 
+    // The record types that Mutagen has a class for (not TACT, for one). A donor's records of another type aren't in what it reads.
+    internal static readonly Lazy<HashSet<string>> RecordTypes = new(() => typeof(IStarfieldMajorRecord).Assembly.GetTypes()
+        .Where(t => t.IsClass && !t.IsAbstract && typeof(IStarfieldMajorRecord).IsAssignableFrom(t))
+        .Select(t => t.GetProperty("StaticRegistration")?.GetValue(null)).OfType<Loqui.ILoquiRegistration>().Select(Sig).ToHashSet());
+
     /// <summary>Copies each listed record of the donor plugin into <paramref name="mod"/> as an override, in its group:
     /// top-level records into their group, an interior cell into its block and sub-block (without its placed objects),
     /// listed placed objects into their copied cell (persistent or temporary as in the donor), scenes, topics and dialogue
@@ -276,7 +281,9 @@ public static partial class RecordCopy
                 throw new InvalidOperationException($"{Name(e)} is one of {donorName}'s own new records; an override copy needs it to come from one of its masters, or {donorName} named in masters (your plugin then needs it as a master)");
             if (worldOf.TryGetValue(fk, out var world))
                 throw new InvalidOperationException($"{Name(e)} sits in the worldspace {GameData.Printable(world)} in {donorName}; only interior cells and their placed objects can be copied");
-            if (!all.TryGetValue(fk, out var r))
+            if (!all.TryGetValue(fk, out var r) && !RecordTypes.Value.Contains(e.Type))
+                throw new InvalidOperationException($"{Name(e)} is listed as {GameData.Printable(e.Type)}, a record type that Mutagen has no class for, so BuildKit can't find or copy it; check the type, or change the record in the Creation Kit or xEdit");
+            if (r == null)
                 throw new InvalidOperationException(!ofMaster ? $"{Name(e)} isn't in {donorName}"
                     : $"{Name(e)} isn't one of {donorName}'s {GameData.Printable(e.Type)} records; check its FormKey and type{(CellTypes.Contains(e.Type) ? " (only interior cells and their placed objects can be copied, none in a worldspace)" : "")}");
             // A partial form holds only some fields, and the game takes the rest from the master's record of the same FormID.
@@ -565,14 +572,20 @@ public static partial class RecordCopy
                 // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unlisted = new Dictionary<uint, uint?>();
                 var unlistedLinks = new Dictionary<uint, FormKey>();
+                FormKey? InDonor(uint v)
+                {
+                    var from = c.DonorMasters.Append(ModKey.FromFileName(donorName)).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
+                    return v == 0 || from.IsNull ? null : new FormKey(from, v - forms(new FormKey(from, 0))!.Value);
+                }
                 foreach (var (place, sig, data) in InPlaces(ds))
+                {
+                    var sits = UnlistedLinks(place, sig, data);
                     for (var s = 0; s + 4 <= data.Length; s++)
                     {
-                        if (!UnlistedLinkSits(place, sig, data, s)) continue;
+                        if (!sits[s]) continue;
                         var v = U32(data, s);
-                        var from = c.DonorMasters.Append(ModKey.FromFileName(donorName)).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
-                        if (v == 0 || from.IsNull) continue;
-                        var link = new FormKey(from, v - forms(new FormKey(from, 0))!.Value);
+                        if (InDonor(v) is not { } link) continue;
+                        var from = link.ModKey;
                         var to = ourForms(c.Set?.Keys.TryGetValue(link, out var copied) == true ? copied : link);
                         if (to == null && !declared.Contains(sig))
                             throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds a link to {link} that Mutagen doesn't list, and {from.FileName} isn't one of {outName}'s masters ({string.Join(", ", writtenMasters)}); " +
@@ -581,6 +594,14 @@ public static partial class RecordCopy
                                     : $"name it as a master in WriteOptions.Masters to keep the link, or set another FormID there in the copy and declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")"));
                         (unlisted[v], unlistedLinks[v]) = (to, link);
                     }
+                }
+                // Mutagen writes the count of snap links as a link into the donor's first master, and Links leaves it out.
+                var snapLinks = new Dictionary<uint, uint?>();
+                if (d.Type == "REFR")
+                    foreach (var (_, data) in ds.Where(s => s.Sig == "XSL1" && s.Data.Length >= 4))
+                        if (InDonor(U32(data, 0)) is { } count) snapLinks[U32(data, 0)] = ourForms(count);
+                byte[]? InOurs(string place, string sig, byte[] data, Dictionary<uint, uint?>? others) =>
+                    Renumbered(place, sig, data, (d.Type, sig) == ("REFR", "XSL1") ? snapLinks : renumber, others);
                 // A link to one of its masters whose place changed, or to a record of the donor's own that this plugin stores under
                 // another number or can't link to.
                 var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
@@ -607,18 +628,21 @@ public static partial class RecordCopy
                     {
                         // All of them in one message: declaring the subrecord takes every one as it is in the copy.
                         var hidden = new List<string>();
-                        foreach (var (sits, _, data) in byType)
+                        foreach (var (place, _, data) in byType)
+                        {
+                            var sits = UnlistedLinks(place, byType.Key, data);
                             for (var s = 0; s + 4 <= data.Length; s++)
-                                if (LinkCanSit(byType.Key, data, s) && !UnlistedLinkSits(sits, byType.Key, data, s) && watched.TryGetValue(U32(data, s), out var h) && !c.Links.Contains(h))
+                                if (LinkCanSit(byType.Key, data, s) && !sits[s] && watched.TryGetValue(U32(data, s), out var h) && !c.Links.Contains(h))
                                     hidden.Add($"{h} at byte {s}");
+                        }
                         if (hidden.Count > 0)
                             throw new InvalidOperationException($"{name}: {GameData.Printable(byType.Key)} holds {donorName}'s FormID of {string.Join(" and ", hidden)}, which Mutagen doesn't list as a link, so it can't follow the copy; " +
                                 $"if it is only a number, declare it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(byType.Key)}\"), else set it in the copy and declare it");
                     }
                     // The new EditorID, in the place of the donor's (first when it has none).
                     var edid = ("EDID", System.Text.Encoding.ASCII.GetBytes(c.EditorId + "\0"));
-                    var place = ds.FindIndex(s => s.Sig == "EDID");
-                    if (place < 0) ds.Insert(0, edid); else ds[place] = edid;
+                    var old = ds.FindIndex(s => s.Sig == "EDID");
+                    if (old < 0) ds.Insert(0, edid); else ds[old] = edid;
                 }
                 // What this plugin stores, and the same with the unlisted links as the donor has them, which is how Mutagen
                 // writes and reads them.
@@ -630,20 +654,21 @@ public static partial class RecordCopy
                 void Keep(string sig, byte[] data)
                 {
                     var place = at.Of(sig, data);
-                    var r = Renumbered(place, sig, data, renumber, unlisted) ?? throw new InvalidOperationException(
+                    var r = InOurs(place, sig, data, unlisted) ?? throw new InvalidOperationException(
                         $"{name}: {GameData.Printable(sig)} links into a master {outName} doesn't list ({string.Join(", ", writtenMasters)}); write the plugin with it as a master");
                     if (!ReferenceEquals(r, data)) wasRenumbered = true;
                     result.Add((sig, r));
-                    asMutagen.Add((sig, Renumbered(place, sig, data, renumber, null)!));
+                    asMutagen.Add((sig, InOurs(place, sig, data, null)!));
                 }
                 void Take(string sig, byte[] data)
                 {
                     var place = at.Of(sig, data);
                     asMutagen.Add((sig, data));
-                    // Mutagen writes the count of snap links as a link into the donor's first master (IsSnapLink).
+                    // Mutagen writes the count of snap links as a link into the donor's first master (UnlistedLinks).
                     if ((d.Type, sig) == ("REFR", "XSL1") && data.Length >= 4 && data[3] != 0) (data = (byte[])data.Clone())[3] = 0;
+                    var sits = UnlistedLinks(place, sig, data);
                     for (var s = 0; s + 4 <= data.Length; s++)
-                        if (UnlistedLinkSits(place, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
+                        if (sits[s] && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
                             notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and still holds {U32(data, s):X8}, {donorName}'s FormID of {unlistedLinks[U32(data, s)]}; unless you set it yourself, it points at the wrong record");
                     result.Add((sig, data));
                 }
@@ -658,11 +683,14 @@ public static partial class RecordCopy
                     // A declared field can hold the builder's own record under the number the donor has there, and nothing in
                     // the copy tells that from the donor's link. (A field Mutagen can't write can't have been set.)
                     foreach (var (place, sig, data) in InPlaces(ds).Where(s => declared.Contains(s.Sig) && o.Subrecords().Any(m => m.Sig == s.Sig)))
+                    {
+                        var sits = UnlistedLinks(place, sig, data);
                         for (var s = 0; s + 4 <= data.Length; s++)
-                            if (UnlistedLinkSits(place, sig, data, s) && unlisted.TryGetValue(U32(data, s), out var to) && to is uint t && t != U32(data, s))
+                            if (sits[s] && unlisted.TryGetValue(U32(data, s), out var to) && to is uint t && t != U32(data, s))
                                 throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} is declared, but it has the same bytes as in {donorName}, and {U32(data, s):X8} in it is {donorName}'s FormID of {unlistedLinks[U32(data, s)]}, " +
                                     $"which {outName} stores as {t:X8}. BuildKit can't tell which record you mean. If you didn't change {GameData.Printable(sig)}, don't declare it, and BuildKit changes the number for you. " +
                                     $"If you set your own record there, name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}), and set your record's FormID as {outName} stores it then");
+                    }
                     foreach (var (sig, data) in ds)
                         if (leftOut.Contains(sig)) NoteLost(sig);
                         else Keep(sig, data);
@@ -674,7 +702,7 @@ public static partial class RecordCopy
                     var mine = o.Subrecords();
                     // What Mutagen should write for the donor's subrecords: their links renumbered for this master order. Mutagen
                     // writes the links it doesn't list as the donor has them, so those are renumbered after the comparison.
-                    var stored = InPlaces(ds).Select(s => (s.Sig, Data: Renumbered(s.Place, s.Sig, s.Data, renumber, null))).ToList();
+                    var stored = InPlaces(ds).Select(s => (s.Sig, Data: InOurs(s.Place, s.Sig, s.Data, null))).ToList();
                     if (Undeclared(stored, mine, declared, donorName, c.FormKey) is not { } undeclared)
                     {
                         foreach (var lost in ds.Select(s => s.Sig).Where(s => declared.Contains(s) && mine.All(m => m.Sig != s))) NoteLost(lost);
@@ -837,11 +865,19 @@ public static partial class RecordCopy
     const int PartialForm = 0x4000, Deleted = 0x20;
 
     /// <summary>The links of a record, an armor addon's bone modifiers included, which Mutagen 0.55.0 reads and writes
-    /// as links but leaves out of EnumerateFormLinks and RemapLinks.</summary>
-    static IEnumerable<FormKey> Links(IMajorRecordGetter r, bool nested = true) =>
-        r.EnumerateFormLinks(iterateNestedRecords: nested).Select(l => l.FormKey)
+    /// as links but leaves out of EnumerateFormLinks and RemapLinks. The only link Mutagen lists in a placed
+    /// object's snap links is their count, which snapCount leaves out: a keyword count that is the same number isn't a link either.</summary>
+    static IEnumerable<FormKey> Links(IMajorRecordGetter r, bool nested = true, bool snapCount = false) =>
+        (!snapCount && r is IPlacedObjectGetter { SnapLinks.Count: > 0 } ? WithoutSnapLinks(r) : r).EnumerateFormLinks(iterateNestedRecords: nested).Select(l => l.FormKey)
             .Concat(r is IArmorAddonGetter { BoneDataModifiers: { } bones } ? new[] { bones.Male, bones.Female }.SelectMany(b => b ?? []).Select(l => l.FormKey) : [])
             .Where(k => !k.IsNull);
+
+    static PlacedObject WithoutSnapLinks(IMajorRecordGetter r)
+    {
+        var copy = (PlacedObject)r.DeepCopy();
+        copy.SnapLinks = null;
+        return copy;
+    }
 
     /// <summary>Remaps the links <see cref="Links"/> gives.</summary>
     internal static void Remap(IMajorRecord r, IReadOnlyDictionary<FormKey, FormKey> remap)
@@ -899,7 +935,7 @@ public static partial class RecordCopy
     // of its package lists, a race's NAM8 (its morph race), a legendary item's costs (FNAM, KNAM and JNAM) and disallowed
     // keywords (INAM; 12 bytes an entry, the link last), a package's keywords and a location near a keyword's record (type 16),
     // a placed person's pack-in links (GNAM, HNAM, JNAM; Mutagen has a placed object's), its attach reference (XATR) and its
-    // layered material swaps (XLMS), a placed object's Ship Arrival target (XSAD), snap links (XSL1, IsSnapLink) and volume data (XVL2),
+    // layered material swaps (XLMS), a placed object's Ship Arrival target (XSAD), snap links (XSL1, UnlistedLinks) and volume data (XVL2),
     // a condition's parameters (IsParameterLink), and one field each of a few more types: LCRT DATA (an attraction rule), NPC_
     // FCPL (a package list) and CS3K (a sound's keyword), RACE SNMV (sneak movement), LSCR NNAM (the model) and TNAM (its
     // transform), OMOD NAM2 and NAM3 (morphable objects), STDT SNAM (the binary star) and HNAM (time of day data), STMP HNAM
@@ -925,13 +961,11 @@ public static partial class RecordCopy
         ("AMMO" or "AOPF" or "BMMO" or "HAZD" or "LGDI" or "LVLB" or "NOTE" or "PROJ" or "SECH" or "STND", "SNTP" or "SNBH" or "DEFL") => at == 0,
         ("LVLI" or "NPC_" or "TERM", "SNBH" or "DEFL") or ("MISC", "SNTP" or "SNBH") or ("PDCL", "SNTP" or "DEFL") => at == 0,
         ("REFR", "XVL2") => at is 0 or 4,
-        ("REFR", "XSL1") => IsSnapLink(data, at),
         // One link among other values: an enchantment's base and worn restrictions, a projectile's PROD, a reference of an NPC
         // (RDSA, 80 bytes an entry), the traversals of a cell or placed object, and the worldspace of two of a location's lists.
         ("ENCH", "ENIT") => at is 19 or 23,
         ("PROJ", "PROD") => at == 77,
         ("NPC_", "RDSA") => at % 80 == 60,
-        ("CELL" or "REFR", "XTV2") => IsTraversalLink(data, at),
         ("LCTN", "ACEC" or "RCEC") => at == 0,
         // Lists of links, and a sound's condition and form, on the types whose class in Mutagen lacks them.
         ("LCTN", "RCUN") or ("DIAL", "INOA" or "INOM") or ("PCMT", "KWDA") or ("RACE", "APPR") or ("SFTR", "ENAM") => at % 4 == 0,
@@ -985,25 +1019,26 @@ public static partial class RecordCopy
             || Size(6, 106) > 0 && at - general is 0 or 36 or 40 or 76 or 80 or 84 or 88 or 92;
     }
 
-    // A placed object's snap links: a count, then for each the linked object, a count of node pairs and the pairs (8 bytes each).
-    // Mutagen 0.55.0 reads the first count as the object, and the rest as numbers.
-    static bool IsSnapLink(byte[] data, int at)
+    // The places of a subrecord where UnlistedLinkSits, or one of the two lists here, has a link. The lists have entries of
+    // different lengths, so they are walked once, from the start: a cell's traversals can take more than 1.5 MB.
+    static bool[] UnlistedLinks(string place, string sig, byte[] data)
     {
-        for (long o = 4; o <= at && o + 8 <= data.Length; o += 8 + 8L * U32(data, (int)o + 4))
-            if (o == at) return true;
-        return false;
-    }
-
-    // Traversals: 56 bytes each with the link at 44, or 52 without it when flag 4 at 40 is set.
-    static bool IsTraversalLink(byte[] data, int at)
-    {
-        for (var o = 0; o + 44 <= at; o += 52)
-        {
-            if ((data[o + 40] & 4) != 0) continue;
-            if (o + 44 == at) return true;
-            o += 4;
-        }
-        return false;
+        var sits = new bool[data.Length];
+        if ((place, sig) is ("REFR", "XSL1"))
+            // A placed object's snap links: a count, then for each the linked object, a count of node pairs and the pairs (8 bytes each).
+            // Mutagen 0.55.0 reads the first count as the object, and the rest as numbers.
+            for (long o = 4; o + 8 <= data.Length; o += 8 + 8L * U32(data, (int)o + 4)) sits[o] = true;
+        else if ((place, sig) is ("CELL" or "REFR", "XTV2"))
+            // Traversals: 56 bytes each with the link at 44, or 52 without it when flag 4 at 40 is set.
+            for (var o = 0; o + 48 <= data.Length;)
+            {
+                var without = (data[o + 40] & 4) != 0;
+                if (!without) sits[o + 44] = true;
+                o += without ? 52 : 56;
+            }
+        else
+            for (var s = 0; s + 4 <= data.Length; s++) sits[s] = UnlistedLinkSits(place, sig, data, s);
+        return sits;
     }
 
     // What the text is that Mutagen 0.55.0 can't read there, or null: a copy from a localized donor would keep its string ID.
@@ -1098,8 +1133,9 @@ public static partial class RecordCopy
     static byte[]? Renumbered(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted)
     {
         byte[]? r = null;
+        var sits = UnlistedLinks(place, sig, a);
         for (var s = 0; s + 4 <= a.Length; s++)
-            if ((UnlistedLinkSits(place, sig, a, s) ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) || unlisted != null && place.StartsWith("unread ") ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            if ((sits[s] ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) || unlisted != null && place.StartsWith("unread ") ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
             {
                 if (to is not uint t) return null;
                 System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);

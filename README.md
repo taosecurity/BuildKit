@@ -1035,11 +1035,10 @@ These are known and left as they are, because each is rare or needs a hand-made 
 
 - A quest's script can miss what happens to an item that `Quests.CreatedAlias` made inside a character. In two play tests the script had called `RegisterForRemoteEvent` for the item's `OnContainerChanged` and `OnRead`. The player got the item (once from another mod that emptied the body, once by hand) and read it, but neither event came, so the next stage was not set. The cause is not known. Put the events in a script on the item's alias instead (`Quests.AliasScript`), as the game's own quests do. That form has not been played yet. `questItem: true` doesn't make the events arrive: in the second play test the item had it, and what it did was keep the item on the body when the other mod emptied it.
 
-Three limits of [copying records](#copying-records):
+Two limits of [copying records](#copying-records):
 
-- A placed object's keyword count (KSIZ) of 1 can become a wrong number, with no message, when its snap link count is also 1 and your plugin lists a master before the donor's first master. A plugin that starts with Starfield.esm, as plugins do, is not affected. 0.10.1 does this too.
 - A changed or `AsNew` copy of a container, person or leveled list with an item that has an owner (COED) stops: Mutagen can't read such a copy back, so BuildKit can't check it. The message names the record. An `Override` copy that you don't change works.
-- Copying many records can be much slower than with 0.10.1, now that every link is checked. In one run, 3,727 records of one large file took 4 minutes 16 seconds, against 53 seconds with 0.10.1. 1,886 records of another file took about 20 seconds with both.
+- Records of the eight types that Mutagen 0.55.0 has no class for (ASTP, DUAL, INGR, LVSP, PLYR, RELA, SCRL and TACT) can't be copied. The message names the record and its type.
 
 ## Found a mistake?
 

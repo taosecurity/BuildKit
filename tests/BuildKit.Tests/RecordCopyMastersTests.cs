@@ -626,7 +626,8 @@ public class RecordCopyMastersPlainByteTests
 
     // B's records of this type, one for each list of subrecords data that add gives, with those added in a donor that lists
     // [A, B], copied into a plugin that lists [B, A], so records of both change their numbers: the data in each copy.
-    static List<List<byte[]>> CopiedWithTheFirstMasterMoved(string type, string sig, Func<FormKey, FormKey, List<byte[][]>> add, Action<IStarfieldMajorRecord, CopyPlan>? change = null)
+    static List<List<byte[]>> CopiedWithTheFirstMasterMoved(string type, string sig, Func<FormKey, FormKey, List<byte[][]>> add, Action<IStarfieldMajorRecord, CopyPlan>? change = null,
+        Action<PlacedObject, FormKey>? place = null, bool withoutA = false, bool otherOrder = false, string? read = null)
     {
         using var temp = new TempDir();
         ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm");
@@ -645,6 +646,7 @@ public class RecordCopyMastersPlainByteTests
             var c = new Cell(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BCell", Flags = Cell.Flag.IsInteriorCell };
             var placed = new PlacedObject(b.GetNextFormKey(), StarfieldRelease.Starfield) { EditorID = "BRecord0" };
             placed.Base.SetTo(b.Statics.AddNew("BStatic").FormKey);
+            place?.Invoke(placed, second);
             c.Temporary.Add(placed);
             AddCell(b, c);
             cell = c.FormKey;
@@ -668,6 +670,8 @@ public class RecordCopyMastersPlainByteTests
             var subrecords = record.Subrecords().ToList();
             // A placed object's after its EditorID, where Mutagen writes its snap links too.
             subrecords.InsertRange(type == "REFR" ? 1 : subrecords.Count, added[keys.FindIndex(k => k.ID == (record.FormId & 0xFFFFFF))].Select(d => (sig, d)));
+            // In another order than Mutagen writes them, so BuildKit also asks Mutagen for the copy from before the change.
+            if (otherOrder) subrecords.Reverse(subrecords.Count - 2, 2);
             changed[record.FormId] = record.WithSubrecords(subrecords);
         }
         Assert.Equal(added.Count, changed.Count);
@@ -679,9 +683,9 @@ public class RecordCopyMastersPlainByteTests
             var mod = NewMod();
             var plan = RecordCopy.Override(mod, game, donorPath, list, [am, bm]);
             change?.Invoke((IStarfieldMajorRecord)mod.EnumerateMajorRecords().Single(r => r.FormKey == keys[0]), plan);
-            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = [bm, am] });
+            var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = withoutA ? [bm] : [bm, am] });
             var copies = RawPlugin.Read(path).Records().Where(r => r.Type == type).ToDictionary(r => r.FormId & 0xFFFFFF);
-            return keys.Select(k => copies[k.ID].Subrecords().Where(s => s.Sig == sig).Select(s => s.Data).ToList()).ToList();
+            return keys.Select(k => copies[k.ID].Subrecords().Where(s => s.Sig == (read ?? sig)).Select(s => s.Data).ToList()).ToList();
         }
     }
 
@@ -755,5 +759,35 @@ public class RecordCopyMastersPlainByteTests
         var data = Assert.Single(Assert.Single(copied));
         if (copy == "declared") Assert.Equal(U(2), data[..4]);
         else Assert.Equal(expected, data);
+    }
+
+    // A keyword count or an item count that is the same number as the count of snap links stays a count.
+    [Theory]
+    [InlineData("KSIZ", false)]
+    [InlineData("KSIZ", true)]
+    [InlineData("XCNT", false)]
+    [InlineData("XCNT", true)]
+    public void CountEqualToTheSnapLinkCountStaysWhenTheFirstMasterMoves(string sig, bool changed)
+    {
+        var copied = CopiedWithTheFirstMasterMoved("REFR", "XSL1", (_, second) => [[U(1, 0x01000000 | second.ID, 1, 2, 3)]],
+            changed ? (record, plan) => { ((PlacedObject)record).Scale = 2; plan.Declare(record.FormKey, "XSCL"); } : null,
+            (placed, keyword) => { placed.Components.Add(new KeywordFormComponent { Keywords = [new FormLink<IKeywordGetter>(keyword)] }); placed.Count = 1; }, read: sig);
+        Assert.Equal(U(1), Assert.Single(Assert.Single(copied)));
+    }
+
+    // Taking the snap links out also takes out the master that Mutagen needs to write their count. In a record that Mutagen writes in
+    // another order, BuildKit also writes the copy from before the change: the message must still say what to declare.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SnapLinksCanBeTakenOutWithTheirCountsMaster(bool otherOrder)
+    {
+        List<List<byte[]>> Copied() => CopiedWithTheFirstMasterMoved("REFR", "XSL1", (_, second) => [[U(1, 0x01000000 | second.ID, 1, 2, 3)]], (record, plan) =>
+        {
+            ((PlacedObject)record).SnapLinks = null;
+            plan.Declare(record.FormKey, "XSL1");
+        }, (placed, _) => { placed.Count = 1; placed.Scale = 2; }, withoutA: true, otherOrder: otherOrder);
+        if (otherOrder) Assert.Contains("your change can't be placed among", Assert.Throws<InvalidOperationException>(Copied).Message);
+        else Assert.Empty(Assert.Single(Copied()));
     }
 }
