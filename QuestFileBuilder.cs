@@ -125,6 +125,7 @@ internal sealed partial class QuestFileBuilder
             foreach (var property in script.Properties.Where(p => p.Kind == "record")) RecordOf(script, property);
         if (problems.Count > 0) return;   // the rest needs the aliases, and one mistake shouldn't be reported twice
 
+        StoreTexts();
         foreach (var m in file.Messages) records[m.Id] = Messages.Hud(mod, file.Prefix + m.Id, m.Text, m.Seconds).FormKey;
         foreach (var s in file.Stages) Quests.Stage(mod, quest, s.Stage, s.Log, end: s.End);
         foreach (var o in file.Objectives) Quests.Objective(mod, quest, o.Objective, o.Text, o.Targets.SelectMany(TargetsOf));
@@ -143,6 +144,18 @@ internal sealed partial class QuestFileBuilder
             foreach (var script in attach) Attach(quest, script);
             sources.Add(new(QuestFileScripts.SourcePath(attach[0].Name), source));
         }
+    }
+
+    /// <summary>The game fills a text's &lt;Alias=Name&gt; only from an alias with the Stores Text flag: the player's needs none, and
+    /// Quests.FindLocationAlias sets it.</summary>
+    void StoreTexts()
+    {
+        IEnumerable<string?> texts = [file.QuestName, .. file.Stages.Select(s => s.Log), .. file.Objectives.Select(o => o.Text),
+            .. file.Conversations.SelectMany(c => c.Choices.SelectMany(x => new[] { x.Player, x.Reply }).Concat(c.Opening).Append(c.TalkMenu)),
+            .. file.Scenes.SelectMany(s => s.Lines.Select(l => l.Text))];
+        foreach (Match tag in texts.SelectMany(t => QuestFileReader.AliasPattern().Matches(t ?? "")))
+            if (tag.Groups[1].Value is var name && name != QuestFileRules.Player && aliases[name] is QuestReferenceAlias alias)
+                alias.Flags |= AQuestAlias.Flag.StoresText;
     }
 
     /// <summary>The scripts of the terminal entries that set a stage. The ID lock replaces the records it moves, so the
@@ -311,7 +324,8 @@ internal sealed partial class QuestFileBuilder
         }
 
         if (script.On == "quest") (quest.VirtualMachineAdapter ??= new QuestAdapter { Version = 6, ObjectFormat = 2 }).Scripts.Add(Entry());
-        else foreach (var alias in aliasesOf[script.On]) Quests.AliasScript(quest, alias, script.Name, Entry().Properties);
+        // Of a place, only the location has it: its marker's alias is another type, which the script could not extend too.
+        else foreach (var alias in aliasesOf[script.On] is [QuestLocationAlias place, ..] ? [place] : aliasesOf[script.On]) Quests.AliasScript(quest, alias, script.Name, Entry().Properties);
     }
 }
 

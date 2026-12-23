@@ -65,7 +65,7 @@ public class QuestFilePageTests
             "\"shapes\": " + Rows(QuestFileRules.Shapes.Select(s => (s.Key, new
             {
                 s.Value.Title, s.Value.Key, s.Value.Defines, s.Value.OneOf,
-                Fields = s.Value.Fields.Select(f => new { f.Name, Kind = f.Kind.ToString(), f.Required, f.List, f.Of, Min = (int?)f.Min, f.Max, AtLeast = (int?)f.AtLeast, f.AtMost, f.Values, f.With, f.WithValue, f.NeededWith }),
+                Fields = s.Value.Fields.Select(f => new { f.Name, Kind = f.Kind.ToString(), f.Required, f.List, f.Of, Min = (int?)f.Min, f.Max, AtLeast = (int?)f.AtLeast, f.AtMost, f.Values, f.With, f.WithValue, f.NeededWith, f.Tags }),
             }))),
             "\"refs\": " + Rows(QuestFileRules.Refs.Select(r => (r.Key, r.Value))),
             "\"texts\": " + Rows(QuestFileRules.Texts.Select(t => (t.Key, t.Value))),

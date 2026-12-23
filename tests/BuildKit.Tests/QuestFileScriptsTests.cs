@@ -117,6 +117,9 @@ public class QuestFileScriptsTests
 
             Event OnStageSet(int auiStageID, int auiItemID)
             	Log("stage " + auiStageID + " is set")
+            	If QuestOver
+            		Return
+            	EndIf
             	If auiStageID == 10
             		Stage10()
             	ElseIf auiStageID == 20
@@ -259,6 +262,39 @@ public class QuestFileScriptsTests
         Assert.Equal(["Bring(Alias_Thief01, -8.0, 12.0)", "Bring(Alias_Thief05, 8.0, 12.0)", "Bring(Alias_Thief06, -2.0, 15.0)", "Bring(Alias_Thief07, 2.0, 15.0)"],
             Body(source, "Function Stage30(").Where(l => l.StartsWith("Bring(", StringComparison.Ordinal)).Where((_, i) => i is 0 or > 3));
         Assert.Contains("ElseIf (akSender == Given_Note || akSender == Alias_Note.GetRef()) && GetStageDone(10) && !GetStageDone(20)", Body(source, "Event ObjectReference.OnRead("));
+    }
+
+    /// <summary>The example, with a stage 45 that a conversation sets and that ends the quest too.</summary>
+    static readonly string TwoEndings = Edit(QuestFileTests.Example,
+        "\"goodbye\": true }", "\"stage\": 45 }", "    { \"stage\": 50,", "    { \"stage\": 45, \"end\": \"fail\" },\n    { \"stage\": 50,");
+
+    // The terminal stays while the player uses it. When the quest ends in another way, nothing needs it any more.
+    [Fact]
+    public void ATerminalThatCanEndTheQuestGoesAwayWhenAnotherStageEndsIt()
+    {
+        var source = SourcesOf(TwoEndings)[QuestSource];
+        Assert.Contains("	Placed_Records.Delete()", Body(source, "Function Stage45("));
+        Assert.DoesNotContain(Body(source, "Function Stage50("), l => l.Contains("Placed_Records"));
+    }
+
+    // The terminal that ended the quest is still there, and its other entry may set another ending stage.
+    [Fact]
+    public void AStageSetAfterTheEndDoesNothing()
+    {
+        var set = Body(SourcesOf(TwoEndings)[QuestSource], "Event OnStageSet(");
+        Assert.Equal(["Log(\"stage \" + auiStageID + \" is set\")", "If QuestOver", "	Return", "EndIf", "If auiStageID == 10"], set.Take(5));
+    }
+
+    [Fact]
+    public void ATerminalThatTwoStagesPlaceIsThereOnce()
+    {
+        var once = Body(SourcesOf(QuestFileTests.Example)[QuestSource], "Function Stage40(");
+        Assert.DoesNotContain("	Placed_Records.Delete()", once);
+        var source = SourcesOf(Edit(QuestFileTests.Example, "{ \"show\": 20 }", "{ \"show\": 20 }, { \"place\": \"Records\" }"))[QuestSource];
+        foreach (var stage in new[] { 20, 40 })
+            Assert.Equal(["If Placed_Records != None", "	Placed_Records.Disable()", "	Placed_Records.Delete()", "	Placed_Records = None", "EndIf",
+                "Placed_Records = player.PlaceAtMe(Record_Records, 1, true, true)"],
+                Body(source, $"Function Stage{stage}(").SkipWhile(l => l != "If Placed_Records != None").Take(6));
     }
 
     /// <summary>The example, with a stage that waits for the slate on the first thief to be read.</summary>

@@ -138,6 +138,10 @@ internal sealed class QuestFileScripts
         var busy = file.Stages.Where(s => s.Do.Count > 0 || s.End != StageEnd.None).ToList();
         Line("Event OnStageSet(int auiStageID, int auiItemID)");
         Line(1, "Log(\"stage \" + auiStageID + \" is set\")");
+        // The terminal that ended the quest is still there, and another entry of it may set a stage.
+        Line(1, "If QuestOver");
+        Line(2, "Return");
+        Line(1, "EndIf");
         foreach (var (stage, i) in busy.Select((s, i) => (s, i)))
         {
             Line(1, $"{(i == 0 ? "If" : "ElseIf")} auiStageID == {N(stage.Stage)}");
@@ -205,6 +209,7 @@ internal sealed class QuestFileScripts
             case "place":
                 // Straight ahead of the player, with the player's heading: the screen side faces the player.
                 var (terminal, placed) = (Record("Terminal", action.Name!), Kept("Placed_" + action.Name));
+                if (file.Stages.Sum(s => s.Do.Count(a => a.Kind == "place" && a.Name == action.Name)) > 1) RemovePlaced(placed);
                 Line(1, $"{placed} = player.PlaceAtMe({terminal}, 1, true, true)");
                 Line(1, $"{placed}.MoveTo(player, 0.0, 1.5, 0.0, true, true)");
                 Line(1, $"{placed}.Enable()");
@@ -241,16 +246,11 @@ internal sealed class QuestFileScripts
 
     void End(QuestFileStage stage, string mark)
     {
-        // A terminal that sets an ending stage stays: the player is still using it.
+        // The terminal whose entry sets this stage stays: the player is still using it.
         foreach (var id in file.Stages.SelectMany(s => s.Do).Where(a => a.Kind == "place").Select(a => a.Name!).Distinct())
         {
-            if (file.Terminals.First(t => t.Id == id).Entries.Any(e => file.Stages.Any(s => s.Stage == e.Stage && s.End != StageEnd.None))) continue;
-            var placed = Kept("Placed_" + id);
-            Line(1, $"If {placed} != None");
-            Line(2, $"{placed}.Disable()");
-            Line(2, $"{placed}.Delete()");
-            Line(2, $"{placed} = None");
-            Line(1, "EndIf");
+            if (file.Terminals.First(t => t.Id == id).Entries.Any(e => e.Stage == stage.Stage)) continue;
+            RemovePlaced(Kept("Placed_" + id));
         }
         // Papyrus can't fail a quest: the stage's log entry does (its Fail Quest flag). The game's own scripts fail the objectives.
         Line(1, stage.End == StageEnd.CompleteQuest ? "CompleteQuest()" : "FailAllObjectives()");
@@ -264,6 +264,15 @@ internal sealed class QuestFileScripts
         Line(1, "; The pickup notices would hide a message that comes at once.");
         Line(1, $"Utility.Wait({MessageDelay})");
         foreach (var message in messages) Line(1, $"{Record("Message", message.Name!)}.Show()");
+    }
+
+    void RemovePlaced(string placed)
+    {
+        Line(1, $"If {placed} != None");
+        Line(2, $"{placed}.Disable()");
+        Line(2, $"{placed}.Delete()");
+        Line(2, $"{placed} = None");
+        Line(1, "EndIf");
     }
 
     // ---- what sets a stage ----

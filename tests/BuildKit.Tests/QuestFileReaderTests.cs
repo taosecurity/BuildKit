@@ -174,6 +174,11 @@ public class QuestFileReaderTests
     [InlineData("an alias in a text that is not there",
         new[] { "\"text\": \"Deal with the thieves\"", "\"text\": \"Kill <Alias=Thief> and <Alias.ShortName=Thief02>\"" },
         "(34): objective 30, \"text\": the text names <Alias=Thief>, and the quest has no such alias. Fix: use one of Player, Clerk, Thief01, Thief02, Note, Orders, Hideout, HideoutMarker.")]
+    [InlineData("an alias in a message, an item and a terminal, where the game doesn't fill it in",
+        new[] { "\"The Lost Parcel: done.\"", "\"<Alias=Clerk> thanks you.\"", "\"The parcel never came.\"", "\"Ask <Alias.ShortName=Clerk>.\"", "\"Status: lost.\"", "\"Lost by <Alias=Clerk>.\"" },
+        "(14): item \"Note\", \"text\": the text has <Alias.ShortName=Clerk>, which can't be filled in here, so the player would see the tag itself. Fix: write the name instead.",
+        "(19): terminal \"Records\", entry 1, \"text\": the text has <Alias=Clerk>, which can't be filled in here, so the player would see the tag itself. Fix: write the name instead.",
+        "(22): message \"Msg_Done\", \"text\": the text has <Alias=Clerk>, which can't be filled in here, so the player would see the tag itself. Fix: write the name instead.")]
     public void AReferenceToNothingOrToTheWrongKindIsRefused(string what, string[] edits, params string[] expected) { _ = what; Expect(edits, expected); }
 
     [Theory]
@@ -222,6 +227,9 @@ public class QuestFileReaderTests
     [InlineData("a stage that waits for itself",
         new[] { "\"after\": 10", "\"after\": 20" },
         "(26): stage 20, \"after\": the stage waits for itself, so it would never be set. Fix: name the stage that comes before it, or take \"after\" out.")]
+    [InlineData("a terminal placed by the stage that ends the quest",
+        new[] { "{ \"pay\": 100 }", "{ \"place\": \"Records\" }" },
+        "(29): stage 50, \"place\": the stage ends the quest, and its terminals are taken away with it. Fix: place the terminal in an earlier stage.")]
     public void ARuleTheFileBreaksIsRefused(string what, string[] edits, params string[] expected) { _ = what; Expect(edits, expected); }
 
     [Theory]
@@ -375,6 +383,9 @@ public class QuestFileReaderTests
     [InlineData("an item of the game to collect", "\"when\": { \"read\": \"Note\", \"after\": 10 }", "\"when\": { \"has\": \"InorgCommonIron\", \"count\": 5 }")]
     [InlineData("aliases in texts", "\"text\": \"Deal with the thieves\", \"targets\": [\"Thief\"]",
         "\"text\": \"Go to <Alias=Hideout> and find <Alias.ShortName=Thief02>, <Alias=Player>\", \"targets\": [\"Hideout\", \"Note\"]")]
+    [InlineData("aliases in the other texts that can have them", "\"name\": \"The Lost Parcel\"", "\"name\": \"A Parcel for <Alias=Clerk>\"",
+        "\"The thieves are dead.\"", "\"<Alias=Thief01> is dead.\"", "\"About the delivery note.\"", "\"About <Alias=Note>.\"", "\"You found the note? Good.\"", "\"<Alias=Player>? Good.\"",
+        "\"Who took it?\"", "\"Was it <Alias=Thief01>?\"", "\"Two thieves. They hang around here.\"", "\"<Alias=Thief01>, at <Alias=Hideout>.\"")]
     [InlineData("choices without names", "\"id\": \"Who\", ", "", "\"id\": \"Bye\", ", "")]
     [InlineData("a whole number written with a fraction", "\"count\": 2", "\"count\": 2.0")]
     public void AFileThatUsesOtherPartsHasNoProblems(string what, params string[] edits) { _ = what; Expect(edits); }

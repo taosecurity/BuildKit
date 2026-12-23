@@ -91,7 +91,7 @@ internal sealed partial class QuestFileReader
     readonly List<QuestFileProblem> problems = [];
     readonly List<Defined> defined = [];
     readonly List<(QuestNode Value, QuestField Field, string At)> references = [];
-    readonly List<(QuestNode Value, string At)> texts = [];
+    readonly List<(QuestNode Value, QuestField Field, string At)> texts = [];
 
     /// <summary>The mistakes and warnings of the file, sorted by line, and the model when there are no mistakes.</summary>
     public static (List<QuestFileProblem> Problems, QuestFileModel? Model) Read(ReadOnlySpan<byte> bytes)
@@ -102,7 +102,7 @@ internal sealed partial class QuestFileReader
         {
             reader.Walk(root, "file", "", "");
             foreach (var (value, field, at) in reader.references) reader.Resolve(value, field, at);
-            foreach (var (value, at) in reader.texts) reader.CheckAliases(value, at);
+            foreach (var (value, field, at) in reader.texts) reader.CheckAliases(value, field, at);
             if (root.Kind == QuestNodeKind.Object) reader.CheckRules(root);
             if (reader.problems.All(p => p.IsWarning)) model = QuestFileModel.From(root);
         }
@@ -249,7 +249,7 @@ internal sealed partial class QuestFileReader
         if (string.IsNullOrWhiteSpace(value.Text)) { Add(value.Line, at, field.Required || field.List ? "empty" : "emptyOptional"); return; }
         switch (kind)
         {
-            case QuestFieldKind.Text: texts.Add((value, at)); break;
+            case QuestFieldKind.Text: texts.Add((value, field, at)); break;
             case QuestFieldKind.Papyrus when value.Text.AsSpan().IndexOfAny('\r', '\n') >= 0: Add(value.Line, at, "oneLine"); break;
             case QuestFieldKind.Id when !IdPattern().IsMatch(value.Text): Add(value.Line, at, "id", value.Text); break;
             case QuestFieldKind.Script when !ScriptPattern().IsMatch(value.Text): Add(value.Line, at, "scriptName", value.Text); break;
@@ -367,12 +367,13 @@ internal sealed partial class QuestFileReader
         _ => "a " + d.Kind,
     };
 
-    void CheckAliases(QuestNode text, string at)
+    void CheckAliases(QuestNode text, QuestField field, string at)
     {
         foreach (Match m in AliasPattern().Matches(text.Text))
         {
             var names = Allowed("alias");
-            if (!names.Contains(m.Groups[1].Value)) Add(text.Line, at, "textAlias", m.Groups[1].Value, Offer(m.Groups[1].Value, names));
+            if (!field.Tags) Add(text.Line, at, "noTags", m.Value);
+            else if (!names.Contains(m.Groups[1].Value)) Add(text.Line, at, "textAlias", m.Groups[1].Value, Offer(m.Groups[1].Value, names));
         }
     }
 
@@ -397,8 +398,9 @@ internal sealed partial class QuestFileReader
         foreach (var scene in Entries(root, "scene")) CheckScene(root, scene.Entry, scene.At);
 
         foreach (var stage in Entries(root, "stage").Where(s => s.Entry["end"] != null))
-            foreach (var action in Items(stage.Entry["do"]).Where(a => a["startScene"] != null))
-                Add(action.Line, Join(stage.At, Quote("startScene")), "sceneAtEnd");
+            foreach (var action in Items(stage.Entry["do"]))
+                if (action["startScene"] != null) Add(action.Line, Join(stage.At, Quote("startScene")), "sceneAtEnd");
+                else if (action["place"] != null) Add(action.Line, Join(stage.At, Quote("place")), "placeAtEnd");
 
         foreach (var stage in Entries(root, "stage").Where(s => defined.Any(d => d.Entry == s.Entry)))   // not one whose number is taken
             if (stage.Entry["when"]?["after"] is { Whole: { } after } self && after == stage.Entry["stage"]?.Whole)
@@ -535,7 +537,7 @@ internal sealed partial class QuestFileReader
 
     // <Alias=Clerk>, and the forms with a part of the name, such as <Alias.ShortName=Clerk>.
     [GeneratedRegex(@"<Alias(?:\.\w+)?=([^<>]*)>", RegexOptions.IgnoreCase)]
-    private static partial Regex AliasPattern();
+    internal static partial Regex AliasPattern();
 
     // The game's own Creations are named SFBGS001.esm and so on.
     [GeneratedRegex(@"^SFBGS[0-9A-F]{3}\z", RegexOptions.IgnoreCase)]

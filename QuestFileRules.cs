@@ -31,10 +31,11 @@ internal enum QuestFieldKind
 
 /// <summary>One field. List = the field holds a list of these, with at least AtLeast and at most AtMost entries. Min and
 /// Max limit a number (for a Ref to a stage: the highest stage that can be set there). With = the field makes sense only
-/// beside this other field (WithValue: only when that field has this value). NeededWith = required beside that field.</summary>
+/// beside this other field (WithValue: only when that field has this value). NeededWith = required beside that field.
+/// Tags = a text where the game fills in &lt;Alias=Name&gt;.</summary>
 internal sealed record QuestField(string Name, QuestFieldKind Kind, bool Required = false, bool List = false, string? Of = null,
     int Min = 0, int Max = int.MaxValue, int AtLeast = 0, int AtMost = int.MaxValue, string[]? Values = null,
-    string? With = null, string? WithValue = null, string? NeededWith = null);
+    string? With = null, string? WithValue = null, string? NeededWith = null, bool Tags = false);
 
 /// <summary>The fields of one kind of entry, in the order the page writes them. Title and Key name an entry in messages
 /// (stage 40, character "Clerk"). Defines = other entries can refer to it by its Key. OneOf = exactly one of these fields
@@ -101,7 +102,7 @@ internal static class QuestFileRules
         ]),
         ["quest"] = new([
             F("id", QuestFieldKind.Id, true),
-            F("name", QuestFieldKind.Text, true),
+            F("name", QuestFieldKind.Text, true) with { Tags = true },
             F("type", QuestFieldKind.Game),
             F("startsWithGame", QuestFieldKind.Bool),
         ], Key: "id", Defines: true),
@@ -148,7 +149,7 @@ internal static class QuestFileRules
         ], "message", "id", true),
         ["stage"] = new([
             F("stage", QuestFieldKind.Whole, true) with { Max = MaxNumber },
-            F("log", QuestFieldKind.Text),
+            F("log", QuestFieldKind.Text) with { Tags = true },
             F("when", QuestFieldKind.Object) with { Of = "when" },
             F("do", QuestFieldKind.Object) with { List = true, Of = "action" },
             F("end", QuestFieldKind.Choice) with { Values = ["complete", "fail"] },
@@ -175,15 +176,15 @@ internal static class QuestFileRules
         ], OneOf: Actions),
         ["objective"] = new([
             F("objective", QuestFieldKind.Whole, true) with { Max = MaxNumber },
-            F("text", QuestFieldKind.Text, true),
+            F("text", QuestFieldKind.Text, true) with { Tags = true },
             F("targets", QuestFieldKind.Ref) with { List = true, Of = "target" },
         ], "objective", "objective", true),
         ["conversation"] = new([
             F("id", QuestFieldKind.Id, true),
             F("speaker", QuestFieldKind.Ref, true) with { Of = "oneCharacter" },
-            F("talkMenu", QuestFieldKind.Text, true),
+            F("talkMenu", QuestFieldKind.Text, true) with { Tags = true },
             F("if", QuestFieldKind.Object) with { Of = "if" },
-            F("opening", QuestFieldKind.Text, true) with { List = true, AtLeast = 1 },
+            F("opening", QuestFieldKind.Text, true) with { List = true, AtLeast = 1, Tags = true },
             F("choices", QuestFieldKind.Object, true) with { List = true, Of = "choice", AtLeast = 1, AtMost = Quests.MaxChoices },
         ], "conversation", "id", true),
         ["if"] = new([
@@ -192,8 +193,8 @@ internal static class QuestFileRules
         ]),
         ["choice"] = new([
             F("id", QuestFieldKind.Id),
-            F("player", QuestFieldKind.Text, true),
-            F("reply", QuestFieldKind.Text, true),
+            F("player", QuestFieldKind.Text, true) with { Tags = true },
+            F("reply", QuestFieldKind.Text, true) with { Tags = true },
             F("stage", QuestFieldKind.Ref) with { Of = "stage", Max = MaxSceneStage },
             F("goodbye", QuestFieldKind.Bool),
         ], "choice", "id"),
@@ -207,7 +208,7 @@ internal static class QuestFileRules
         ], "scene", "id", true),
         ["line"] = new([
             F("by", QuestFieldKind.Ref, true) with { Of = "oneCharacter" },
-            F("text", QuestFieldKind.Text, true),
+            F("text", QuestFieldKind.Text, true) with { Tags = true },
         ], "line"),
         ["script"] = new([
             F("name", QuestFieldKind.Script, true),
@@ -220,7 +221,7 @@ internal static class QuestFileRules
             F("int", QuestFieldKind.Whole) with { Min = int.MinValue },
             F("float", QuestFieldKind.Number),
             F("bool", QuestFieldKind.Bool),
-            F("text", QuestFieldKind.Text),
+            F("text", QuestFieldKind.Text) with { Tags = true },     // the modder's own script knows what it is for
         ], "property", OneOf: ["record", "alias", "int", "float", "bool", "text"]),
     };
 
@@ -275,6 +276,7 @@ internal static class QuestFileRules
         ["wrongKind"] = new("\"{0}\" is {1}, and this needs {2}", "use {3}"),
         ["highStage"] = new("a choice or a scene can't set stage {0}: the highest is {1}", "give the stage a number up to {1}"),
         ["textAlias"] = new("the text names <Alias={0}>, and the quest has no such alias", "use one of {1}"),
+        ["noTags"] = new("the text has {0}, which can't be filled in here, so the player would see the tag itself", "write the name instead"),
         ["percent"] = new("the text has a \"%\", which the game reads as the place of a number", "write \"percent\""),
         ["oneLine"] = new("the Papyrus has a line break", "write one line per \"papyrus\" entry"),
         ["pluginPlain"] = new("\"{0}\" is not a plain plugin file name", "write a name such as MyMod.esm, without a folder"),
@@ -292,6 +294,7 @@ internal static class QuestFileRules
         ["notInScene"] = new("\"{0}\" is not in this scene", "use {1} or {2}"),
         ["sceneNotStarted"] = new("nothing in this file starts the scene", "add \"start\": \"quest\", or { \"startScene\": \"{0}\" } to a stage, unless your own script starts it"),
         ["sceneAtEnd"] = new("the stage ends the quest, and its scenes stop with it", "start the scene in an earlier stage, and name this stage in the scene's \"stage\""),
+        ["placeAtEnd"] = new("the stage ends the quest, and its terminals are taken away with it", "place the terminal in an earlier stage"),
         ["noEnding"] = new("no stage ends the quest, so it stays in the player's list", "add \"end\": \"complete\" to the last stage, unless your own script ends it"),
         ["afterSelf"] = new("the stage waits for itself, so it would never be set", "name the stage that comes before it, or take \"after\" out"),
         ["notGiven"] = new("no stage gives this item and nobody carries it, so the player can't get it", "add { \"give\": \"{0}\" } to a stage, or \"carriedBy\" to the item"),

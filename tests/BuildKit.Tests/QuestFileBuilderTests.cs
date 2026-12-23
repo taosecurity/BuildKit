@@ -224,6 +224,37 @@ public class QuestFileBuilderTests
         Assert.Equal((int)marker.ID, quest.Objectives.Single(o => o.Index == 40).Targets.Single().AliasID);
     }
 
+    // In Starfield.esm the aliases that a text names have this flag (all 211 in quest names, 246 of 254 in objectives), and the
+    // Creation Kit's documentation asks for it: without it the player sees the tag itself.
+    [Theory]
+    [InlineData("a quest's name", "\"name\": \"The Lost Parcel\"", "Clerk")]
+    [InlineData("a log text", "The thieves are dead.", "Thief02")]
+    [InlineData("an objective", "Read the note", "Note")]
+    [InlineData("the talk menu", "About the delivery note.", "Orders")]
+    [InlineData("an opening line", "You found the note? Good.", "Manager")]
+    [InlineData("a choice", "Who took it?", "Thief01")]
+    [InlineData("a reply", "Come back when you can.", "HideoutMarker")]
+    [InlineData("a line of a scene", "Where is it?", "Clerk")]
+    public void AnAliasThatATextNamesStoresItsText(string what, string said, string name)
+    {
+        _ = what;
+        using var bench = new Bench();
+        static HashSet<string> Storing(Quest quest) => quest.Aliases!.OfType<QuestReferenceAlias>().Where(a => a.Flags!.Value.HasFlag(AQuestAlias.Flag.StoresText)).Select(a => a.Name!).ToHashSet();
+        Assert.Empty(Storing(bench.Read(Full).Quests.Single()));
+        var tagged = said.StartsWith('"') ? $"\"name\": \"<Alias={name}> and <Alias=Player>\"" : $"<Alias.ShortName={name}> and <Alias=Player>";
+        Assert.Equal([name], Storing(bench.Read(Edit(Full, said, tagged)).Quests.Single()));
+    }
+
+    // The marker's alias is another type (ReferenceAlias), so a script for one of the two can't be on the other.
+    [Fact]
+    public void AScriptOnAPlaceIsOnItsLocationAliasOnly()
+    {
+        using var bench = new Bench();
+        var quest = bench.Read(Edit(QuestFileTests.Example, "\"scripts\": []", "\"scripts\": [ { \"name\": \"MYM:PlaceScript\", \"on\": \"Hideout\" } ]")).Quests.Single();
+        var holder = Assert.Single(quest.VirtualMachineAdapter!.Aliases, a => a.Scripts.Any(s => s.Name == "MYM:PlaceScript"));
+        Assert.Equal((short)quest.Aliases!.OfType<QuestLocationAlias>().Single().ID, holder.Property.Alias);
+    }
+
     [Fact]
     public void ItemsTerminalsMessagesAndOptionsHaveTheirTexts()
     {

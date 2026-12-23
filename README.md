@@ -202,8 +202,15 @@ are allowed (the page drops comments when it saves, and says so first):
   entry can set a stage too.
 - **A choice** sets a `stage`, says `goodbye`, or is a question: after a question the player comes back to the same
   choices. Give each choice an `id`, so its FormIDs stay when choices move.
+- **Names in texts.** `<Alias=Clerk>` in the quest's name, a stage's `log`, an objective, a conversation or a scene shows
+  the name of that character, item or place in the game (of a group, `<Alias=Thief01>`). It has not been played yet.
+  Items, terminals and messages can't have it, and `check` says so.
+- **A terminal** that a stage places is taken away when the quest ends, except the one whose entry just ended it. An
+  ending stage can't place one.
 - **Your own script** goes in `scripts`: `{ "name": "MYM:MyScript", "on": "quest", "properties": { "Reward": { "int": 5 } } }`.
-  `on` is `quest`, `Player`, or the `id` of a character, item or place. A `papyrus` line in a stage is one line of your
+  `on` is `quest`, `Player`, or the `id` of a character, item or place (a script on a place extends `LocationAlias`,
+  one on a character or an item `ReferenceAlias`). With a script of yours on the quest and no `when` or `do` in any stage,
+  BuildKit writes no quest script, so yours must also stop the quest at its end. A `papyrus` line in a stage is one line of your
   own code. It can use `player`, and a property such as `Alias_Clerk`, `Record_Note`, `Given_Note` or
   `Placed_Records` only when the generated script already declares it: read the script after the first build. Read a
   stranger's quest file before you build it, like any source code.
