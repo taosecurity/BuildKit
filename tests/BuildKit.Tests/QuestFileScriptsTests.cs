@@ -110,6 +110,7 @@ public class QuestFileScriptsTests
             Location Property Stage10_Location Auto Const Mandatory
             Form Property Stage20_Item Auto Const Mandatory
             Bool QuestOver = false
+            Bool EndIsSet = false
 
             Event OnQuestInit()
             	Log("the quest started")
@@ -139,6 +140,7 @@ public class QuestFileScriptsTests
             	Actor player = Game.GetPlayer()
             	; From here nothing sets another stage.
             	QuestOver = true
+            	EndIsSet = true
             	player.AddItem(Game.GetCredits(), 100)
             	Log("stage 20: 100 credits paid")
             	CompleteQuest()
@@ -151,10 +153,10 @@ public class QuestFileScriptsTests
 
             ; The player is in a location when it is this one or one inside it.
             Function CheckPlace(Location akLoc)
-            	If QuestOver || akLoc == None
+            	If akLoc == None
             		Return
             	EndIf
-            	If !GetStageDone(10) && (akLoc == Stage10_Location || akLoc.IsChild(Stage10_Location))
+            	If !EndIsSet && !GetStageDone(10) && (akLoc == Stage10_Location || akLoc.IsChild(Stage10_Location))
             		Log("the player arrived: setting stage 10")
             		SetStage(10)
             	EndIf
@@ -162,11 +164,12 @@ public class QuestFileScriptsTests
 
             Function CheckItems()
             	Int count
-            	If !QuestOver && GetStageDone(10) && !GetStageDone(20)
+            	If !EndIsSet && GetStageDone(10) && !GetStageDone(20)
             		count = Game.GetPlayer().GetItemCount(Stage20_Item)
             		Log("stage 20 needs 5 of its item, the player has " + count)
             		If count >= 5
             			Log("the player has enough: setting stage 20")
+            			EndIsSet = true
             			SetStage(20)
             		EndIf
             	EndIf
@@ -253,9 +256,9 @@ public class QuestFileScriptsTests
         Assert.Equal(["Actor player = Game.GetPlayer()", "Record_Msg_Done.Show()", "Record_Quarrel.Start()", "Log(\"stage 21: scene Quarrel started\")", "Debug.Trace(\"mine\")"],
             Body(source, "Function Stage21("));
         // a failing stage has no FailQuest(), which Papyrus doesn't have, and takes the terminal away
-        Assert.Equal(["Actor player = Game.GetPlayer()", "; From here nothing sets another stage.", "QuestOver = true",
+        Assert.Equal(["Actor player = Game.GetPlayer()", "; From here nothing sets another stage.", "QuestOver = true", "EndIsSet = true",
             "If Placed_Records != None", "	Placed_Records.Disable()", "	Placed_Records.Delete()", "	Placed_Records = None", "EndIf", "FailAllObjectives()"],
-            Body(source, "Function Stage22(").Take(9));
+            Body(source, "Function Stage22(").Take(10));
         // a character of the game is watched from the start
         Assert.Equal(["Log(\"the quest started\")", "WatchDeath(Alias_Manager)", "CheckKilled()"], Body(source, "Event OnQuestInit("));
         // rows of five
@@ -287,7 +290,7 @@ public class QuestFileScriptsTests
         Assert.Contains("\r\nBool Read_Orders = false\r\n", source);
         Assert.Contains("CheckRead()", Body(source, "Event OnStageSet("));
         var check = Body(source, "Function CheckRead(");
-        Assert.Equal(["If !QuestOver && Read_Orders && GetStageDone(40) && !GetStageDone(35)", "	Log(\"item Orders was read: setting stage 35\")", "	SetStage(35)", "EndIf"],
+        Assert.Equal(["If !EndIsSet && GetStageDone(40) && !GetStageDone(35) && Read_Orders", "	Log(\"item Orders was read: setting stage 35\")", "	SetStage(35)", "EndIf"],
             check.SkipWhile(l => !l.Contains("Read_Orders")).Take(4));
         Assert.DoesNotContain("Read", SourcesOf(Edit(QuestFileTests.Example, "\"when\": { \"read\": \"Note\", \"after\": 10 }, ", ""))[QuestSource]);
     }
@@ -331,6 +334,30 @@ public class QuestFileScriptsTests
         Assert.Equal(["Log(\"stage \" + auiStageID + \" is set\")", "If QuestOver", "	Return", "EndIf", "If auiStageID == 10"], set.Take(5));
     }
 
+    // Both may be true at the same moment, when the stage they wait for is set. OnStageSet can come after the whole check, so
+    // the check itself must know that an ending is set: the quest was completed and failed at once.
+    [Theory]
+    [InlineData("\"read\": \"Note\"", "\"read\": \"Orders\"", "Function CheckRead(")]
+    [InlineData("\"arrives\": \"CityNewAtlantisLocation\"", "\"arrives\": \"CityNewAtlantisLocation\"", "Function CheckPlace(")]
+    [InlineData("\"has\": \"Note\"", "\"has\": \"Orders\"", "Function CheckItems(")]
+    [InlineData("\"killed\": \"Thief\"", "\"killed\": \"Thief\"", "Function CheckKilled(")]
+    public void OnlyOneEndingIsSet(string first, string second, string check)
+    {
+        var source = SourcesOf(Edit(QuestFileTests.Example, "    { \"stage\": 50,",
+            $"    {{ \"stage\": 45, \"when\": {{ {first}, \"after\": 30 }}, \"end\": \"fail\" }},\n" +
+            $"    {{ \"stage\": 46, \"when\": {{ {second}, \"after\": 30 }}, \"end\": \"complete\" }},\n    {{ \"stage\": 50,"))[QuestSource];
+        var body = Body(source, check).Select(l => l.Trim()).ToList();
+        foreach (var stage in new[] { 45, 46 })
+        {
+            Assert.Equal("EndIsSet = true", body[body.IndexOf($"SetStage({stage})") - 1]);
+            Assert.Single(body, l => l.StartsWith($"If !EndIsSet && ", StringComparison.Ordinal) && l.Contains($"GetStageDone(30) && !GetStageDone({stage})"));
+        }
+        // the ending stage's own work must still run
+        Assert.DoesNotContain("EndIsSet", string.Join("\n", Body(source, "Event OnStageSet(")));
+        // and a stage that ends nothing leaves the checks open
+        Assert.DoesNotContain("EndIsSet = true", Body(SourcesOf(QuestFileTests.Example)[QuestSource], "Function CheckRead(").Select(l => l.Trim()));
+    }
+
     [Fact]
     public void ATerminalThatTwoStagesPlaceIsThereOnce()
     {
@@ -358,7 +385,7 @@ public class QuestFileScriptsTests
         Assert.Equal("""
             Scriptname QuestFile:MYM_QuestItemScript extends ReferenceAlias
             {Made by BuildKit from a quest file. Don't change this script: the next build writes it again.
-            It tells the quest's script that the player read an item that a character carried.}
+            It tells the quest's script that the player read the item in this alias.}
 
             Event OnAliasInit()
             	Debug.Trace("[MYM] watching the item " + GetRef() + " in " + self)
@@ -394,6 +421,20 @@ public class QuestFileScriptsTests
         Assert.False(File.Exists(mod.Source(ItemSource)));
     }
 
+    // The modder's own line hands the item over, so no stage registers for its OnRead: only its alias can notice the read.
+    [Fact]
+    public void AnItemThatOnlyTheModdersCodeGivesIsWatchedOnItsAlias()
+    {
+        using var mod = new Mod();
+        Assert.Equal(3, mod.Build(Edit(QuestFileTests.Example, "{ \"give\": \"Note\" }", "{ \"papyrus\": \"Alias_Note.ForceRefTo(player.PlaceAtMe(Record_Note))\" }")).Code);
+        var source = mod.Sources()[QuestSource];
+        Assert.Equal(["If akAlias == Alias_Note", "	Read_Note = true", "EndIf", "CheckRead()"], Body(source, "Function ItemRead(").Skip(1));
+        Assert.DoesNotContain("ObjectReference.OnRead", source);
+        var quest = mod.Read().Quests.Single();
+        var alias = quest.Aliases!.OfType<QuestReferenceAlias>().Single(a => a.Name == "Note");
+        Assert.Equal("QuestFile:MYM_QuestItemScript", quest.VirtualMachineAdapter!.Aliases.Single(a => a.Property.Alias == (short)alias.ID).Scripts.Single().Name);
+    }
+
     [Fact]
     public void OneItemScriptServesEveryCarriedItem()
     {
@@ -403,7 +444,7 @@ public class QuestFileScriptsTests
             "    { \"stage\": 40,", "    { \"stage\": 36, \"when\": { \"read\": \"Label\" } },\n    { \"stage\": 40,"));
         var read = Body(mod.Sources()[QuestSource], "Function ItemRead(");
         Assert.Equal(["If akAlias == Alias_Orders", "	Read_Orders = true", "ElseIf akAlias == Alias_Label", "	Read_Label = true", "EndIf"], read.Skip(1).Take(5));
-        Assert.Contains("If !QuestOver && Read_Label && !GetStageDone(36)", Body(mod.Sources()[QuestSource], "Function CheckRead("));
+        Assert.Contains("If !EndIsSet && !GetStageDone(36) && Read_Label", Body(mod.Sources()[QuestSource], "Function CheckRead("));
         Assert.Equal(2, mod.Read().Quests.Single().VirtualMachineAdapter!.Aliases.Count(a => a.Scripts.Any(s => s.Name == "QuestFile:MYM_QuestItemScript")));
     }
 

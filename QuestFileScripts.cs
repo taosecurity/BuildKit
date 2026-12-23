@@ -4,7 +4,7 @@
 //                                            deaths and the checks of "when" set stages
 //   QuestFile:<quest EditorID>PlayerScript   on the Player alias, only for "arrives" and "has": tells the quest script where the
 //                                            player is and what was picked up
-//   QuestFile:<quest EditorID>ItemScript     on the alias of each item that a character carries and a stage waits to be read:
+//   QuestFile:<quest EditorID>ItemScript     on the alias of each item that a stage waits to be read and a character carries, or no stage gives:
 //                                            tells the quest script. The game's own quests watch such an item from its alias (RI02's
 //                                            dossiers); registering for its OnRead from the quest's script failed in play.
 // Of the file's texts only "papyrus" lines go into a script. The rest are its ids (letters, digits and _) and its numbers.
@@ -56,7 +56,7 @@ internal sealed class QuestFileScripts
         var made = new List<QuestFileMadeScript> { new QuestFileScripts(file).QuestScript() };
         if (Whens(file, "arrives", "has").Any()) made.Add(new QuestFileScripts(file).PlayerScript());
         var maker = new QuestFileScripts(file);
-        if (file.Items.Where(i => maker.IsWatchedOnAlias(i.Id)).Select(i => i.Id).ToList() is { Count: > 0 } carried) made.Add(maker.ItemScript(carried));
+        if (file.Items.Where(i => maker.IsWatchedOnAlias(i.Id)).Select(i => i.Id).ToList() is { Count: > 0 } watched) made.Add(maker.ItemScript(watched));
         return made;
     }
 
@@ -115,15 +115,18 @@ internal sealed class QuestFileScripts
     bool IsBrought(string character) => file.Stages.Any(s => s.Do.Any(a => a.Kind == "bring" && a.Name == character));
     bool IsRead(string item) => Whens(file, "read").Any(w => w.When.Name == item);
     bool IsGiven(string item) => file.Stages.Any(s => s.Do.Any(a => a.Kind == "give" && a.Name == item));
-    /// <summary>A stage waits for it to be read, and it is made in a character's inventory: the script on its alias notices that.</summary>
-    bool IsWatchedOnAlias(string item) => IsRead(item) && file.Items.Any(i => i.Id == item && i.CarriedBy != null);
+    /// <summary>A stage waits for it to be read, and it comes from a character's inventory or from the modder's own code: the script
+    /// on its alias notices that. Of an item that a stage gives, the quest's script does.</summary>
+    bool IsWatchedOnAlias(string item) => IsRead(item) && (!IsGiven(item) || file.Items.Any(i => i.Id == item && i.CarriedBy != null));
     bool IsKilled(string character) => Whens(file, "killed").Any(w => w.When.Name == character);
 
     QuestFileMadeScript QuestScript()
     {
         // The debug option comes first among the properties, as in a script that was played.
         var debug = file.DebugGroup == null ? null : Record("GameplayOption", QuestFileRules.DebugOption);
+        // Two, because OnStageSet can come after the check that set the ending: EndIsSet stops the checks at once, QuestOver the stages.
         variables.Add("Bool QuestOver = false");
+        variables.Add("Bool EndIsSet = false");
         var checks = new List<string>();
         if (Whens(file, "arrives").Any()) checks.Add("CheckPlace(Game.GetPlayer().GetCurrentLocation())");
         if (Whens(file, "has").Any()) checks.Add("CheckItems()");
@@ -183,6 +186,7 @@ internal sealed class QuestFileScripts
         {
             Line(1, "; From here nothing sets another stage.");
             Line(1, "QuestOver = true");
+            Line(1, "EndIsSet = true");
         }
         // The notices of an ending, an item or credits would hide a message that comes at once.
         var wait = ends || stage.Do.Any(a => a.Kind is "give" or "pay");
@@ -285,13 +289,14 @@ internal sealed class QuestFileScripts
 
     // ---- what sets a stage ----
 
-    /// <summary>The condition of a trigger: the stage before it is done, and its own isn't.</summary>
+    /// <summary>The condition of a trigger: no ending is set, the stage before it is done, and its own isn't.</summary>
     static string Open(QuestFileStage stage, QuestFileWhen when) =>
-        (when.After is { } after ? $"GetStageDone({N(after)}) && " : "") + $"!GetStageDone({N(stage.Stage)})";
+        "!EndIsSet && " + (when.After is { } after ? $"GetStageDone({N(after)}) && " : "") + $"!GetStageDone({N(stage.Stage)})";
 
     void Set(int tabs, QuestFileStage stage, string why)
     {
         Line(tabs, $"Log(\"{why}: setting stage {N(stage.Stage)}\")");
+        if (stage.End != StageEnd.None) Line(tabs, "EndIsSet = true");
         Line(tabs, $"SetStage({N(stage.Stage)})");
     }
 
@@ -308,22 +313,22 @@ internal sealed class QuestFileScripts
         var read = Whens(file, "read").Select(w => w.When.Name).Distinct().ToList();
         if (read.Count == 0) return;
         // An item the player was given: the quest's script registered for its OnRead (as played).
-        var given = read.Where(item => IsGiven(item) || !IsWatchedOnAlias(item)).ToList();
+        var given = read.Where(IsGiven).ToList();
         if (given.Count > 0)
         {
             Line("Event ObjectReference.OnRead(ObjectReference akSender)");
             Line(1, "Log(\"OnRead from \" + akSender)");
-            Reads(given, item => IsGiven(item) ? $"(akSender == {Kept("Given_" + item)} || akSender == {Alias(item)}.GetRef())" : $"akSender == {Alias(item)}.GetRef()");
+            Reads(given, item => $"(akSender == {Kept("Given_" + item)} || akSender == {Alias(item)}.GetRef())");
             Line("EndEvent");
             Line();
         }
-        var carried = read.Where(IsWatchedOnAlias).ToList();
-        if (carried.Count > 0)
+        var watched = read.Where(IsWatchedOnAlias).ToList();
+        if (watched.Count > 0)
         {
             Line("; The script on the item's alias calls this.");
             Line("Function ItemRead(ReferenceAlias akAlias)");
             Line(1, "Log(\"OnRead from \" + akAlias.GetRef() + \" in \" + akAlias)");
-            Reads(carried, item => $"akAlias == {Alias(item)}");
+            Reads(watched, item => $"akAlias == {Alias(item)}");
             Line("EndFunction");
             Line();
         }
@@ -331,7 +336,7 @@ internal sealed class QuestFileScripts
         Line("Function CheckRead()");
         foreach (var (stage, when) in Whens(file, "read"))
         {
-            Line(1, $"If !QuestOver && {ReadFlag(when.Name)} && {Open(stage, when)}");
+            Line(1, $"If {Open(stage, when)} && {ReadFlag(when.Name)}");
             Set(2, stage, $"item {when.Name} was read");
             Line(1, "EndIf");
         }
@@ -373,7 +378,7 @@ internal sealed class QuestFileScripts
         foreach (var (stage, when) in Whens(file, "killed"))
         {
             var group = AliasesOf(when.Name);
-            Line(1, $"If !QuestOver && {Open(stage, when)}");
+            Line(1, $"If {Open(stage, when)}");
             Line(2, "there = 0");
             Line(2, "dead = 0");
             foreach (var alias in group)
@@ -410,7 +415,7 @@ internal sealed class QuestFileScripts
     {
         Line("; The player is in a location when it is this one or one inside it.");
         Line("Function CheckPlace(Location akLoc)");
-        Line(1, "If QuestOver || akLoc == None");
+        Line(1, "If akLoc == None");
         Line(2, "Return");
         Line(1, "EndIf");
         foreach (var (stage, when) in Whens(file, "arrives"))
@@ -432,7 +437,7 @@ internal sealed class QuestFileScripts
         Line(1, "Int count");
         foreach (var (stage, when) in Whens(file, "has"))
         {
-            Line(1, $"If !QuestOver && {Open(stage, when)}");
+            Line(1, $"If {Open(stage, when)}");
             Line(2, $"count = Game.GetPlayer().GetItemCount({Property("Form", ItemProperty(stage), "record", when.Name)})");
             Line(2, $"Log(\"stage {N(stage.Stage)} needs {N(when.Count)} of its item, the player has \" + count)");
             Line(2, $"If count >= {N(when.Count)}");
@@ -494,7 +499,7 @@ internal sealed class QuestFileScripts
         Line("EndFunction");
     }
 
-    // ---- the script of the items that characters carry ----
+    // ---- the script of the items that characters carry, or that the modder's own code hands over ----
 
     QuestFileMadeScript ItemScript(List<string> items)
     {
@@ -511,7 +516,7 @@ internal sealed class QuestFileScripts
         Line(1, $"{quest}.ItemRead(self)");
         Line("EndEvent");
         return Finish(ItemScriptName(file), items, "ReferenceAlias",
-            ["It tells the quest's script that the player read an item that a character carried."]);
+            ["It tells the quest's script that the player read the item in this alias."]);
     }
 
     // ---- the player's script ----

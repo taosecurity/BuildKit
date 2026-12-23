@@ -430,13 +430,15 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
 
 Since 0.11.0 there are helpers for what a small quest is made of. This made-up errand has a talk-menu conversation on a
 named character, two new thieves who carry a slate, a place the quest picks when it starts, and a terminal that ends it
-(`game` and `mod` as in the first example, with `using Mutagen.Bethesda.Plugins;` besides):
+(`game` and `mod` as in the first example, with `using Mutagen.Bethesda.Plugins;` besides). The rest is left to scripts of
+your own, or to `Quests.Fragments` as above: showing objective 10, bringing in the thieves when stage 20 is set, and
+placing the terminal:
 
 ```csharp
 var player  = game.Get<INpcGetter>("Player");
 var q       = Quests.Basic(mod, "MM_Parcel", "The Lost Parcel", priority: 60, startGameEnabled: true);
 q.Data!.Flags |= Quest.Flag.StartsEnabled;                                      // as on every game quest that starts with the game
-var s10     = Quests.Stage(mod, q, 10, log: "The clerk may know more.");
+var s10     = Quests.Stage(mod, q, 10, log: "The clerk may know more.", startUp: true);   // set when the quest starts
 var s20     = Quests.Stage(mod, q, 20, log: "The clerk sent me after the thieves.");
 var s30     = Quests.Stage(mod, q, 30, log: "The case is closed.", end: StageEnd.CompleteQuest);
 
