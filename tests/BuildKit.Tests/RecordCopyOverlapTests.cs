@@ -207,6 +207,64 @@ public class RecordCopyOverlapTests
         Assert.Contains("another number there: name Donor.esm first in WriteOptions.Masters, or leave this record out", e.Message);
     }
 
+    public static TheoryData<PluginStyle, uint, bool, string> CountsWithoutAFullMaster()
+    {
+        var data = new TheoryData<PluginStyle, uint, bool, string>();
+        foreach (var style in new[] { PluginStyle.Light, PluginStyle.Medium })
+            foreach (var count in new uint[] { 1, 3, 2048 })
+                foreach (var behind in new[] { false, true })
+                    foreach (var mode in new[] { "override", "changed", "declared", "set" }) data.Add(style, count, behind, mode);
+        return data;
+    }
+
+    // In a light or medium donor without a full master, Mutagen takes the count for a link to the donor's own record of that number
+    // (2048 is the ID of its first record). The donor is the new plugin's only master, or stands behind another of its style.
+    [Theory]
+    [MemberData(nameof(CountsWithoutAFullMaster))]
+    public void ACountOfWaterRowsStaysForADonorWithoutAFullMaster(PluginStyle style, uint count, bool behind, string mode)
+    {
+        using var temp = new TempDir();
+        ModKey other = ModKey.FromFileName("Other.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey room, water;
+        using (var game = new GameData(temp.Path))
+        {
+            var o = Plugin.New("Other.esm", style, "test", "another plugin");
+            o.Keywords.AddNew("K");
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+            var d = Plugin.New("Donor.esm", style, "test", "donor without a full master");
+            var cell = new Cell(d) { EditorID = "Room" };
+            var placed = new PlacedObject(d) { EditorID = "Water" };
+            cell.Temporary.Add(placed);
+            Fixtures.AddInteriorCell(d, cell);
+            (room, water) = (cell.FormKey, placed.FormKey);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var path = Path.Combine(temp.Path, "Donor.esm");
+        var raw = RawPlugin.Read(path);
+        var r = raw.Records().Single(r => r.Type == "REFR");
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords([.. r.Subrecords(), ("XWCN", U(count)), ("XWCU", new byte[count * 16])]) });
+        raw.Write(path);
+        ModKey[] order = behind ? [other, donor] : [donor];
+        using var data = new GameData(temp.Path);
+        foreach (var m in order) data.Open(m.FileName);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(room, "CELL", "Room", IsParent: true), new CopyRecord(water, "REFR", "Water", room)], order);
+        var copy = mod.EnumerateMajorRecords<IPlacedObject>().Single();
+        if (mode != "override") { copy.EditorID = "Changed"; plan.Declare(water, "EDID"); }
+        if (mode is "declared" or "set") plan.Declare(water, "XWCN");
+        if (mode == "set")   // one row less
+        {
+            count--;
+            copy.XWCN.SetTo(count > 0 ? new FormKey(donor, count) : null);
+            copy.XWCU = new byte[count * 16];
+            plan.Declare(water, "XWCU");
+        }
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [.. order] });
+        var fields = RawPlugin.Read(written).Records().Single(r => r.Type == "REFR").Subrecords();
+        Assert.Equal(count == 0 ? [] : [Convert.ToHexString(U(count))], fields.Where(s => s.Sig == "XWCN").Select(s => Convert.ToHexString(s.Data)));
+        Assert.Equal(count * 16, (uint)fields.Where(s => s.Sig == "XWCU").Sum(s => s.Data.Length));
+    }
+
     // A builder that takes the water out of the copy, and declares it, has no count left that could be wrong. Declaring alone keeps it.
     [Fact]
     public void WaterRowsThatTheBuilderTookOutDoNotStop()

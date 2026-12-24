@@ -728,6 +728,8 @@ public static partial class RecordCopy
                     asMutagen.Add((sig, data));
                     // Mutagen writes the count of snap links as a link into the donor's first master (UnlistedLinks).
                     if ((d.Type, sig) == ("REFR", "XSL1") && data.Length >= 4 && data[3] != 0) (data = (byte[])data.Clone())[3] = 0;
+                    // And the count of water rows as one to the donor's own record, when the donor has no full master.
+                    if ((place, sig) == ("REFR", "XWCN") && data.Length == 4 && ourForms(donorRecords) is { } first && IsFrom(U32(data, 0), first)) data = BitConverter.GetBytes(U32(data, 0) - first);
                     var sits = UnlistedLinks(place, sig, data);
                     for (var s = 0; s + 4 <= data.Length; s++)
                         if (sits[s] && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
@@ -1337,10 +1339,10 @@ public static partial class RecordCopy
         }
     }
 
-    // False where none of the links that Mutagen lists can be: reflection data, the numbers behind the count of snap links, and a
-    // component that Mutagen doesn't read.
+    // False where none of the links that Mutagen lists can be: reflection data, the numbers behind the count of snap links, a
+    // component that Mutagen doesn't read, and a placed object's count of water rows, which Mutagen writes as a link.
     static bool MayHoldListed(string place, string sig, byte[] a, int at, Dictionary<uint, uint?>? unlisted) =>
-        !IsReflection(a) && !((place, sig) == ("REFR", "XSL1") && (unlisted != null || at > 0)) && !(unlisted != null && place.StartsWith("unread "));
+        !IsReflection(a) && !((place, sig) == ("REFR", "XSL1") && (unlisted != null || at > 0)) && !(unlisted != null && (place.StartsWith("unread ") || (place, sig) == ("REFR", "XWCN")));
 
     sealed class SubrecordEquality : IEqualityComparer<(string Sig, byte[] Data)>
     {

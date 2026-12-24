@@ -142,9 +142,9 @@ public class RecordCopyWrittenTests(Xunit.Abstractions.ITestOutputHelper output)
         public void Restart() => links = 0;
 
         // The header, what sits in groups of its own, and what Mutagen counts or keeps for itself.
-        // Mutagen writes the count of snap links as a link (IsSnapLink), and a cell's navmesh with a number where its worldspace
+        // Mutagen writes the count of snap links as a link (IsSnapLink), and that of water rows (XWCN), and a cell's navmesh with a number where its worldspace
         // stands as a worldspace's. A topic's lines are records that would have to be copied too.
-        static readonly HashSet<string> Not = ["PlacedObject.SnapLinks", "CellNavmeshParent.UnusedWorldspaceParent", "DialogTopic.TopicInfoList"];
+        static readonly HashSet<string> Not = ["PlacedObject.SnapLinks", "PlacedObject.XWCN", "CellNavmeshParent.UnusedWorldspaceParent", "DialogTopic.TopicInfoList"];
         static readonly HashSet<string> Header = ["EditorID", "FormKey", "FormVersion", "Version2", "VersionControl", "MajorRecordFlagsRaw", "StarfieldMajorRecordFlags", "MajorFlags", "IsCompressed", "IsDeleted"];
 
         public static bool CanSet(PropertyInfo p) => p.GetIndexParameters().Length == 0 && !Not.Contains($"{p.DeclaringType!.Name}.{p.Name}") && !Header.Contains(p.Name) && p.GetMethod?.IsStatic == false && !p.Name.Contains("Timestamp") && !p.Name.Contains("GroupData")
