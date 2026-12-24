@@ -265,6 +265,44 @@ public class RecordCopyOverlapTests
         Assert.Equal(count * 16, (uint)fields.Where(s => s.Sig == "XWCU").Sum(s => s.Data.Length));
     }
 
+    // A donor with a full master: there the builder's count is a link into its first one, which this plugin lists second.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACountOfWaterRowsThatTheBuilderAddsStaysWhenTheFirstMasterMoves(bool moved)
+    {
+        using var temp = new TempDir();
+        ModKey a = ModKey.FromFileName("A.esm"), b = ModKey.FromFileName("B.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey room, dry;
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var name in new[] { "A.esm", "B.esm" })
+            {
+                var m = Plugin.New(name, PluginStyle.Full, "test", "a master");
+                m.Keywords.AddNew("K");
+                PluginWriter.Write(m, temp.Path, game, Fixtures.NoGapCheck);
+                game.Open(name);
+            }
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor with two masters");
+            var cell = new Cell(d) { EditorID = "Room" };
+            var placed = new PlacedObject(d) { EditorID = "Dry" };
+            cell.Temporary.Add(placed);
+            Fixtures.AddInteriorCell(d, cell);
+            (room, dry) = (cell.FormKey, placed.FormKey);
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [a, b] });
+        }
+        using var data = new GameData(temp.Path);
+        foreach (var name in new[] { "A.esm", "B.esm", "Donor.esm" }) data.Open(name);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var plan = RecordCopy.Override(mod, data, Path.Combine(temp.Path, "Donor.esm"), [new CopyRecord(room, "CELL", "Room", IsParent: true), new CopyRecord(dry, "REFR", "Dry", room)], [a, b, donor]);
+        var copy = mod.EnumerateMajorRecords<IPlacedObject>().Single();
+        copy.XWCN.SetTo(new FormKey(a, 3));
+        copy.XWCU = new byte[48];
+        foreach (var sig in new[] { "XWCN", "XWCU" }) plan.Declare(dry, sig);
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = moved ? [b, a, donor] : [a, b, donor] });
+        Assert.Equal(U(3), RawPlugin.Read(written).Records().Single(r => r.Type == "REFR").Subrecords().Single(s => s.Sig == "XWCN").Data);
+    }
+
     // A builder that takes the water out of the copy, and declares it, has no count left that could be wrong. Declaring alone keeps it.
     [Fact]
     public void WaterRowsThatTheBuilderTookOutDoNotStop()

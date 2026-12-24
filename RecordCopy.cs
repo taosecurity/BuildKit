@@ -726,8 +726,8 @@ public static partial class RecordCopy
                     asMutagen.Add((sig, data));
                     // Mutagen writes the count of snap links as a link into the donor's first master (UnlistedLinks).
                     if ((d.Type, sig) == ("REFR", "XSL1") && data.Length >= 4 && data[3] != 0) (data = (byte[])data.Clone())[3] = 0;
-                    // And the count of water rows as one to the donor's own record, when the donor has no full master.
-                    if ((place, sig) == ("REFR", "XWCN") && data.Length == 4 && ourForms(donorRecords) is { } first && IsFrom(U32(data, 0), first)) data = BitConverter.GetBytes(U32(data, 0) - first);
+                    // And the count of water rows as one into its first full master, or to the donor's own record when it has none.
+                    if ((place, sig) == ("REFR", "XWCN") && data.Length == 4) data = BitConverter.GetBytes(U32(data, 0) & (data[3] switch { 0xFE => 0xFFFu, 0xFD => 0xFFFFu, _ => 0xFFFFFFu }));
                     var sits = UnlistedLinks(place, sig, data);
                     for (var s = 0; s + 4 <= data.Length; s++)
                         if (sits[s] && unlisted.TryGetValue(U32(data, s), out var to) && to != U32(data, s))
