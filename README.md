@@ -880,10 +880,13 @@ records, such as the player, is one of them, so keep Starfield.esm as your plugi
 A donor's link to its own record in the other form stops the build in these fields, whatever its size.
 
 Since 0.11.1 an unchanged `Override` also proves the links that Mutagen or BuildKit's list has: each must name the same
-record as in the donor, or the build stops and names the field. The build also stops where a copy would have a wrong
-number in XWCN of a placed object (its count of water rows) or in ASAE of an ambience set with planets, both of which
-Mutagen misreads. Since 0.11.2 a copy from a light or medium donor without a full master keeps the count too. The build
-stops as well when you change an ASAE and keep its planets, or (since 0.11.2) add planets to it.
+record as in the donor, or the build stops and names the field. The build also stops at two fields that Mutagen
+misreads: at XWCN of a placed object (its count of water rows) when your plugin lists the donor's first full master at
+another place than the donor does, and at ASAE of an ambience set with planets where the copy would have a wrong number.
+
+Since 0.11.2 a copy from a light or medium donor without a full master keeps the count of water rows, if the donor
+stores its own records in the `FE` or `FD` form; else the build stops there too. The build stops as well when you change
+an ASAE and keep its planets, or (since 0.11.2) add planets to it.
 
 To tell a link from another number with the same value, BuildKit looks at Mutagen's own write of the record (since 0.11.1).
 In a field that Mutagen can't write, or writes in another shape or order, that doesn't work. There BuildKit takes every

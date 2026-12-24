@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.11.2 (unreleased)
+## 0.11.2 (2026-12-24)
 
 ### What's new
 
 - `RecordCopy` now renumbers the links in a placed object's navmesh spline. Copies made with 0.11.1 or older can have wrong ones: see **Fixed**.
-- A placed object's count of water rows stays a count in a copy from a light or medium donor without a full master, and when your builder adds one to a copied object.
+- A placed object's count of water rows stays a count in a copy from a light or medium donor without a full master that stores its own records in the `FE` or `FD` form, and when your builder adds one to a copied object.
 - The build stops when you add planets to a copied ambience set.
 
 ### Example
