@@ -81,10 +81,8 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         n|read back|BGSWorldSpaceOverlay_Component SNAM BNAM|ASPC RSPJ
         n|read back|TESImageSpaceModifiableForm_Component MNAM|CAMS LCTN LTEX SPEL WATR
         n|read back|UniquePatternPlacementInfo_Component DATA|AACT DFOB FSTP LCTN
-        // Override, with a small ID beside a link (s): Mutagen writes one more DATA or another length, so its write doesn't show which of
-        // the two overlapping numbers is the link.
-        s|and they overlap|BGSOverlayDesignatedPlacementInfo_Component DATA|ACHR ADDN ALCH ARMO BOOK COBJ CONT DIAL EFSH FACT HDPT IPCT LGDI MGEF MISC MSTT NOTE NPC_ OMOD PDCL REFR
-        s|and they overlap|UniqueOverlayList_Component DATA|ACHR ADDN ALCH ARMO BOOK COBJ CONT DIAL EFSH FACT HDPT IPCT LGDI MGEF MISC MSTT NOTE NPC_ OMOD PDCL REFR
+        // Override, with a small ID beside a link (s): Mutagen writes another length, so its write doesn't show which of the two
+        // overlapping numbers is the link.
         s|and they overlap|CNAM|PNDT
         s|and they overlap|FNAM|SFTR
         // A topic is copied as new only with its lines.
@@ -121,11 +119,15 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     static OwnLinks? Own(string links) => links switch { "light" => new(PluginStyle.Light, FullLinks: true), "medium" => new(PluginStyle.Medium, FullLinks: true), _ => null };
 
     // Links to the donor's own records leave the masters' numbers alone, so Override copies two conditions that Mutagen misreads,
-    // and what stops an ambience set with planets is BuildKit.
+    // and what stops an ambience set with planets is BuildKit. Where Mutagen writes the made-up field otherwise (OtherShape), nothing
+    // shows that the number in the full form is a link.
     static string? FieldStop(string name, string mode, string links) =>
         links == "small ID" && mode == "override" ? FieldStop(name, "s") ?? FieldStop(name, mode)
         : Own(links) == null ? FieldStop(name, mode) : name == "AMBS ASAS ASAE kind 1" ? "ASAE holds planets"
+        : OtherShape.Contains(name) ? mode switch { "override" => "in the form that its records don't have", "new" => "read back", _ => "be placed among" }
         : name.StartsWith("AMMO BGSActivityTracker ATCP ATAN DNAM CTDA kind") ? mode switch { "override" => null, "new" => "read back", _ => "be placed among" } : FieldStop(name, mode);
+
+    static readonly string[] OtherShape = ["PERK PRRK PRKE DATA kind 0", "PERK PRRK PRKE DATA kind 1", "PNDT CNAM", "PNDT PPBD", "SFTR FNAM"];
 
     static string? FieldStop(string name, string mode) =>
         Stops.TryGetValue((name, mode[0]), out var reason) || Stops.TryGetValue((name.Split(" kind ")[0], mode[0]), out reason) || Stops.TryGetValue((name.Split(" VMAD ")[0] + " VMAD", mode[0]), out reason) ? reason : null;

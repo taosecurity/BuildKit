@@ -273,10 +273,10 @@ public class LocalizedDonorTests
         Assert.Equal("Pump room\0"u8.ToArray(), stored.Subrecords().Single(s => s.Sig == "FULL").Data);
     }
 
-    // The item's value is the same number as the FormID the master stores for its keyword, so it's renumbered with the
-    // keyword. The message says to declare DATA, and that must work for a copy the builder didn't change.
+    // The item's value is the same number as the FormID the master stores for its keyword. It stays, also when the builder declares
+    // DATA for a copy that didn't change, as BuildKit asked for before 0.11.1.
     [Fact]
-    public void DeclaringWhatTheReadBackNamesWorksForAnUnchangedCopy()
+    public void ANumberEqualToALinksFormIdStaysInAnUnchangedCopy()
     {
         using var temp = new TempDir();
         var other = ModKey.FromFileName("Other.esm");
@@ -309,10 +309,12 @@ public class LocalizedDonorTests
             if (declare) plan.Declare(entry.FormKey, "DATA");
             return PluginWriter.Write(mod, Path.Combine(temp.Path, "out"), game, new WriteOptions { GapCheck = false, Masters = [Base, other] });
         }
-        Assert.Contains("to take Mutagen's version of them: DATA", Assert.Throws<InvalidOperationException>(() => Copied(false)).Message);
-        var ours = Stored(Copied(true), "BaseItem").Subrecords();
-        Assert.Equal(stored.Subrecords().Single(s => s.Sig == "DATA").Data, ours.Single(s => s.Sig == "DATA").Data);
-        Assert.Equal(BitConverter.ToUInt32(stored.Subrecords().Single(s => s.Sig == "KWDA").Data) & 0xFFFFFF, BitConverter.ToUInt32(ours.Single(s => s.Sig == "KWDA").Data));
+        foreach (var declare in new[] { false, true })
+        {
+            var ours = Stored(Copied(declare), "BaseItem").Subrecords();
+            Assert.Equal(stored.Subrecords().Single(s => s.Sig == "DATA").Data, ours.Single(s => s.Sig == "DATA").Data);
+            Assert.Equal(BitConverter.ToUInt32(stored.Subrecords().Single(s => s.Sig == "KWDA").Data) & 0xFFFFFF, BitConverter.ToUInt32(ours.Single(s => s.Sig == "KWDA").Data));
+        }
     }
 
     [Fact]

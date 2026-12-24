@@ -46,15 +46,20 @@ public class RecordCopyOverlapTests
     public void TheNumberThatMutagenWritesAsALinkIsTheLink(string mode) => Assert.Null(CopyOne(0x00000002, 0x00020000, mode));
 
     // A script's property on alias 8 of the mod's second record, a quest, is stored as 00 00 08 00 01 08 00 01. From the second byte
-    // on that reads as 01000800, the mod's first record, and the quest links to that one too.
+    // on that reads as 01000800, the mod's first record, and the quest links to that one too. In a light mod whose first record is
+    // the quest it is stored as 00 00 08 00 00 08 00 FE, which reads as 00000800 there, a record of the first master.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AnAliasPropertyKeepsItsAliasAndItsQuest(bool changed)
+    [InlineData(PluginStyle.Full, false)]
+    [InlineData(PluginStyle.Full, true)]
+    [InlineData(PluginStyle.Light, false)]
+    [InlineData(PluginStyle.Light, true)]
+    public void AnAliasPropertyKeepsItsAliasAndItsQuest(PluginStyle style, bool changed)
     {
         using var temp = new TempDir();
         ModKey first = ModKey.FromFileName("First.esm"), extra = ModKey.FromFileName("Extra.esm"), donor = ModKey.FromFileName("Donor.esm");
-        FormKey quest = new(donor, 0x801);
+        FormKey quest = new(donor, style == PluginStyle.Full ? 0x801u : 0x800), key = new(style == PluginStyle.Full ? donor : first, 0x800);
+        // For the full donor its own place moves; for the light one its first master's.
+        ModKey[] order = style == PluginStyle.Full ? [first, extra, donor] : [extra, first, donor];
         using (var game = new GameData(temp.Path))
         {
             foreach (var m in new[] { first, extra })
@@ -63,28 +68,27 @@ public class RecordCopyOverlapTests
                 master.Keywords.AddNew("K" + m.Name);
                 PluginWriter.Write(master, temp.Path, game, Fixtures.NoGapCheck);
             }
-            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
-            var key = d.Keywords.AddNew("Own");
-            Assert.Equal(new FormKey(donor, 0x800), key.FormKey);
+            var d = Plugin.New("Donor.esm", style, "test", "donor");
+            if (style == PluginStyle.Full) d.Keywords.AddNew("Own");
             var q = d.Quests.AddNew("Quest");
             Assert.Equal(quest, q.FormKey);
             var script = new ScriptEntry { Name = "Test" };
             script.Properties.Add(new ScriptObjectProperty { Name = "Guard", Alias = 8, Object = q.ToLink<IStarfieldMajorRecordGetter>() });
-            script.Properties.Add(new ScriptObjectProperty { Name = "Key", Alias = -1, Object = key.ToLink<IStarfieldMajorRecordGetter>() });
+            script.Properties.Add(new ScriptObjectProperty { Name = "Key", Alias = -1, Object = new FormLink<IStarfieldMajorRecordGetter>(key) });
             q.VirtualMachineAdapter = new QuestAdapter { Version = 6, ObjectFormat = 2, Scripts = [script] };
             game.Open("First.esm");
             PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [first] });
         }
         var path = Path.Combine(temp.Path, "Donor.esm");
         using var data = new GameData(temp.Path);
-        foreach (var m in new[] { first, extra, donor }) data.Open(m.FileName);
+        foreach (var m in order) data.Open(m.FileName);
         var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
-        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(quest, "QUST", "Quest")], [first, extra, donor]);
+        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(quest, "QUST", "Quest")], order);
         if (changed) { mod.Quests.Single().Name = "Changed"; plan.Declare(quest, "FULL"); }
-        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [first, extra, donor] });
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [.. order] });
         using var read = data.OpenPlugin(written);
         var properties = read.Quests.Single().VirtualMachineAdapter!.Scripts.Single().Properties.Cast<IScriptObjectPropertyGetter>().Select(p => (p.Name, p.Alias, p.Object.FormKey));
-        Assert.Equal([("Guard", 8, quest), ("Key", -1, new FormKey(donor, 0x800))], properties.Select(p => (p.Name, (int)p.Alias, p.FormKey)));
+        Assert.Equal([("Guard", 8, quest), ("Key", -1, key)], properties.Select(p => (p.Name, (int)p.Alias, p.FormKey)));
     }
 
     // Mutagen can't write a legendary item's INAM, so nothing shows which of the two numbers in its first 8 bytes is a link.

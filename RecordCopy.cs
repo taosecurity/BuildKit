@@ -559,12 +559,12 @@ public static partial class RecordCopy
                 if (!ours.TryGetValue(ourFid, out var o))
                     throw new InvalidOperationException($"{name}: Mutagen's write of {outName} has no record at {ourFid:X8}");
                 if (d.Type != o.Type) throw new InvalidOperationException($"{name}: {donorName} stores a {d.Type}, Mutagen wrote a {o.Type}");
-                // The donor's stored FormID of each link, and what this plugin stores for it when that differs (null
-                // when the link's plugin isn't one of this plugin's masters: the link can't be there unchanged).
+                // The donor's stored FormID of each link, and what this plugin stores for it (null when the link's
+                // plugin isn't one of this plugin's masters: the link can't be there unchanged).
                 var renumber = new Dictionary<uint, uint?>();
                 uint? Ours(FormKey link) => ourForms(c.Set?.Keys.TryGetValue(link, out var copied) == true ? copied : link);
                 foreach (var l in c.Links)
-                    if (forms(l) is uint ld && Ours(l) is var lw && lw != ld) renumber[ld] = lw;
+                    if (forms(l) is uint ld) renumber[ld] = Ours(l);
                 var declared = plan.Declared(c.FormKey);
                 var raw = d.Subrecords();
                 var unread = plan.Snapshots[c.FormKey].GetType().GetProperty("Components")?.PropertyType != typeof(Noggog.ExtendedList<AComponent>);
@@ -584,10 +584,9 @@ public static partial class RecordCopy
                     var from = c.DonorMasters.Append(donorRecords.ModKey).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
                     return v == 0 ? null : from.IsNull ? InOtherForm(v) : new FormKey(from, v - forms(new FormKey(from, 0))!.Value);
                 }
-                // Mutagen lists a link the same in both forms, so renumber gets the other one too. Without a first byte (a donor with no
-                // full master) it can be a plain number, so then only when the record doesn't have the link as the donor's records are stored.
-                foreach (var l in c.Links.Where(l => l.ModKey == donorRecords.ModKey && IsFrom(otherForm + l.ID, otherForm)))
-                    if (Ours(l) is var lw && lw != otherForm + l.ID && (otherForm != 0 || !ds.Any(s => Enumerable.Range(0, Math.Max(0, s.Data.Length - 3)).Any(at => U32(s.Data, at) == own + l.ID)))) renumber[otherForm + l.ID] = lw;
+                // Mutagen lists a link the same in both forms. In the full form it is a likely plain number too, such as 01000800, so it
+                // counts as a link only where Mutagen's write has the new number (LinksIn).
+                var inOtherForm = c.Links.Where(l => l.ModKey == donorRecords.ModKey && IsFrom(otherForm + l.ID, otherForm)).Distinct().ToDictionary(l => otherForm + l.ID, Ours);
                 foreach (var (place, sig, data) in InPlaces(ds))
                 {
                     var sits = UnlistedLinks(place, sig, data);
@@ -613,14 +612,24 @@ public static partial class RecordCopy
                         if (InDonor(U32(data, 0)) is { } count) snapLinks[U32(data, 0)] = ourForms(count);
                 string WayOut(bool own) => own && !orderHelps ? "leave this record out" : $"name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}{(own ? $", and {donorName} after them" : "")}), or leave this record out";
                 Dictionary<uint, uint?> Listed(string sig) => (d.Type, sig) == ("REFR", "XSL1") ? snapLinks : renumber;
-                // Mutagen's write of each of the donor's subrecords, where it has as many of that type and this one with the same length.
+                // A new copy, or one from a localized donor, with a declared subrecord always goes through the comparison:
+                // declaring is how the builder takes Mutagen's version of a subrecord the checks above and below stopped on.
+                var unchanged = now.TryGetValue(c.FormKey, out var current) && !((c.IsNew || tables != null) && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
+                // Mutagen's write of each of the donor's subrecords, where it has as many of that type in that place and this one with the same length; for a
+                // changed copy its write from before the change, which could be a link. Needed only when a number has to change.
                 var mutagenHas = new Dictionary<byte[], byte[]>(ReferenceEqualityComparer.Instance);
+                var linkPlaces = new Dictionary<byte[], Dictionary<int, uint?>>(ReferenceEqualityComparer.Instance);
+                var evidence = renumber.Concat(inOtherForm).Concat(snapLinks).All(n => n.Value == n.Key) ? null : unchanged ? o : beforeChanges.Value[ourFid];
                 // Mutagen writes a deleted record without data, compressed or not.
-                var mutagens = (o.Bytes.Length > 24 ? o.Subrecords() : []).ToLookup(s => s.Sig, s => s.Data);
-                foreach (var type in ds.GroupBy(s => s.Sig, s => s.Data).Where(g => g.Count() == mutagens[g.Key].Count()))
+                var mutagens = InPlaces(evidence?.Bytes.Length > 24 ? evidence.Subrecords() : []).ToLookup(s => (s.Place, s.Sig), s => s.Data);
+                foreach (var type in InPlaces(ds).GroupBy(s => (s.Place, s.Sig), s => s.Data).Where(g => g.Count() == mutagens[g.Key].Count()))
                     foreach (var (theirData, data) in type.Zip(mutagens[type.Key]))
-                        if (theirData.Length == data.Length) mutagenHas[theirData] = data;
-                byte[]? InOurs(string place, string sig, byte[] data, Dictionary<uint, uint?>? others) => Renumbered(place, sig, data, Listed(sig), others, mutagenHas.GetValueOrDefault(data));
+                        if (theirData.Length == data.Length)
+                        {
+                            mutagenHas[theirData] = data;
+                            if (LinksIn(theirData, data, Listed(type.Key.Sig), inOtherForm) is { } found) linkPlaces[theirData] = found;
+                        }
+                byte[]? InOurs(string place, string sig, byte[] data, Dictionary<uint, uint?>? others) => Renumbered(place, sig, data, Listed(sig), others, linkPlaces.GetValueOrDefault(data));
                 // Two fields that Mutagen misreads. It takes the count of water rows for a link into the donor's first master, and the planets
                 // of an ambience set for other data, so numbers in it change that must not, and planets stay behind.
                 foreach (var (_, _, data) in InPlaces(ds).Where(s => s.Sig == "XWCN" && s.Data.Length == 4 && s.Data[3] == 0))
@@ -719,22 +728,23 @@ public static partial class RecordCopy
                         string At(int s) => $"{name}: {GameData.Printable(sig)} holds {U32(data, s):X8} at byte {s}";
                         var sits = UnlistedLinks(place, sig, data);
                         var write = mutagenHas.GetValueOrDefault(data);
+                        // Mutagen's write can't tell where its links are when it has the field otherwise.
+                        if (!linkPlaces.ContainsKey(data) && Enumerable.Range(0, Math.Max(0, data.Length - 3)).FirstOrDefault(s => !sits[s] && MayHoldListed(place, sig, data, s, unlisted) && inOtherForm.TryGetValue(U32(data, s), out var to) && to != U32(data, s), -1) is >= 0 and var other)
+                            throw new InvalidOperationException($"{At(other)}. That is {donorName}'s own record {InOtherForm(U32(data, other))} in the form that its records don't have, or only a number, " +
+                                $"and Mutagen doesn't write this field as {donorName} has it, so BuildKit can't tell which: leave this record out");
                         for (var s = 0; s + 4 <= data.Length; s++)
                         {
-                            var copy = sits[s] ? result[n].Data : write != null && U32(write, s) != U32(data, s) ? asMutagen[n].Data : null;
-                            if (copy == null || InDonor(U32(data, s)) is not { } link || Ours(link) is not { } to || !sits[s] && (U32(write!, s) != to || !c.Links.Contains(link)) || U32(copy, s) == to) continue;
+                            var copy = sits[s] ? result[n].Data : asMutagen[n].Data;
+                            if (!sits[s] && (write == null || U32(copy, s) == U32(write, s)) || InDonor(U32(data, s)) is not { } link || Ours(link) is not { } to || !sits[s] && (U32(write!, s) != to || !c.Links.Contains(link)) || U32(copy, s) == to) continue;
                             throw new InvalidOperationException($"{At(s)}, {donorName}'s FormID of {link}. {outName} stores that record as {to:X8}, but the copy would have {U32(copy, s):X8} there, because another number beside it looks like a link too: {WayOut(link.ModKey == donorRecords.ModKey)}");
                         }
-                        // Mutagen's write can't tell where its links are when it has the field otherwise.
-                        if (write == null && Matches(place, sig, data, Listed(sig), unlisted, null, overlapping: true).Select(x => x.At).ToList() is var all && all.Zip(all.Skip(1)).FirstOrDefault(x => x.Second < x.First + 4) is { Second: > 0 } both)
+                        if (write == null && Matches(place, sig, data, Listed(sig), unlisted, null, overlapping: true).ToList() is var all &&
+                            all.Zip(all.Skip(1)).FirstOrDefault(x => x.Second.At < x.First.At + 4 && new[] { x.First, x.Second }.Any(m => m.To != U32(data, m.At))) is { Second.At: > 0 } pair && (First: pair.First.At, Second: pair.Second.At) is var both)
                             throw new InvalidOperationException($"{At(both.First)} and {U32(data, both.Second):X8} at byte {both.Second}. Both are {donorName}'s FormIDs of links that {outName} stores under other numbers, " +
                                 $"and they overlap, so BuildKit can't tell which of them is the link: {WayOut(new[] { both.First, both.Second }.Any(s => InDonor(U32(data, s))?.ModKey == donorRecords.ModKey))}");
                     }
                 }
                 void NoteLost(string sig) => notes.Add($"  BuildKit: note: {name}: {GameData.Printable(sig)} is declared and Mutagen's write has none, so the copy is without {donorName}'s; if you didn't take it out yourself, Mutagen can't write that field");
-                // A new copy, or one from a localized donor, with a declared subrecord always goes through the comparison:
-                // declaring is how the builder takes Mutagen's version of a subrecord the checks above and below stopped on.
-                var unchanged = now.TryGetValue(c.FormKey, out var current) && !((c.IsNew || tables != null) && declared.Count > 0) && Unchanged(current, plan.Snapshots[c.FormKey]);
                 if (unchanged)
                 {
                     // Unchanged since the copy: the donor's subrecords with their links renumbered. Mutagen's write of the
@@ -1205,19 +1215,19 @@ public static partial class RecordCopy
         _ => true,
     };
 
-    // The subrecord data with every 4 bytes that hold the donor's stored FormID of a link in renumber replaced by this
-    // plugin's (read from the donor's bytes, at every offset; Matches says what happens when two overlap); null when it holds a link whose master this plugin
-    // lacks. The same array when nothing is renumbered. Four bytes of other data that happen to equal such a FormID
-    // are treated as the link too. In a changed copy the result is compared with Mutagen's write, so such a match
-    // stops the build and a change can't pass as a renumbering; an unchanged copy isn't compared, so there it would be
-    // renumbered as well (only when the plugin lists that master at another place than the donor does).
+    // The subrecord data with the donor's stored FormID of each link replaced by this plugin's (Matches finds them, in the donor's
+    // bytes); null when it holds a link whose master this plugin lacks. The same array when nothing is renumbered. Where Mutagen
+    // writes the field otherwise (links is null), four bytes of other data that happen to equal such a FormID are treated as the
+    // link too. In a changed copy the result is compared with Mutagen's write, so such a match stops the build and a change can't
+    // pass as a renumbering; an unchanged copy isn't compared, so there it would be renumbered as well (only when the plugin lists
+    // that master at another place than the donor does).
     // At the places where Mutagen misses a link (UnlistedLinkSits), unlisted is used instead; null leaves them as they are and
     // gives the bytes as Mutagen writes them. The other numbers of snap links (XSL1) aren't links, but Mutagen writes the count as one.
     // In a component of a type whose components Mutagen doesn't read, it can take a count for a link of the record's own field of that name.
-    static byte[]? Renumbered(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted, byte[]? write)
+    static byte[]? Renumbered(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted, Dictionary<int, uint?>? links)
     {
         byte[]? r = null;
-        foreach (var (s, to) in Matches(place, sig, a, renumber, unlisted, write))
+        foreach (var (s, to) in Matches(place, sig, a, renumber, unlisted, links))
         {
             if (to is not uint t) return null;
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian((r ??= (byte[])a.Clone()).AsSpan(s), t);
@@ -1225,26 +1235,46 @@ public static partial class RecordCopy
         return r ?? a;
     }
 
-    // The places of the numbers that Renumbered changes, in order, and what each becomes. Two can overlap: after 0002B714 and a zero
-    // field, the bytes from the third on read as 00000002. A place where a link always sits comes before any other, then one where
-    // Mutagen's write (null when it has the field otherwise) has the new number, then the first. ProveLinks catches it when that wasn't
-    // the link. overlapping gives them all.
-    static IEnumerable<(int At, uint? To)> Matches(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted, byte[]? write, bool overlapping = false)
+    // The links in a field by Mutagen's write of it, and what each becomes; null when the write differs from the donor's bytes in
+    // more than links that have their new number.
+    static Dictionary<int, uint?>? LinksIn(byte[] a, byte[] write, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?> inOtherForm)
+    {
+        var links = new Dictionary<int, uint?>();
+        for (var s = 0; s < a.Length; s++)
+            if (s + 4 <= a.Length && (renumber.TryGetValue(U32(a, s), out var to) || inOtherForm.TryGetValue(U32(a, s), out to)) && (to == null || to != U32(a, s) && to == U32(write, s)))
+            {
+                links[s] = to;
+                s += 3;
+            }
+            else if (a[s] != write[s]) return null;
+        return links;
+    }
+
+    // The places of the numbers that Renumbered changes, in order, and what each becomes: where a link always sits (UnlistedLinks), and
+    // the links by Mutagen's write (LinksIn). When that is null, every number that equals one. Two of those can overlap: after 0002B714
+    // and a zero field, the bytes from the third on read as 00000002. The first is taken then, and ProveLinks stops the copy.
+    // overlapping gives them all, those that keep their number too.
+    static IEnumerable<(int At, uint? To)> Matches(string place, string sig, byte[] a, Dictionary<uint, uint?> renumber, Dictionary<uint, uint?>? unlisted, Dictionary<int, uint?>? links, bool overlapping = false)
     {
         var sits = UnlistedLinks(place, sig, a);
-        bool Shown(int at) => write != null && at + 4 <= a.Length && renumber.TryGetValue(U32(a, at), out var to) && to != U32(a, at) && U32(write, at) == to;
         for (var s = 0; s + 4 <= a.Length; s++)
         {
             if (!sits[s] && (sits[s + 1] || sits[s + 2] || sits[s + 3])) continue;
-            if ((sits[s] ? unlisted : IsReflection(a) || (place, sig) == ("REFR", "XSL1") && (unlisted != null || s > 0) || unlisted != null && place.StartsWith("unread ") ? null : renumber)?.TryGetValue(U32(a, s), out var to) == true && to != U32(a, s))
+            uint? to = null;
+            if ((sits[s] ? unlisted?.TryGetValue(U32(a, s), out to) == true
+                : MayHoldListed(place, sig, a, s, unlisted) && (links != null ? links.TryGetValue(s, out to) : renumber.TryGetValue(U32(a, s), out to))) && (overlapping || to != U32(a, s)))
             {
-                if (!sits[s] && !Shown(s) && (Shown(s + 1) || Shown(s + 2) || Shown(s + 3))) continue;
                 yield return (s, to);
                 if (!overlapping) s += 3;
             }
             else if (sits[s]) s += 3;
         }
     }
+
+    // False where none of the links that Mutagen lists can be: reflection data, the numbers behind the count of snap links, and a
+    // component that Mutagen doesn't read.
+    static bool MayHoldListed(string place, string sig, byte[] a, int at, Dictionary<uint, uint?>? unlisted) =>
+        !IsReflection(a) && !((place, sig) == ("REFR", "XSL1") && (unlisted != null || at > 0)) && !(unlisted != null && place.StartsWith("unread "));
 
     sealed class SubrecordEquality : IEqualityComparer<(string Sig, byte[] Data)>
     {

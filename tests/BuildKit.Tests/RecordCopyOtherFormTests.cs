@@ -130,6 +130,51 @@ public class RecordCopyOtherFormTests
         Assert.Equal(U(0x800, 0x1801), Field(PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [light, donor] })));
     }
 
+    // The full form of a light donor's record is a likely plain number too, here an item's value. Mutagen's write shows that it isn't a link.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APlainNumberInTheFullFormStays(bool changed)
+    {
+        using var temp = new TempDir();
+        ModKey first = ModKey.FromFileName("First.esm"), light = ModKey.FromFileName("Light.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey item;
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var (name, style) in new[] { ("First.esm", PluginStyle.Full), ("Light.esm", PluginStyle.Light) })
+            {
+                var m = Plugin.New(name, style, "test", "master");
+                m.Keywords.AddNew("K" + style);
+                PluginWriter.Write(m, temp.Path, game, Fixtures.NoGapCheck);
+            }
+            game.Open("First.esm");
+            var d = Plugin.New("Donor.esm", PluginStyle.Light, "test", "donor");
+            var k = d.Keywords.AddNew("Own");
+            var i = d.MiscItems.AddNew("Item");
+            (i.Value, i.Keywords, item) = (0x01000800, [k.ToLink<IKeywordGetter>()], i.FormKey);
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [first] });
+        }
+        using var data = new GameData(temp.Path);
+        foreach (var m in new[] { first, light, donor }) data.Open(m.FileName);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var plan = RecordCopy.Override(mod, data, Path.Combine(temp.Path, "Donor.esm"), [new CopyRecord(item, "MISC", "Item")], [first, light, donor]);
+        if (changed) { mod.MiscItems.Single().EditorID = "Changed"; plan.Declare(item, "EDID"); }
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [first, light, donor] });
+        var fields = RawPlugin.Read(written).Records().Single(r => r.Type == "MISC").Subrecords().ToDictionary(s => s.Sig, s => s.Data);
+        Assert.Equal(U(0xFE001800), fields["KWDA"]);
+        Assert.Equal(0x01000800, BitConverter.ToInt32(fields["DATA"]));
+    }
+
+    // Mutagen can't write a legendary item's INAM, so nothing shows whether the number in it is a link. The record links to it in ANAM.
+    [Fact]
+    public void ANumberInTheOtherFormStopsWhereMutagenDoesNotWriteTheField()
+    {
+        var own = new OwnLinks(PluginStyle.Light, FullLinks: true);
+        Assert.Equal("stopped: InvalidOperationException: LGDI 000900:B.esm (Record0): INAM holds 02000900 at byte 0. That is Donor.esm's own record 000900:Donor.esm in the form that its records don't have, or only a number, " +
+            "and Mutagen doesn't write this field as Donor.esm has it, so BuildKit can't tell which: leave this record out",
+            CopyOne(new Trial("LGDI", "own", [("ANAM", U(0)), ("INAM", U(0x02000900, 0, 0))], 0, [0]), "override", own));
+    }
+
     // A donor without a full master: the other form of its record 800 is 00000800, which is 2048 as a plain number.
     [Theory]
     [InlineData(false, false, 0xFE001800u, 2048)]

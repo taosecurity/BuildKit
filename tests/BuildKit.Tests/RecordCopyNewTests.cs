@@ -434,12 +434,6 @@ public class RecordCopyNewTests(RecordCopyNewFixture f) : IClassFixture<RecordCo
         var plan = RecordCopy.AsNew(mod, game, f.DonorPath,
             [(new CopyRecord(f.Word, "KYWD", "DonorWord"), "BejWord"), (new CopyRecord(f.Misc, "MISC", "DonorMisc"), "BejMisc")]);
         Assert.NotEqual(f.Word.ID, plan.NewKey("BejWord").ID);
-        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck));
-        Assert.Contains("(BejMisc, copied from", e.Message);
-        Assert.Contains("read back from Out.esm it isn't the copy made from Donor.esm", e.Message);
-        Assert.Contains("write these differently: DATA)", e.Message);
-        Assert.False(File.Exists(Path.Combine(temp.Path, "Out.esm")));   // since 0.10.2 a stopped build leaves no plugin
-        plan.Declare(plan.NewKey("BejMisc"), "DATA");
         var path = PluginWriter.Write(mod, temp.Path, game, Fixtures.NoGapCheck);
         using var back = game.OpenPlugin(path);
         var m = back.MiscItems.Single();

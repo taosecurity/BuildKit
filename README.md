@@ -879,13 +879,16 @@ A donor's link to its own record in the other form stops the build in these fiel
 
 Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
 build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object
-(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads, and where two
-numbers overlap and BuildKit can't tell which of them is the link.
+(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads.
+
+To tell a link from another number with the same value, BuildKit looks at Mutagen's own write of the record (since 0.11.1).
+In a field that Mutagen writes in another shape it can't, and the build stops there when two such numbers overlap, or
+when a number is the donor's own record in the other form.
 
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
 the build stops there: Mutagen has no class for the record type or can't read the field, or it is one of the fields above.
-The rest come out right, also from a light or medium donor whose links are stored in the full form.
+The rest come out right. From a light or medium donor whose links are stored in the full form, 683 stop.
 
 Another run puts a link to a record with a small number beside each link (3,031 fields). A copy that you change, or make
 as a new record, stops for some more, which Mutagen can't write or writes at another place, such as an item's owner
