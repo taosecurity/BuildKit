@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ImjE0CGhxep2QO466FS3JLOiXokrwug9bvQIU3YNpxw=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xXe6P43+knbTyDj0XhpaACZgsmFGWKbR/rAvV9Lt/iM=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest file for BuildKit</title>
 <style>
@@ -1440,8 +1440,8 @@ async function writeFile() {
   const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  // The browser may have asked where to put it, so the page can't name the place.
-  saved(name, text, `${name} was saved by your browser. If it isn't in your mod's folder, move it there`);
+  // The browser may ask where to put it, or not save it at all, and the page isn't told.
+  saved(name, text, `Your browser was asked to save ${name}. If it isn't in your mod's folder, move it there`);
 }
 
 function saved(name, text, how) {

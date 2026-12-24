@@ -104,6 +104,29 @@ public class RecordCopyOverlapTests
         Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("LGDI", "two links", fields, 0, [], fields)], "same order")));
     }
 
+    // The link of an entry of INAM is always its last 4 bytes, so the zeros of the next entry behind it make no second link.
+    [Fact]
+    public void ALinkAtAKnownPlaceDoesNotOverlap()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        List<(string, byte[])> Fields(uint big, uint small) => [("ANAM", U(big)), ("ENAM", U(small)), ("INAM", U(0, 0, big, 0, 0, big))];
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("LGDI", "two links", Fields(0x0002B714, 0x00000002), 0, [], Fields(0x0102B714, 0x01000002))], "override")));
+    }
+
+    // Mutagen writes -0.0 as 0.0, here in the rotation of a door's destination, so its write differs from the donor's in more than links.
+    // It still shows that the flags (2) are no link, although the object's base is the record 00000002.
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    public void ANumberBesideAValueThatMutagenWritesOtherwiseStays(string mode)
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        List<(string, byte[])> Fields(uint first) => [("NAME", U(first | 2)), ("XTEL", U(first | 0x2B714, 0, 0, 0, 0x80000000, 0, 0, 2, 0))];
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("REFR", "door", Fields(0), 0, [], Fields(0x01000000))], mode)));
+    }
+
     // The first master stays in its place; no link to a small ID; links into the second master, which end in 01.
     [Theory]
     [InlineData(0x0002B714, 0x00000002, "same order")]
@@ -131,6 +154,35 @@ public class RecordCopyOverlapTests
         Assert.Null(Copied(none, mode));
     }
 
+    // A builder that takes the water out of the copy, and declares it, has no count left that could be wrong. Declaring alone keeps it.
+    [Fact]
+    public void WaterRowsThatTheBuilderTookOutDoNotStop()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        List<(string, byte[])> rows = [("NAME", U(0)), ("XWCN", U(3)), ("XWCU", new byte[48]), ("DATA", new byte[24])];
+        string? Copied(bool take) => Assert.Single(Copy(masters.Path, version, [new Trial("REFR", "water", rows, 0, [], rows)], "changed", change: (mod, plan) =>
+        {
+            var placed = mod.EnumerateMajorRecords<IPlacedObject>().Single();
+            if (take) { placed.XWCN.Clear(); placed.XWCU = null; }
+            foreach (var sig in new[] { "XWCN", "XWCU" }) plan.Declare(placed.FormKey, sig);
+        }));
+        Assert.Equal("other subrecords: EDID NAME DATA", Copied(true));
+        Assert.Contains("XWCN holds 3, the number of its water rows", Copied(false));
+    }
+
+    // In a cell Mutagen reads the count as plain data, so it stays, also when it equals the ID of the cell's owner.
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    public void ACellsCountOfWaterRowsStays(string mode)
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        List<(string, byte[])> Fields(uint first) => [("XOWN", U(first | 7, 0, 0)), ("XWCN", U(7)), ("XWCU", new byte[7 * 16])];
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("CELL", "water", Fields(0), 0, [], Fields(0x01000000))], mode)));
+    }
+
     // Mutagen misreads the planets of an ambience set. A light donor's own record moves behind another light plugin; when the donor
     // stores the link in the full form, no order of the masters keeps it.
     [Theory]
@@ -138,6 +190,7 @@ public class RecordCopyOverlapTests
     [InlineData(false, "changed")]
     [InlineData(true, "override")]
     [InlineData(true, "changed")]
+    [InlineData(false, "new")]
     public void APlanetsLinkStopsWhenItsNumberChanges(bool fullLinks, string mode)
     {
         using var masters = new TempDir();
@@ -147,8 +200,17 @@ public class RecordCopyOverlapTests
         Assert.Equal(["AMBS ASAS ASAE kind 0", "AMBS ASAS ASAE kind 1"], trials.Select(t => t.Name));
         var own = new OwnLinks(PluginStyle.Light, fullLinks);
         Assert.Null(Assert.Single(Copy(masters.Path, version, [trials[0]], mode, own)));   // no planets
-        Assert.Equal("stopped: InvalidOperationException: AMBS 000900:B.esm (Record0): ASAE holds planets, which Mutagen misreads, and Out.esm stores a record that it links to under another number than Donor.esm, so the copy would have a wrong link there: " +
-            (fullLinks ? "" : "name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm, and Donor.esm after them), or ") + "leave this record out", Assert.Single(Copy(masters.Path, version, [trials[1]], mode, own)));
+        Assert.Equal($"stopped: InvalidOperationException: AMBS {(mode == "new" ? "000800:Out.esm (NewRecord0, copied from 000900:B.esm)" : "000900:B.esm (Record0)")}: ASAE holds planets, which Mutagen misreads, and Out.esm stores a record that it links to under another number than Donor.esm, so the copy would have a wrong link there: " +
+            (fullLinks || mode == "new" ? "" : "name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm, and Donor.esm after them), or ") + "leave this record out", Assert.Single(Copy(masters.Path, version, [trials[1]], mode, own)));
+        // A builder that gives the set another sound without planets, and declares it, has the sound it set.
+        void Replace(StarfieldMod mod, CopyPlan plan)
+        {
+            var set = mod.AmbienceSets.Single();
+            set.Sounds.Clear();
+            set.Sounds.Add(new AmbientSoundEvent());
+            plan.Declare(set.FormKey, "ASAE");
+        }
+        if (mode == "changed") Assert.Matches("^wrong: \\d+ bytes for ", Assert.Single(Copy(masters.Path, version, [trials[1]], mode, own, Replace)));
         // Planets without a link: no number has to change.
         var data = (byte[])trials[1].Subrecords[trials[1].Link].Data.Clone();
         foreach (var place in trials[1].Places) data.AsSpan(place, 4).Clear();

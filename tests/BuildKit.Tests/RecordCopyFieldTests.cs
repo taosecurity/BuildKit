@@ -127,7 +127,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         : OtherShape.Contains(name) ? mode switch { "override" => "in the form that its records don't have", "new" => "read back", _ => "be placed among" }
         : name.StartsWith("AMMO BGSActivityTracker ATCP ATAN DNAM CTDA kind") ? mode switch { "override" => null, "new" => "read back", _ => "be placed among" } : FieldStop(name, mode);
 
-    static readonly string[] OtherShape = ["PERK PRRK PRKE DATA kind 0", "PERK PRRK PRKE DATA kind 1", "PNDT CNAM", "PNDT PPBD", "SFTR FNAM"];
+    static readonly string[] OtherShape = ["PERK PRRK PRKE DATA kind 0", "PERK PRRK PRKE DATA kind 1", "PNDT CNAM", "SFTR FNAM"];
 
     static string? FieldStop(string name, string mode) =>
         Stops.TryGetValue((name, mode[0]), out var reason) || Stops.TryGetValue((name.Split(" kind ")[0], mode[0]), out reason) || Stops.TryGetValue((name.Split(" VMAD ")[0] + " VMAD", mode[0]), out reason) ? reason : null;
@@ -639,19 +639,20 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         return t with { Subrecords = t.Subrecords.Select((s, i) => i == t.Link ? (s.Sig, data) : s).ToList() };
     }
 
-    /// <summary>What became of each trial's link: null when it is right, else what is wrong or why the copy stopped.</summary>
-    internal static List<string?> Copy(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own = null)
+    /// <summary>What became of each trial's link: null when it is right, else what is wrong or why the copy stopped. change is what a builder
+    /// does with the copies.</summary>
+    internal static List<string?> Copy(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own = null, Action<StarfieldMod, CopyPlan>? change = null)
     {
-        try { return CopyAll(masters, version, own == null ? trials : trials.Select(t => WithOwnLinks(t, own)).ToList(), mode, own); }
+        try { return CopyAll(masters, version, own == null ? trials : trials.Select(t => WithOwnLinks(t, own)).ToList(), mode, own, change); }
         catch (Exception e)
         {
             if (trials.Count == 1) return [$"stopped: {e.GetType().Name}: {e.Message.Split('\n')[0].TrimEnd('\r')}"];
             var half = trials.Count / 2;
-            return [.. Copy(masters, version, trials[..half], mode, own), .. Copy(masters, version, trials[half..], mode, own)];
+            return [.. Copy(masters, version, trials[..half], mode, own, change), .. Copy(masters, version, trials[half..], mode, own, change)];
         }
     }
 
-    static List<string?> CopyAll(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own)
+    static List<string?> CopyAll(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own, Action<StarfieldMod, CopyPlan>? change)
     {
         using var temp = new TempDir();
         foreach (var name in new[] { "A.esm", "B.esm", "C.esm" }.Concat(own == null ? [] : [own.Before])) File.Copy(Path.Combine(masters, name), Path.Combine(temp.Path, name));
@@ -693,6 +694,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
                     record.EditorID = "Changed" + record.EditorID;
                     if (mode == "changed") plan.Declare(record.FormKey, "EDID");
                 }
+            change?.Invoke(mod, plan);
             if (mode.StartsWith("declared"))
                 for (var i = 0; i < trials.Count; i++) plan.Declare(Key(FirstRecord + (uint)i), trials[i].Subrecords[trials[i].Link].Sig);
         }

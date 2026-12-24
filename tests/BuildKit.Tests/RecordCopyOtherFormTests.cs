@@ -175,6 +175,45 @@ public class RecordCopyOtherFormTests
             CopyOne(new Trial("LGDI", "own", [("ANAM", U(0)), ("INAM", U(0x02000900, 0, 0))], 0, [0]), "override", own));
     }
 
+    // The same when the builder took the link out and the finished plugin doesn't have the donor as a master.
+    [Fact]
+    public void APlainNumberStaysWhenTheDonorIsNoMaster()
+    {
+        using var temp = new TempDir();
+        ModKey first = ModKey.FromFileName("First.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey item;
+        using (var game = new GameData(temp.Path))
+        {
+            var m = Plugin.New("First.esm", PluginStyle.Full, "test", "master");
+            var kept = m.Keywords.AddNew("Kept");
+            PluginWriter.Write(m, temp.Path, game, Fixtures.NoGapCheck);
+            game.Open("First.esm");
+            var d = Plugin.New("Donor.esm", PluginStyle.Light, "test", "donor");
+            var k = d.Keywords.AddNew("Own");
+            var i = d.MiscItems.AddNew("Item");
+            (i.Value, i.Keywords, item) = (0x01000800, [kept.ToLink<IKeywordGetter>(), k.ToLink<IKeywordGetter>()], i.FormKey);
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [first] });
+        }
+        using var data = new GameData(temp.Path);
+        data.Open("First.esm");
+        data.Open("Donor.esm");
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var made = RecordCopy.AsNew(mod, data, Path.Combine(temp.Path, "Donor.esm"), [(new CopyRecord(item, "MISC", "Item"), "NewItem")], [first, donor]);
+        mod.MiscItems.Single().Keywords!.RemoveAt(1);
+        foreach (var sig in new[] { "KWDA", "KSIZ" }) made.Declare(made.NewKey("NewItem"), sig);
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [first] });
+        var fields = RawPlugin.Read(written).Records().Single(r => r.Type == "MISC").Subrecords().ToDictionary(s => s.Sig, s => s.Data);
+        Assert.Equal(U(0x800), fields["KWDA"]);
+        Assert.Equal(0x01000800, BitConverter.ToInt32(fields["DATA"]));
+    }
+
+    // Mutagen writes -0.0 as 0.0, so its write of a door's destination differs from the donor's in more than the link, but it shows the link.
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    public void ALinkBesideAValueThatMutagenWritesOtherwiseFollowsItsRecord(string mode) =>
+        Assert.Null(CopyOne(new Trial("REFR", "door", [("XTEL", U(0, 0, 0, 0, 0x80000000, 0, 0, 0, 0))], 0, [0]), mode, new OwnLinks(PluginStyle.Light, FullLinks: true)));
+
     // A donor without a full master: the other form of its record 800 is 00000800, which is 2048 as a plain number.
     [Theory]
     [InlineData(false, false, 0xFE001800u, 2048)]
