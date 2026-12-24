@@ -138,7 +138,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    game. Keep `MyShips.ids.lock.json`: `build` finds it beside any of the ship files, and stops when two folders have one, or when none has one but the output
    folder already has the plugin. Then give the ship file that was left out, or put the lock back; delete the plugin only when the user says that nobody has played with it.
    The output folder can't be in the Data folder, and `--plugin` can't name a plugin that the ships need. A ship's name can have only Western European letters. `--vendor` takes only a list whose name starts with
-   `SVF_ShipVendorList_`; `--vendor list` stops and names them all. Equipment modules come along with the ship, without their schematics. The game makes the ship's inside.
+   `SVF_ShipVendorList_`; `--vendor list` stops and names them all (when the ship files have no mistakes). A renamed ship keeps its FormIDs when you also rename its four entries in the ID lock file. Equipment modules come along with the ship, without their schematics. The game makes the ship's inside.
    Decorations inside the ship don't come along; `check` and `build` say how many the file has. Tell the user.
    sf-mod-check up to 0.37.x can't read a marked ship: `release` reports a problem, `script-missing`, and `check` skips the ship with a warning. The plugin itself is fine; say so to the user.
    A plugin with marked ships can be a master, for example of a quest about one of them: a script property of a quest file can name the ship (`"Ship": { "record": "MYS_Runner" }`), and in C#

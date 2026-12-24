@@ -329,7 +329,7 @@ build doesn't make: you left out a ship, or changed a ship's name or `--prefix`.
 settings, and `build` refuses them. There were 54 when we looked on 2026-12-24: one that ends in `_Always` and one
 that ends in `_Unique` for each of 21 places, such as `SVF_ShipVendorList_Location_Neon_Always`, for ships that are always for sale
 and ships that are sold once; and 12 for a faction, a maker or any vendor, such as `SVF_ShipVendorList_Manufacturer_Taiyo`, from
-which vendors offer a random choice. To see every name in your version, give one that doesn't exist: with `--vendor list`,
+which vendors offer a random choice. To see every name in your version, give one that doesn't exist, with ship files that have no mistakes: with `--vendor list`,
 `build` stops and names them all. Only the list at the Den has been tried in the game.
 
 **What comes along, and what doesn't**
@@ -444,6 +444,9 @@ plugin. Don't use the file of `Build` for that: the next `Build` would take your
 give up with `ForgetRemoved` is given up in the second file too.
 
 ### FormIDs that were given up
+
+**A ship that gets a new name** can keep its FormIDs, so that players keep the ship. Its four entries in the ID lock file start with the
+old name, such as `MYS_Runner`: write the new one there in all four before you build. Don't use `--forget-removed` for this.
 
 `--forget-removed`, for a quest file or a ship file, takes entries that you deleted out of the plugin for good. Their FormIDs stay
 in the ID lock file, and no record that BuildKit makes gets them again, not even one with the same name (since 0.12.0): in a save that
