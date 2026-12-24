@@ -639,14 +639,12 @@ public static partial class RecordCopy
                 foreach (var (_, _, data) in InPlaces(ds).Where(s => (s.Place, s.Sig) == ("REFR", "XWCN") && !waterIsSet && s.Data.Length == 4 && s.Data[3] == 0))
                     if (renumber.TryGetValue(U32(data, 0), out var rows) && rows != U32(data, 0))
                         throw new InvalidOperationException($"{name}: XWCN holds {U32(data, 0)}, the number of its water rows, which Mutagen takes for a link to {InDonor(U32(data, 0))}, so the copy would have another number there: {WayOut(InDonor(U32(data, 0))?.ModKey == donorRecords.ModKey)}");
-                foreach (var (place, sig, data) in InPlaces(ds).Where(s => (s.Place, s.Sig) == ("AMBS", "ASAE")))
+                var soundsAreSet = d.Type == "AMBS" && declared.Contains("ASAE") && !unchanged;
+                if (soundsAreSet && o.Subrecords().Any(s => { var left = 0u; if (s.Sig == "ASAE") PlanetLinks(s.Data, out left); return left > 0; }))
+                    throw new InvalidOperationException($"{name}: ASAE is declared and holds planets, which Mutagen misreads, so what it writes there would be wrong: take the planets out of the copy (PlanetCustomizations), or leave ASAE as it is and don't declare it");
+                foreach (var (place, sig, data) in InPlaces(ds).Where(s => (s.Place, s.Sig) == ("AMBS", "ASAE") && !soundsAreSet))
                 {
-                    var links = PlanetLinks(data, out var planets).Select(s => (At: s, Link: InDonor(U32(data, s)))).Where(l => l.Link != null).ToList();
-                    if (planets > 0 && declared.Contains(sig) && !unchanged)
-                    {
-                        if (o.Subrecords().Where(s => s.Sig == sig).All(s => { PlanetLinks(s.Data, out var left); return left == 0; })) continue;
-                        throw new InvalidOperationException($"{name}: ASAE is declared and holds planets, which Mutagen misreads, so what it writes there would be wrong: take the planets out of the copy (PlanetCustomizations), or leave ASAE as it is and don't declare it");
-                    }
+                    var links = PlanetLinks(data, out _).Select(s => (At: s, Link: InDonor(U32(data, s)))).Where(l => l.Link != null).ToList();
                     var right = (byte[])data.Clone();
                     foreach (var (s, link) in links) System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(right.AsSpan(s), Ours(link!.Value) ?? 0);
                     if (links.Count == 0 || InOurs(place, sig, data, unlisted) is { } made && made.AsSpan().SequenceEqual(right)) continue;

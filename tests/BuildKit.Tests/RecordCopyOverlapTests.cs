@@ -294,6 +294,30 @@ public class RecordCopyOverlapTests
         Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("CELL", "water", Fields(0), 0, [], Fields(0x01000000))], mode)));
     }
 
+    // Mutagen writes a planet without the length of its text, so a builder can't add one: to a sound without planets, or with a sound
+    // to a set that has none. A sound without planets is written right.
+    [Theory]
+    [InlineData(false, "changed")]
+    [InlineData(false, "same order")]
+    [InlineData(true, "changed")]
+    [InlineData(true, "same order")]
+    public void PlanetsThatTheBuilderAddsStop(bool newSound, string mode)
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        var trial = newSound ? new Trial("AMBS", "no sounds", [("ASMB", new byte[4])], 0, []) : Read().Trials.Single(t => t.Name == "AMBS ASAS ASAE kind 0");
+        string? Copied(bool planet) => Assert.Single(Copy(masters.Path, version, [trial], mode, change: (mod, plan) =>
+        {
+            var set = mod.AmbienceSets.Single();
+            if (newSound) (set.Sounds ??= []).Add(new AmbientSoundEvent { Sound = new SoundReference() });
+            if (planet) set.Sounds![0].PlanetCustomizations.Add(new AmbientSoundPlanetCustomization { SwitchState = "Abc" });
+            else set.Sounds![0].ReEvaluateIntervalSeconds = 5;
+            foreach (var sig in new[] { "ASAS", "ASAE" }) plan.Declare(set.FormKey, sig);
+        }));
+        Assert.Contains("ASAE is declared and holds planets, which Mutagen misreads, so what it writes there would be wrong: take the planets out of the copy (PlanetCustomizations)", Copied(true));
+        Assert.DoesNotContain("stopped", Copied(false));
+    }
+
     // Mutagen misreads the planets of an ambience set. A light donor's own record moves behind another light plugin; when the donor
     // stores the link in the full form, no order of the masters keeps it.
     [Theory]
