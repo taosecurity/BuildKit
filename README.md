@@ -837,6 +837,8 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
 
 - Reflection data: REFL (for example in weapons, activators and material swaps), the RDIF of weather settings,
   atmospheres, image spaces and sun presets, and the PTCL of impacts and projectiles.
+- Since 0.11.2, the links in a placed object's navmesh spline (XNSE), which are in a list and not behind their type. A
+  spline laid out otherwise than the official plugins' stops the build when a number in it would have to change.
 - An impact's NAM2 and NAM3, and a line's TPIC.
 - A destructible object's DSDL, and the curve tables in its DAMC.
 - A weather's CLDC and HNAM, and the body part data (GNAM) of an AVMD record.
@@ -877,12 +879,11 @@ its numbers would have to change, and names the way out. Otherwise the record co
 records, such as the player, is one of them, so keep Starfield.esm as your plugin's first master, as the game has it.
 A donor's link to its own record in the other form stops the build in these fields, whatever its size.
 
-Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
-build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object
-(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads. The XWCN stop
-doesn't cover a light or medium donor that lists no full master: leave placed objects with XWCN out of a copy from such
-a donor, because the count comes out wrong with no message. The build stops too when you change an ASAE and keep its
-planets.
+Since 0.11.1 an unchanged `Override` also proves the links that Mutagen or BuildKit's list has: each must name the same
+record as in the donor, or the build stops and names the field. The build also stops where a copy would have a wrong
+number in XWCN of a placed object (its count of water rows) or in ASAE of an ambience set with planets, both of which
+Mutagen misreads. Since 0.11.2 a copy from a donor without a full master keeps the count too. The build stops as well when
+you change an ASAE and keep its planets, or (since 0.11.2) add planets to it.
 
 To tell a link from another number with the same value, BuildKit looks at Mutagen's own write of the record (since 0.11.1).
 In a field that Mutagen can't write, or writes in another shape or order, that doesn't work. There BuildKit takes every
@@ -892,7 +893,7 @@ record in the other form. Such a field is rare: in 143 installed plugins it came
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
 the build stops there: Mutagen has no class for the record type or can't read the field, or it is one of the fields above.
-The rest come out right. From a light or medium donor whose links are stored in the full form, 683 stop.
+The rest come out right. From a light or medium donor whose links are stored in the full form, 682 stop.
 
 Another run puts a link to a record with a small number beside each link (3,031 fields). A copy that you change, or make
 as a new record, stops for some more, which Mutagen can't write or writes at another place, such as an item's owner
@@ -902,6 +903,10 @@ A field that xEdit's definitions don't have as a link isn't tested. If neither M
 the donor's number, with no message, also where your plugin stores that record under another one. When your plugin's
 masters start with the donor's, in the same order, an `Override` copy's links to those masters all stay right. The number
 of a link to one of the donor's own records depends on where your plugin lists the donor itself.
+
+`Override` keeps two other numbers as the donor has them, with no message: a dialogue line's voice file number (TRDA),
+and the FormIDs of the planet and its biome that the Creation Kit fills into the Houdini data of a planet or star (PCCC).
+What the game does with them when your plugin stores those records under other numbers isn't known.
 
 Mutagen doesn't count these links when it lists your plugin's masters, so when only such a link needs a master, the
 build stops and asks you to name it in `WriteOptions.Masters`.

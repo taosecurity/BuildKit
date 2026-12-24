@@ -1,11 +1,38 @@
 # Changelog
 
+## 0.11.2 (unreleased)
+
+### What's new
+
+- `RecordCopy` now renumbers the links in a placed object's navmesh spline. Copies made with 0.11.1 or older can have wrong ones: see **Fixed**.
+- A placed object's count of water rows stays a count in a copy from a light or medium donor without a full master.
+- The build stops when you add planets to a copied ambience set.
+
+### Example
+
+A made-up donor, `Camp.esm`, has a cell with a placed object whose navmesh spline links to a record of `Camp.esm`. Your plugin also has `Extras.esm` as a master, before the donor:
+
+```csharp
+var plan = RecordCopy.Override(mod, game, Path.Combine(dataDir, "Camp.esm"),
+    [new CopyRecord(cellKey, "CELL", "CampCell", IsParent: true), new CopyRecord(pathKey, "REFR", null, Parent: cellKey)],
+    [ModKey.FromFileName("Base.esm"), ModKey.FromFileName("Camp.esm")]);
+PluginWriter.Write(mod, "out", game, new WriteOptions { Masters = [ModKey.FromFileName("Base.esm"), ModKey.FromFileName("Extras.esm"), ModKey.FromFileName("Camp.esm")] });
+```
+
+The spline in your plugin now has your plugin's number for that record. To update a builder, change the BuildKit package version to 0.11.2 and rebuild.
+
+### Fixed
+
+- `RecordCopy` left the FormIDs in a placed object's navmesh spline (REFR XNSE) as the donor has them, when your plugin lists the donor or its masters at other places than the donor does. The links then pointed at other records, with no message. 0.11.1's proof of links didn't work on real splines: it was made on a simpler layout than the game's. 0.9.0, 0.9.1, 0.10.0, 0.10.1, 0.10.2, 0.11.0 and 0.11.1 have this bug. If you copied interior placed objects with splines into a plugin that lists the donor or its masters at other places, rebuild with 0.11.2. A spline with a layout that no official plugin has stops the build when a number in it would have to change, and the message names the record and the way out. Reported by Krawphish37.
+- `RecordCopy` wrote a placed object's count of water rows (REFR XWCN) as a FormID, with no message, in a copy from a light or medium donor that lists no full master. A copied count was wrong only in 0.11.1. A count that your builder set itself in such a copy was also wrong in 0.10.1 to 0.11.0 (0.9.x wasn't checked). If you have such a copy, rebuild with 0.11.2.
+- A builder that added planets to a copied ambience set (AMBS ASAE) got them written without the length of their text, with no message (0.11.1; older versions weren't checked). The build now stops.
+
 ## 0.11.1 (2026-12-24)
 
 ### What's new
 
 - `Effects.New` takes the area as a number with a fraction (`float`), as the game stores it. A whole number compiles as before. A compiled caller needs a rebuild.
-- An unchanged `RecordCopy.Override` now proves its links: each must name the same record as in the donor, or the build stops and names the field.
+- An unchanged `RecordCopy.Override` now proves its links: each must name the same record as in the donor, or the build stops and names the field (not a placed object's spline references; fixed in 0.11.2).
 - New stops, where a copy would have had a wrong number: XWCN of a placed object (its count of water rows), ASAE of an ambience set with planets (also when you change it and keep the planets), and, in a field that Mutagen can't write or writes in another shape, two overlapping numbers or a number in the donor's other form that BuildKit can't tell from a link. Each message names the record, the field and the way out.
 
 ### Example
