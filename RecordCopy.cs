@@ -658,21 +658,25 @@ public static partial class RecordCopy
                 var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
                 var ownMoved = ourForms(donorRecords) != own;
                 var leftOut = new HashSet<string>();   // declared, as the message below says
-                foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig)))
+                foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig, s.Data)))
                 {
-                    // The old form of script data (object format 1) has the FormID before the alias, where LinkCanSit expects none.
-                    var old = sig == "VMAD" && data.Length > 2 && data[2] == 1;
-                    var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Where(s => old || LinkCanSit(sig, data, s)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
+                    // The old form of script data (object format 1) has the FormID before the alias, where LinkCanSit expects none, and
+                    // in a spline with an unknown layout a link can be anywhere.
+                    var anywhere = sig == "XNSE" || sig == "VMAD" && data.Length > 2 && data[2] == 1;
+                    var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Where(s => anywhere || LinkCanSit(sig, data, s)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
                     var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
                     var inOther = values.FirstOrDefault(v => InOtherForm(v) is { } link && Ours(link) != v);
                     if (!inMaster && inOther == 0 && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
-                    if (declared.Contains(sig)) { leftOut.Add(sig); continue; }
+                    // Mutagen has a spline as plain bytes and writes the donor's, so to declare it isn't enough: the builder must have taken
+                    // it out or set another.
+                    if (declared.Contains(sig) && !(sig == "XNSE" && o.Subrecords().Any(s => s.Sig == sig && s.Data.AsSpan().SequenceEqual(data)))) { leftOut.Add(sig); continue; }
+                    var without = (sig == "XNSE" ? "take the field out of the copy (XNSE = null) and declare it" : "copy it without that field by declaring it") + $" with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")";
                     if (inOther != 0)
                         throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds {inOther:X8}, a link to {donorName}'s own record {InOtherForm(inOther)}, while {donorName} stores that record as {own + InOtherForm(inOther)!.Value.ID:X8}, and BuildKit can't renumber the links in this field: " +
-                            $"leave this record out, or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
+                            $"leave this record out, or {without}");
                     throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds links that Mutagen doesn't read here and BuildKit can't renumber, and {outName} stores them otherwise than {donorName}: " +
                         (c.IsNew || !inMaster && !orderHelps ? "leave this record out" : DonorsOrder(!inMaster)) +
-                        $", or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
+                        $", or {without}");
                 }
                 if (c.Set != null)
                 {
@@ -1024,7 +1028,8 @@ public static partial class RecordCopy
     }
 
     // The places where a link always sits and that Mutagen 0.55.0 keeps as plain bytes, can't read or doesn't list as a link:
-    // in reflection data after the type FFFFFF0D (but not in its class table), in an impact's NAM3 (an explosion) and NAM2 (a
+    // in reflection data after the type FFFFFF0D (but not in its class table, and a placed object's spline, XNSE, has its links in a
+    // list: SplineLinks), in an impact's NAM3 (an explosion) and NAM2 (a
     // hazard), a line's TPIC (a topic), a destructible object's DSDL (a damage list), DMDS (a material swap) and the third field of
     // each DAMC entry (a curve table), a weather's CLDC (clouds) and HNAM (8 volumetric lights), the body part data of an AVMD, planet content
     // properties: UNAM (a global) and NAM5 to NAM7 (curve tables), an NPC's race overrides (ONA2, IsRaceOverrideLink) and five
@@ -1115,12 +1120,14 @@ public static partial class RecordCopy
             || Size(6, 106) > 0 && at - general is 0 or 36 or 40 or 76 or 80 or 84 or 88 or 92;
     }
 
-    // The places of a subrecord where UnlistedLinkSits, or one of the two lists here, has a link. The lists have entries of
+    // The places of a subrecord where UnlistedLinkSits, or one of the three lists here, has a link. The lists have entries of
     // different lengths, so they are walked once, from the start: a cell's traversals can take more than 1.5 MB.
     static bool[] UnlistedLinks(string place, string sig, byte[] data)
     {
         var sits = new bool[data.Length];
-        if ((place, sig) is ("REFR", "XSL1"))
+        if ((place, sig) is ("REFR", "XNSE"))
+            foreach (var s in SplineLinks(data) ?? []) sits[s] = true;
+        else if ((place, sig) is ("REFR", "XSL1"))
             // A placed object's snap links: a count, then for each the linked object, a count of node pairs and the pairs (8 bytes each).
             // Mutagen 0.55.0 reads the first count as the object, and the rest as numbers.
             for (long o = 4; o + 8 <= data.Length; o += 8 + 8L * U32(data, (int)o + 4)) sits[o] = true;
@@ -1135,6 +1142,35 @@ public static partial class RecordCopy
         else
             for (var s = 0; s + 4 <= data.Length; s++) sits[s] = UnlistedLinkSits(place, sig, data, s);
         return sits;
+    }
+
+    // The places of the links in a placed object's navmesh spline (XNSE), or null when the data has another layout. It is reflection
+    // data whose links are in a list at its end: a count, then for each a text with its length in front in 2 bytes ("Start" or "End")
+    // and the link. All 11,400 splines in the official plugins have these chunks, and nothing after the last link.
+    static List<int>? SplineLinks(byte[] data)
+    {
+        string[] chunks = ["BETH", "STRT", "TYPE", "CLAS", "CLAS", "OBJT", "LIST"];
+        long at = 0;
+        int names = 0, list = 0;
+        foreach (var chunk in chunks)
+        {
+            if (at + 8 > data.Length || System.Text.Encoding.ASCII.GetString(data, (int)at, 4) != chunk) return null;
+            if (chunk == "STRT") names = (int)at + 8;
+            list = (int)at + 8;
+            at = list + (long)U32(data, list - 4);
+        }
+        if (at != data.Length || at < list + 8) return null;
+        var name = names + (long)U32(data, list);
+        if (name >= data.Length || !data.AsSpan((int)name).StartsWith("NavMeshSplineExtraData::ChunkDataRef\0"u8)) return null;
+        List<int> places = [];
+        at = list + 8;
+        for (var left = U32(data, list + 4); left > 0; left--)
+        {
+            if (at + 2 > data.Length || (at += 2 + BitConverter.ToUInt16(data, (int)at)) + 4 > data.Length) return null;
+            places.Add((int)at);
+            at += 4;
+        }
+        return at == data.Length ? places : null;
     }
 
     // The places of the links in an ambience set's sounds (ASAE) when it has planets, else none: two after 32 bytes, two lists, and
@@ -1167,10 +1203,12 @@ public static partial class RecordCopy
     };
 
     // The fields with links that BuildKit can't renumber: Mutagen doesn't read them on these types, and their layout varies
-    // with what they hold. A copy that would have to change a number in one is refused.
-    static bool HasUnplacedLinks(string place, string sig) => (place, sig) is
+    // with what they hold, or it is a spline with a layout that SplineLinks doesn't know. A copy that would have to change a number
+    // in one is refused.
+    static bool HasUnplacedLinks(string place, string sig, byte[] data) => (place, sig) is
         ("CELL" or "GWED" or "LMSW", "VMAD") or ("CONT" or "TERM", "OBTS") or ("NAVI", "NVMI")
-        or ("unread BGSStoredTraversals_Component", "STRD") or ("unread BGSVehicleConfig", "VMRT");
+        or ("unread BGSStoredTraversals_Component", "STRD") or ("unread BGSVehicleConfig", "VMRT")
+        || (place, sig) is ("REFR", "XNSE") && SplineLinks(data) == null;
 
     // A condition's parameters, where Mutagen misses a link. The third is the keyword when the condition runs on a linked
     // reference (4), and Mutagen has a number there. Of the first two, it takes both for alias numbers when the condition uses aliases
@@ -1224,13 +1262,13 @@ public static partial class RecordCopy
     // last two letters with its type and status 1 make a FormID of a plugin with one master ("st", 1, 1 = 01017473).
     // A condition (CTDA) is made of 4-byte fields, and the first is the operator byte with padding that can hold anything.
     // Measured on five real plugins: every link to a record of 800 or more sat at such a place (14,859 places in all),
-    // and none of the 1,096 other matches in the two did. In reflection data a link always follows its type: in five
-    // real plugins all 4,853 own-numbered values there in REFL were records, and the 15,111 matches elsewhere were other data.
+    // and none of the 1,096 other matches in the two did. In the reflection data of REFL a link follows its type: in five
+    // real plugins all 4,853 own-numbered values there were records, and the 15,111 matches elsewhere were other data.
     static bool LinkCanSit(string sig, byte[] data, int at) => sig switch
     {
         "VMAD" => at >= 4 && data[at - 4] == 0 && data[at - 3] == 0,
         "CTDA" => at > 0 && at % 4 == 0,
-        _ when IsReflection(data) => false,   // but at the places of UnlistedLinkSits
+        _ when IsReflection(data) => false,   // but at the places of UnlistedLinks
         _ => true,
     };
 
