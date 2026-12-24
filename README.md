@@ -831,7 +831,7 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 `FixEffects` unless you add or change an effect that has no MUID or no EFIF: declare MUID with the effect's other subrecords (EFID, EFIT, EFIF). Records
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store. A light or
 medium donor may also store a link to one of its own records in the other form, such as 01000900, and a full donor may
-store one in the FE form (since 0.11.1 BuildKit follows both); your plugin always gets its own form.
+store one in the FE form (since 0.11.1 BuildKit follows both, but not a full donor's in the FD form); your plugin always gets its own form.
 
 A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself, like every other link:
 
@@ -879,11 +879,13 @@ A donor's link to its own record in the other form stops the build in these fiel
 
 Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
 build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object
-(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads.
+(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads. It stops too when
+you change an ASAE and keep its planets.
 
 To tell a link from another number with the same value, BuildKit looks at Mutagen's own write of the record (since 0.11.1).
-In a field that Mutagen writes in another shape it can't, and the build stops there when two such numbers overlap, or
-when a number is the donor's own record in the other form.
+In a field that Mutagen can't write, or writes in another shape or order, that doesn't work. There BuildKit takes every
+number that equals a link's for that link, and the build stops when two of them overlap, or when a number is the donor's own
+record in the other form. Such a field is rare: in 143 installed plugins it came up twice, and both were links.
 
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
@@ -1016,8 +1018,8 @@ from its overrides. Have the donor author's permission first.
   compared with Mutagen's write, as described above. The record header stays the donor's, so a form version you set
   on a copy isn't written.
 - **A FormID Mutagen doesn't list.** The links named above (under "Copying records") follow the copies too. At
-  any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link,
-  and names every one in that subrecord. If they are only numbers, `Declare` the subrecord. If one is a link, set your
+  any other place the build stops when a subrecord holds a donor record's FormID that Mutagen doesn't list as a link there,
+  and names every one in that subrecord. It looks for the form in which the donor stores its records, not the other one. If they are only numbers, `Declare` the subrecord. If one is a link, set your
   own FormID there in the copy and `Declare` it. In six
   real donors 4 of 5,631 records stopped the build, all for numbers (NVNM navmesh data and the TRDA of a dialogue line).
 - **Read back.** The build also stops when a copy read back from the finished plugin isn't the copy in memory. That was

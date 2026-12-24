@@ -166,13 +166,15 @@ public class RecordCopyOtherFormTests
     }
 
     // Mutagen can't write a legendary item's INAM, so nothing shows whether the number in it is a link. The record links to it in ANAM.
-    [Fact]
-    public void ANumberInTheOtherFormStopsWhereMutagenDoesNotWriteTheField()
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    public void ANumberInTheOtherFormStopsWhereMutagenDoesNotWriteTheField(string mode)
     {
         var own = new OwnLinks(PluginStyle.Light, FullLinks: true);
         Assert.Equal("stopped: InvalidOperationException: LGDI 000900:B.esm (Record0): INAM holds 02000900 at byte 0. That is Donor.esm's own record 000900:Donor.esm in the form that its records don't have, or only a number, " +
             "and Mutagen doesn't write this field as Donor.esm has it, so BuildKit can't tell which: leave this record out",
-            CopyOne(new Trial("LGDI", "own", [("ANAM", U(0)), ("INAM", U(0x02000900, 0, 0))], 0, [0]), "override", own));
+            CopyOne(new Trial("LGDI", "own", [("ANAM", U(0)), ("INAM", U(0x02000900, 0, 0))], 0, [0]), mode, own));
     }
 
     // The same when the builder took the link out and the finished plugin doesn't have the donor as a master.

@@ -92,16 +92,35 @@ public class RecordCopyOverlapTests
     }
 
     // Mutagen can't write a legendary item's INAM, so nothing shows which of the two numbers in its first 8 bytes is a link.
-    [Fact]
-    public void LinksThatOverlapStopWhereMutagenDoesNotWriteTheField()
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    [InlineData("new")]
+    public void LinksThatOverlapStopWhereMutagenDoesNotWriteTheField(string mode)
     {
         using var masters = new TempDir();
         var version = Masters(masters.Path);
         List<(string, byte[])> fields = [("ANAM", U(0x0002B714)), ("ENAM", U(0x00000002)), ("INAM", U(0x0002B714, 0, 0))];
         Assert.Contains("INAM holds 0002B714 at byte 0 and 00000002 at byte 2. Both are Donor.esm's FormIDs of links that Out.esm stores under other numbers, and they overlap, " +
             "so BuildKit can't tell which of them is the link: name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm), or leave this record out",
-            Assert.Single(Copy(masters.Path, version, [new Trial("LGDI", "two links", fields, 0, [], fields)], "override")));
+            Assert.Single(Copy(masters.Path, version, [new Trial("LGDI", "two links", fields, 0, [], fields)], mode)));
         Assert.Null(Assert.Single(Copy(masters.Path, version, [new Trial("LGDI", "two links", fields, 0, [], fields)], "same order")));
+    }
+
+    // Mutagen sorts a package's inputs by index, so for each of these two targets (PTDA) it has the other one's at that place. The link
+    // 00020000 and the zeros behind it read as 00000002 too, which is the other link.
+    [Fact]
+    public void LinksThatOverlapStopWhereMutagenWritesTheFieldsInAnotherOrder()
+    {
+        using var masters = new TempDir();
+        var version = Masters(masters.Path);
+        var name = "SingleRef\0"u8.ToArray();
+        List<(string, byte[])> Fields(uint first, uint second) => [("PKDT", new byte[12]), ("PSDT", new byte[12]), ("PKCU", U(2, 0, 0)),
+            ("ANAM", name), ("PTDA", U(0, first, 0)), ("ANAM", name), ("PTDA", U(0, second, 0)), ("UNAM", [1]), ("UNAM", [0]), ("XNAM", [0])];
+        string? Copied(uint first, uint second) =>
+            Assert.Single(Copy(masters.Path, version, [new Trial("PACK", "two inputs", Fields(first, second), 0, [], Fields(first | 0x01000000, second | 0x01000000))], "override"));
+        Assert.Contains("PTDA holds 00020000 at byte 4 and 00000002 at byte 6. Both are Donor.esm's FormIDs", Copied(0x00020000, 0x00000002));
+        Assert.Null(Copied(0x0002B714, 0x00000900));
     }
 
     // The link of an entry of INAM is always its last 4 bytes, so the zeros of the next entry behind it make no second link.
@@ -152,6 +171,40 @@ public class RecordCopyOverlapTests
             "name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm), or leave this record out", Copied(rows, mode));
         Assert.Null(Copied(rows, "same order"));
         Assert.Null(Copied(none, mode));
+    }
+
+    // A donor without masters, such as Starfield.esm, has none to name.
+    [Fact]
+    public void AStopForADonorWithoutMastersSaysToNameItFirst()
+    {
+        using var temp = new TempDir();
+        ModKey other = ModKey.FromFileName("Other.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey room, water;
+        using (var game = new GameData(temp.Path))
+        {
+            var o = Plugin.New("Other.esm", PluginStyle.Full, "test", "another plugin");
+            o.Keywords.AddNew("K");
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor without masters");
+            var cell = new Cell(d) { EditorID = "Room" };
+            var placed = new PlacedObject(d) { EditorID = "Water" };
+            cell.Temporary.Add(placed);
+            d.Cells.Add(new CellBlock { GroupType = GroupTypeEnum.InteriorCellBlock, SubBlocks = [new CellSubBlock { GroupType = GroupTypeEnum.InteriorCellSubBlock, Cells = [cell] }] });
+            (room, water) = (cell.FormKey, placed.FormKey);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var path = Path.Combine(temp.Path, "Donor.esm");
+        var raw = RawPlugin.Read(path);
+        var r = raw.Records().Single(r => r.Type == "REFR");
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords([.. r.Subrecords(), ("XWCN", U(3)), ("XWCU", new byte[48])]) });
+        raw.Write(path);
+        using var data = new GameData(temp.Path);
+        data.Open("Other.esm");
+        data.Open("Donor.esm");
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        RecordCopy.Override(mod, data, path, [new CopyRecord(room, "CELL", "Room", IsParent: true), new CopyRecord(water, "REFR", "Water", room)], [other, donor]);
+        var e = Assert.Throws<InvalidOperationException>(() => PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [other, donor] }));
+        Assert.Contains("another number there: name Donor.esm first in WriteOptions.Masters, or leave this record out", e.Message);
     }
 
     // A builder that takes the water out of the copy, and declares it, has no count left that could be wrong. Declaring alone keeps it.
@@ -211,9 +264,25 @@ public class RecordCopyOverlapTests
             plan.Declare(set.FormKey, "ASAE");
         }
         if (mode == "changed") Assert.Matches("^wrong: \\d+ bytes for ", Assert.Single(Copy(masters.Path, version, [trials[1]], mode, own, Replace)));
+        // The same when no other link of the set changes its number, so that BuildKit has no other need of Mutagen's write.
+        var planet = (byte[])trials[1].Subrecords[trials[1].Link].Data.Clone();
+        foreach (var place in trials[1].Places.SkipLast(1)) planet.AsSpan(place, 4).Clear();
+        var alone = trials[1] with { Subrecords = trials[1].Subrecords.Select((s, i) => i == trials[1].Link ? (s.Sig, planet) : s).ToList(), Places = [trials[1].Places[^1]] };
+        if (mode == "changed") Assert.Matches("^wrong: \\d+ bytes for ", Assert.Single(Copy(masters.Path, version, [alone], mode, own, Replace)));
+        // Mutagen writes planets otherwise than it read them, so a change that keeps them stops, also when no number has to change (below).
+        void Edit(StarfieldMod mod, CopyPlan plan)
+        {
+            var set = mod.AmbienceSets.Single();
+            set.Sounds[0].ReEvaluateIntervalSeconds = 5;
+            plan.Declare(set.FormKey, "ASAE");
+        }
+        const string misread = "ASAE is declared and holds planets, which Mutagen misreads, so what it writes there would be wrong: take the planets out of the copy";
+        if (mode == "changed") Assert.Contains(misread, Assert.Single(Copy(masters.Path, version, [trials[1]], mode, own, Edit)));
         // Planets without a link: no number has to change.
         var data = (byte[])trials[1].Subrecords[trials[1].Link].Data.Clone();
         foreach (var place in trials[1].Places) data.AsSpan(place, 4).Clear();
-        Assert.Null(Assert.Single(Copy(masters.Path, version, [trials[1] with { Subrecords = trials[1].Subrecords.Select((s, i) => i == trials[1].Link ? (s.Sig, data) : s).ToList(), Places = [] }], mode, own)));
+        var unlinked = trials[1] with { Subrecords = trials[1].Subrecords.Select((s, i) => i == trials[1].Link ? (s.Sig, data) : s).ToList(), Places = [] };
+        Assert.Null(Assert.Single(Copy(masters.Path, version, [unlinked], mode, own)));
+        if (mode == "changed") Assert.Contains(misread, Assert.Single(Copy(masters.Path, version, [unlinked], mode, own, Edit)));
     }
 }
