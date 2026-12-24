@@ -317,6 +317,37 @@ public class LocalizedDonorTests
         }
     }
 
+    // A record with two names, its own before the one in its components. Mutagen writes them the other way around, so each string ID
+    // stands where Mutagen has the other's text, and BuildKit can't tell which text belongs where.
+    [Fact]
+    public void TextsThatMutagenWritesInAnotherOrderStopAndCanBeDeclared()
+    {
+        using var temp = new TempDir();
+        using (var game = new GameData(temp.Path))
+        {
+            var b = Plugin.New("Base.esm", PluginStyle.Full, "test", "localized master", localized: true);
+            var item = b.MiscItems.AddNew("BaseItem");
+            item.Name = Localized.Text("Old brass lamp");
+            item.Components.Add(new FullNameComponent { Name = Localized.Text("Lamp") });
+            PluginWriter.Write(b, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var master = Path.Combine(temp.Path, "Base.esm");
+        var raw = RawPlugin.Read(master);
+        var r = raw.Records().Single();
+        var fields = r.Subrecords().ToList();
+        var last = fields.FindLastIndex(s => s.Sig == "FULL");
+        fields.Insert(1, fields[last]);
+        fields.RemoveAt(last + 1);
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(fields) });
+        raw.Write(master);
+        var entry = Entry(master, "BaseItem");
+        Assert.EndsWith("read back from Out.esm it isn't Base.esm's record with your changes. BuildKit couldn't tell where the text belongs in it; declare these with CopyPlan.Declare to take Mutagen's version of them: FULL",
+            Assert.Throws<InvalidOperationException>(() => Build(temp.Path, master, [entry])).Message);
+        var declared = Stored(Build(temp.Path, master, [entry], (_, plan) => plan.Declare(entry.FormKey, "FULL")), "BaseItem").Subrecords();
+        Assert.Equal(["Lamp\0", "Old brass lamp\0"], declared.Where(s => s.Sig == "FULL").Select(s => System.Text.Encoding.UTF8.GetString(s.Data)));
+        Assert.Equal("BFCB", declared[declared.FindIndex(s => s.Sig == "FULL") - 1].Sig);   // the first is the component's
+    }
+
     [Fact]
     public void ATerminalWithAnActivateTextIsRefused()
     {
