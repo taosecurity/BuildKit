@@ -265,6 +265,58 @@ public class RecordCopyOverlapTests
         Assert.Equal(count * 16, (uint)fields.Where(s => s.Sig == "XWCU").Sum(s => s.Data.Length));
     }
 
+    // The same donors, and the count of snap links: Mutagen takes it for a link to the donor's own record too.
+    [Theory]
+    [InlineData(PluginStyle.Light, false, false)]
+    [InlineData(PluginStyle.Light, false, true)]
+    [InlineData(PluginStyle.Light, true, false)]
+    [InlineData(PluginStyle.Light, true, true)]
+    [InlineData(PluginStyle.Medium, false, false)]
+    [InlineData(PluginStyle.Medium, false, true)]
+    [InlineData(PluginStyle.Medium, true, false)]
+    [InlineData(PluginStyle.Medium, true, true)]
+    public void ACountOfSnapLinksStaysForADonorWithoutAFullMaster(PluginStyle style, bool behind, bool declared)
+    {
+        using var temp = new TempDir();
+        ModKey other = ModKey.FromFileName("Other.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey room, wall;
+        using (var game = new GameData(temp.Path))
+        {
+            var o = Plugin.New("Other.esm", style, "test", "another plugin");
+            o.Keywords.AddNew("K");
+            PluginWriter.Write(o, temp.Path, game, Fixtures.NoGapCheck);
+            var d = Plugin.New("Donor.esm", style, "test", "donor without a full master");
+            var cell = new Cell(d) { EditorID = "Room" };
+            var placed = new PlacedObject(d) { EditorID = "Wall" };
+            cell.Temporary.Add(placed);
+            Fixtures.AddInteriorCell(d, cell);
+            (room, wall) = (cell.FormKey, placed.FormKey);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var path = Path.Combine(temp.Path, "Donor.esm");
+        var raw = RawPlugin.Read(path);
+        var r = raw.Records().Single(r => r.Type == "REFR");
+        var links = U(3, r.FormId, 1, 2, 3, r.FormId, 0, r.FormId, 0);   // three links, the first with a pair of nodes
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords([.. r.Subrecords().TakeWhile(s => s.Sig != "DATA"), ("XSL1", links), .. r.Subrecords().SkipWhile(s => s.Sig != "DATA")]) });
+        raw.Write(path);
+        ModKey[] order = behind ? [other, donor] : [donor];
+        using var data = new GameData(temp.Path);
+        foreach (var m in order) data.Open(m.FileName);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(room, "CELL", "Room", IsParent: true), new CopyRecord(wall, "REFR", "Wall", room)], order);
+        if (declared)
+        {
+            mod.EnumerateMajorRecords<IPlacedObject>().Single().EditorID = "Changed";
+            foreach (var sig in new[] { "EDID", "XSL1" }) plan.Declare(wall, sig);
+        }
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [.. order] });
+        var copy = RawPlugin.Read(written).Records().Single(r => r.Type == "REFR");
+        var stored = copy.Subrecords().Single(s => s.Sig == "XSL1").Data;
+        Assert.Equal(U(3), stored[..4]);
+        // A declared field is taken as it is in the copy, the links that Mutagen doesn't list included.
+        if (!declared) Assert.Equal(U(3, copy.FormId, 1, 2, 3, copy.FormId, 0, copy.FormId, 0), stored);
+    }
+
     // A donor with a full master: there the builder's count is a link into its first one, which this plugin lists second.
     [Theory]
     [InlineData(false)]
