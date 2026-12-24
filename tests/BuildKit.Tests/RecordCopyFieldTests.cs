@@ -554,28 +554,69 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         return RawPlugin.Read(Path.Combine(dir, "B.esm")).Records().First().FormVersion;
     }
 
-    /// <summary>What became of each trial's link: null when it is right, else what is wrong or why the copy stopped.</summary>
-    internal static List<string?> Copy(string masters, ushort version, List<Trial> trials, string mode)
+    /// <summary>A light or medium donor, whose every link goes to a record of its own: how it stores its records and its links,
+    /// in the full form (02000900, what a full plugin with its two masters would store) or in its normal one (FE000900 or FD000900).
+    /// Listed: the new plugin has the donor as a master.</summary>
+    internal sealed record OwnLinks(PluginStyle Style, bool FullLinks, bool FullRecords = false, bool Listed = true)
     {
-        try { return CopyAll(masters, version, trials, mode); }
+        const uint Full = 0x02000000;
+        uint Normal(uint place) => Style == PluginStyle.Light ? 0xFE000000 | place << 12 : 0xFD000000 | place << 16;
+        public uint Records => FullRecords ? Full : Normal(0);
+        public uint Links => FullLinks ? Full : Normal(0);
+        /// <summary>In the new plugin, which lists one more plugin of the donor's style before it.</summary>
+        public uint Expected => Normal(1);
+        public string Empty => $"Empty{Style}.esm";
+        public string Before => $"{Style}.esm";
+    }
+
+    /// <summary>Beside <see cref="Masters"/>: for each of the two styles a master and an empty donor.</summary>
+    internal static void OwnMasters(string dir)
+    {
+        foreach (var style in new[] { PluginStyle.Light, PluginStyle.Medium })
+        {
+            using var game = new GameData(dir);
+            foreach (var name in new[] { "A.esm", "B.esm" }) game.Open(name);
+            var m = Plugin.New($"{style}.esm", style, "test", "another plugin of the donor's style");
+            m.Keywords.AddNew("Before");
+            PluginWriter.Write(m, dir, game, Fixtures.NoGapCheck);
+            PluginWriter.Write(Plugin.New($"Empty{style}.esm", style, "test", "donor"), dir, game,
+                new WriteOptions { GapCheck = false, Masters = [ModKey.FromFileName("A.esm"), ModKey.FromFileName("B.esm")] });
+        }
+    }
+
+    const uint FirstOwn = 0x900;
+
+    static Trial WithOwnLinks(Trial t, OwnLinks own)
+    {
+        var data = (byte[])t.Subrecords[t.Link].Data.Clone();
+        foreach (var (place, i) in t.Places.Select((p, i) => (p, i))) BitConverter.GetBytes(own.Links | FirstOwn + (uint)i).CopyTo(data, place);
+        return t with { Subrecords = t.Subrecords.Select((s, i) => i == t.Link ? (s.Sig, data) : s).ToList() };
+    }
+
+    /// <summary>What became of each trial's link: null when it is right, else what is wrong or why the copy stopped.</summary>
+    internal static List<string?> Copy(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own = null)
+    {
+        try { return CopyAll(masters, version, own == null ? trials : trials.Select(t => WithOwnLinks(t, own)).ToList(), mode, own); }
         catch (Exception e)
         {
             if (trials.Count == 1) return [$"stopped: {e.GetType().Name}: {e.Message.Split('\n')[0].TrimEnd('\r')}"];
             var half = trials.Count / 2;
-            return [.. Copy(masters, version, trials[..half], mode), .. Copy(masters, version, trials[half..], mode)];
+            return [.. Copy(masters, version, trials[..half], mode, own), .. Copy(masters, version, trials[half..], mode, own)];
         }
     }
 
-    internal static List<string?> CopyAll(string masters, ushort version, List<Trial> trials, string mode)
+    static List<string?> CopyAll(string masters, ushort version, List<Trial> trials, string mode, OwnLinks? own)
     {
         using var temp = new TempDir();
-        foreach (var name in new[] { "A.esm", "B.esm", "C.esm" }) File.Copy(Path.Combine(masters, name), Path.Combine(temp.Path, name));
+        foreach (var name in new[] { "A.esm", "B.esm", "C.esm" }.Concat(own == null ? [] : [own.Before])) File.Copy(Path.Combine(masters, name), Path.Combine(temp.Path, name));
         var type = trials[0].Type;
         var donorPath = Path.Combine(temp.Path, "Donor.esm");
-        var donor = RawPlugin.Read(Path.Combine(masters, "Empty.esm"));
+        var donor = RawPlugin.Read(Path.Combine(masters, own?.Empty ?? "Empty.esm"));
         donor.Groups.Add(Top(type, version, trials.Select((t, i) => Record(type, FirstRecord + (uint)i, version, [EditorId("Record" + i), .. t.Subrecords])).ToList()));
-        var donorAsMaster = mode.StartsWith("donor ");
-        if (donorAsMaster) donor.Groups.Add(Top("KYWD", version, [Record("KYWD", DonorsOwn, version, [EditorId("DonorsOwn")])]));
+        var donorAsMaster = mode.StartsWith("donor ") || own != null;
+        var ownType = type == "KYWD" ? "AACT" : "KYWD";
+        if (own != null) donor.Groups.Add(Top(ownType, version, Enumerable.Range(0, Math.Max(1, trials.Max(t => t.Places.Count))).Select(i => Record(ownType, own.Records | FirstOwn + (uint)i, version, [EditorId("Own" + i)])).ToList()));
+        else if (donorAsMaster) donor.Groups.Add(Top("KYWD", version, [Record("KYWD", DonorsOwn, version, [EditorId("DonorsOwn")])]));
         donor.Write(donorPath);
 
         ModKey am = ModKey.FromFileName("A.esm"), bm = ModKey.FromFileName("B.esm"), cm = ModKey.FromFileName("C.esm"), dm = ModKey.FromFileName("Donor.esm");
@@ -593,12 +634,13 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         using var game = new GameData(temp.Path);
         game.Open("A.esm");
         game.Open("B.esm");
-        if (donorAsMaster) { game.Open("C.esm"); game.Open("Donor.esm"); }
+        if (donorAsMaster) { game.Open("C.esm"); if (own != null) game.Open(own.Before); game.Open("Donor.esm"); }
+        ModKey[]? ownOrder = own == null ? null : [am, bm, cm, ModKey.FromFileName(own.Before), .. own.Listed ? [dm] : Array.Empty<ModKey>()];
         var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
-        if (mode == "new") RecordCopy.AsNew(mod, game, donorPath, list.Select(r => (r, "New" + r.EditorId)).ToList());
+        if (mode == "new") RecordCopy.AsNew(mod, game, donorPath, list.Select(r => (r, "New" + r.EditorId)).ToList(), ownOrder);
         else
         {
-            var plan = RecordCopy.Override(mod, game, donorPath, list, donorAsMaster ? [am, bm, dm] : null);
+            var plan = RecordCopy.Override(mod, game, donorPath, list, ownOrder ?? (donorAsMaster ? [am, bm, dm] : null));
             if (mode is "changed" or "undeclared")
                 foreach (var record in mod.EnumerateMajorRecords().Where(r => r.EditorID!.StartsWith("Record")).ToList())
                 {
@@ -608,7 +650,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
             if (mode.StartsWith("declared"))
                 for (var i = 0; i < trials.Count; i++) plan.Declare(Key(FirstRecord + (uint)i), trials[i].Subrecords[trials[i].Link].Sig);
         }
-        var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = mode switch
+        var path = PluginWriter.Write(mod, temp.Sub("out"), game, new WriteOptions { GapCheck = false, Masters = ownOrder ?? mode switch
         {
             "same order" or "declared same order" => [am, bm],
             "donor in its place" => [am, bm, dm],
@@ -625,7 +667,8 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
                 return copy.Skip(1).Zip(whole).Where(s => !s.First.Data.AsSpan().SequenceEqual(s.Second.Data)).Select(s => $"wrong: {s.First.Sig} is {Convert.ToHexString(s.First.Data)}, not {Convert.ToHexString(s.Second.Data)}").FirstOrDefault();
             var (from, to) = (t.Subrecords[t.Link].Data, copy[1 + t.Link].Data);
             var expected = (byte[])from.Clone();
-            if (!mode.EndsWith("same order") && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = 0;
+            if (own != null) foreach (var (place, n) in t.Places.Select((p, n) => (p, n))) BitConverter.GetBytes(own.Expected | FirstOwn + (uint)n).CopyTo(expected, place);
+            else if (!mode.EndsWith("same order") && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = 0;
             if (to.AsSpan().SequenceEqual(expected)) return null;
             if (to.Length != from.Length) return $"wrong: {to.Length} bytes for {from.Length}";
             return $"wrong at {string.Join(", ", Enumerable.Range(0, to.Length).Where(i => to[i] != expected[i]).Select(i => t.Places.Contains(i - 3) ? $"{i - 3}" : $"{i} (no link)").Take(12))}";

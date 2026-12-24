@@ -531,14 +531,17 @@ public static partial class RecordCopy
             var donorName = Path.GetFileName(fromDonor.Key);
             if (fromDonor.Any(c => !c.IsNew)) donorNames.Add(donorName);
             if (fromDonor.Any(c => c.IsNew)) newDonorNames.Add(donorName);
-            var theirs = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet()).ByFormId();
+            var donorGroups = RawPlugin.ReadGroups(fromDonor.Key, fromDonor.Select(c => c.Type).ToHashSet());
+            var theirs = donorGroups.ByFormId();
             var forms = DonorForms(fromDonor.Key, Forms(fromDonor.Key, game), fromDonor.First(), theirs);
-            // The FormIDs of the donor's own records, read only for a field that BuildKit can't renumber (HasUnplacedLinks).
-            var ownRecords = new Lazy<HashSet<uint>>(() =>
-            {
-                var own = forms(new FormKey(ModKey.FromFileName(donorName), 0))!.Value;
-                return RawPlugin.Read(fromDonor.Key).Records().Select(r => r.FormId).Where(f => IsFrom(f, own)).ToHashSet();
-            });
+            var donorRecords = new FormKey(ModKey.FromFileName(donorName), 0);
+            var own = forms(donorRecords)!.Value;
+            // The FormIDs of the donor's own records, read only for a field that BuildKit can't renumber (HasUnplacedLinks) and for
+            // a number in the donor's other form.
+            var ownRecords = new Lazy<HashSet<uint>>(() => RawPlugin.Read(fromDonor.Key).Records().Select(r => r.FormId).Where(f => IsFrom(f, own)).ToHashSet());
+            var otherForm = OtherForm((StarfieldModHeader.HeaderFlag)donorGroups.Header.Flags, own, fromDonor.First().DonorMasters.Select(m => forms(new FormKey(m, 0))!.Value >> 24).ToList());
+            // The donor's own record that a number in its other form names, or null.
+            FormKey? InOtherForm(uint v) => otherForm is uint first && IsFrom(v, first) && ownRecords.Value.Contains(own + (v - first)) ? new FormKey(donorRecords.ModKey, v - first) : null;
             var tables = fromDonor.First().Localized ? StringTables(fromDonor.Key) : null;
             var watchedForms = new Dictionary<CopySet, Dictionary<uint, FormKey>>();
             foreach (var c in fromDonor)
@@ -556,8 +559,9 @@ public static partial class RecordCopy
                 // The donor's stored FormID of each link, and what this plugin stores for it when that differs (null
                 // when the link's plugin isn't one of this plugin's masters: the link can't be there unchanged).
                 var renumber = new Dictionary<uint, uint?>();
+                uint? Ours(FormKey link) => ourForms(c.Set?.Keys.TryGetValue(link, out var copied) == true ? copied : link);
                 foreach (var l in c.Links)
-                    if (forms(l) is uint ld && ourForms(c.Set?.Keys.TryGetValue(l, out var copied) == true ? copied : l) is var lw && lw != ld) renumber[ld] = lw;
+                    if (forms(l) is uint ld && Ours(l) is var lw && lw != ld) renumber[ld] = lw;
                 var declared = plan.Declared(c.FormKey);
                 var raw = d.Subrecords();
                 var unread = plan.Snapshots[c.FormKey].GetType().GetProperty("Components")?.PropertyType != typeof(Noggog.ExtendedList<AComponent>);
@@ -574,9 +578,14 @@ public static partial class RecordCopy
                 var unlistedLinks = new Dictionary<uint, FormKey>();
                 FormKey? InDonor(uint v)
                 {
-                    var from = c.DonorMasters.Append(ModKey.FromFileName(donorName)).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
-                    return v == 0 || from.IsNull ? null : new FormKey(from, v - forms(new FormKey(from, 0))!.Value);
+                    var from = c.DonorMasters.Append(donorRecords.ModKey).FirstOrDefault(m => IsFrom(v, forms(new FormKey(m, 0))!.Value));
+                    return v == 0 ? null : from.IsNull ? InOtherForm(v) : new FormKey(from, v - forms(new FormKey(from, 0))!.Value);
                 }
+                // Mutagen lists a link the same in both forms, so renumber gets the other one too. Without a first byte (a donor with no
+                // full master) it can be a plain number, so then only when the record doesn't have the link as the donor's records are stored.
+                if (otherForm is uint other)
+                    foreach (var l in c.Links.Where(l => l.ModKey == donorRecords.ModKey))
+                        if (Ours(l) is var lw && lw != other + l.ID && (other != 0 || !ds.Any(s => Enumerable.Range(0, Math.Max(0, s.Data.Length - 3)).Any(at => U32(s.Data, at) == own + l.ID)))) renumber[other + l.ID] = lw;
                 foreach (var (place, sig, data) in InPlaces(ds))
                 {
                     var sits = UnlistedLinks(place, sig, data);
@@ -586,7 +595,7 @@ public static partial class RecordCopy
                         var v = U32(data, s);
                         if (InDonor(v) is not { } link) continue;
                         var from = link.ModKey;
-                        var to = ourForms(c.Set?.Keys.TryGetValue(link, out var copied) == true ? copied : link);
+                        var to = Ours(link);
                         if (to == null && !declared.Contains(sig))
                             throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds a link to {link} that Mutagen doesn't list, and {from.FileName} isn't one of {outName}'s masters ({string.Join(", ", writtenMasters)}); " +
                                 (c.DonorMasters.Contains(from) ? "name it as a master in WriteOptions.Masters"
@@ -605,8 +614,7 @@ public static partial class RecordCopy
                 // A link to one of its masters whose place changed, or to a record of the donor's own that this plugin stores under
                 // another number or can't link to.
                 var moved = c.DonorMasters.Select(m => new FormKey(m, 0)).Where(m => ourForms(m) != forms(m)).Select(m => forms(m)!.Value).ToList();
-                var donorRecords = new FormKey(ModKey.FromFileName(donorName), 0);
-                var ownMoved = ourForms(donorRecords) != forms(donorRecords);
+                var ownMoved = ourForms(donorRecords) != own;
                 var leftOut = new HashSet<string>();   // declared, as the message below says
                 foreach (var (place, sig, data) in InPlaces(ds).Where(s => HasUnplacedLinks(s.Place, s.Sig)))
                 {
@@ -614,8 +622,12 @@ public static partial class RecordCopy
                     var old = sig == "VMAD" && data.Length > 2 && data[2] == 1;
                     var values = Enumerable.Range(0, Math.Max(0, data.Length - 3)).Where(s => old || LinkCanSit(sig, data, s)).Select(s => U32(data, s)).Where(v => v >= FirstModId).ToHashSet();
                     var inMaster = values.Any(v => moved.Any(m => IsFrom(v, m)));
-                    if (!inMaster && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
+                    var inOther = values.FirstOrDefault(v => InOtherForm(v) is { } link && Ours(link) != v);
+                    if (!inMaster && inOther == 0 && !(ownMoved && ownRecords.Value.Overlaps(values))) continue;
                     if (declared.Contains(sig)) { leftOut.Add(sig); continue; }
+                    if (inOther != 0)
+                        throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds {inOther:X8}, a link to {donorName}'s own record {InOtherForm(inOther)}, while {donorName} stores that record as {own + InOtherForm(inOther)!.Value.ID:X8}, and BuildKit can't renumber the links in this field: " +
+                            $"leave this record out, or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
                     throw new InvalidOperationException($"{name}: {GameData.Printable(sig)} holds links that Mutagen doesn't read here and BuildKit can't renumber, and {outName} stores them otherwise than {donorName}: " +
                         (c.IsNew ? "leave this record out" : $"name the masters in WriteOptions.Masters as {donorName} has them ({string.Join(", ", c.DonorMasters)}{(inMaster ? "" : $", and {donorName} after them")})") +
                         $", or copy it without that field by declaring it with CopyPlan.Declare({c.FormKey}, \"{GameData.Printable(sig)}\")");
@@ -822,6 +834,15 @@ public static partial class RecordCopy
         var full = (uint)masters.Count(m => forms(new FormKey(m, 0x800)) >> 24 is not (0xFE or 0xFD));
         return k => k.ModKey == self ? FormID.Factory(MasterStyle.Full, full, k.ID).Raw : forms(k);
     }
+
+    // Where the numbers of a light or medium donor's own records start in the form that its records don't have (DonorForms has the
+    // one they have); null for a full donor. A link can be stored in it: a tool that made a full plugin light or medium renumbers
+    // its records, and leaves a link that it only knows as a number as it was.
+    static uint? OtherForm(StarfieldModHeader.HeaderFlag flags, uint own, List<uint> masters) =>
+        own >> 24 is 0xFE or 0xFD ? (uint)masters.Count(m => m is not (0xFE or 0xFD)) << 24
+        : flags.HasFlag(StarfieldModHeader.HeaderFlag.Light) ? 0xFE000000 | (uint)masters.Count(m => m == 0xFE) << 12
+        : flags.HasFlag(StarfieldModHeader.HeaderFlag.Medium) ? 0xFD000000 | (uint)masters.Count(m => m == 0xFD) << 16
+        : null;
 
     // The FormID a plugin stores for a record, or null when the record's plugin is neither the plugin nor one of its
     // masters: Mutagen's own mapping, which counts full, medium (FD) and light (FE) masters each in their own list,
