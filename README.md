@@ -830,8 +830,8 @@ Scenes, topics, lines and placed objects go under their parent in the donor's or
 (the game checks a topic's lines in their order). `FixDialogSubtypes` leaves copies alone, and so does
 `FixEffects` unless you add or change an effect that has no MUID or no EFIF: declare MUID with the effect's other subrecords (EFID, EFIT, EFIF). Records
 and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store. A light or
-medium donor may also store a link to one of its own records in the other form, such as 01000900 (since 0.11.1
-BuildKit follows it); your plugin always gets its own form.
+medium donor may also store a link to one of its own records in the other form, such as 01000900, and a full donor may
+store one in the FE form (since 0.11.1 BuildKit follows both); your plugin always gets its own form.
 
 A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself, like every other link:
 
@@ -875,7 +875,7 @@ vehicle material table (VMRT) in the components of the 84 types. Since 0.10.2 th
 its numbers would have to change, and names the way out. Otherwise the record copies as before. Numbers below 800
 (hexadecimal) don't count there, because most are counts or alias numbers. A link to one of Starfield.esm's reserved
 records, such as the player, is one of them, so keep Starfield.esm as your plugin's first master, as the game has it.
-A light or medium donor's link to its own record in the other form stops the build in these fields, whatever its size.
+A donor's link to its own record in the other form stops the build in these fields, whatever its size.
 
 Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
 build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object

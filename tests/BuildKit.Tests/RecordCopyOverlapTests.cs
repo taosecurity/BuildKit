@@ -1,3 +1,6 @@
+using Mutagen.Bethesda;
+using Mutagen.Bethesda.Plugins;
+using Mutagen.Bethesda.Starfield;
 using Xunit;
 using static BuildKit.Tests.RecordCopyFieldTests;
 
@@ -36,10 +39,53 @@ public class RecordCopyOverlapTests
 
     // Before the link 00000002 stand two zero bytes of the function's field, which read as 00020000 with it, and that is a link
     // of this record too. The first match isn't the link here. Mutagen's write shows it.
-    [Fact]
-    public void ANumberTakenForALinkStopsTheCopy() =>
-        Assert.Equal("stopped: InvalidOperationException: CNDF 000900:B.esm (Record0): CTDA holds 00000002 at byte 12, Donor.esm's FormID of 000002:A.esm. Out.esm stores that record as 01000002, but the copy would have 00000102 there, " +
-            "because another number beside it looks like a link too: name the masters in WriteOptions.Masters as Donor.esm has them (A.esm, B.esm), or leave this record out", CopyOne(0x00000002, 0x00020000, "override"));
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    [InlineData("new")]
+    public void TheNumberThatMutagenWritesAsALinkIsTheLink(string mode) => Assert.Null(CopyOne(0x00000002, 0x00020000, mode));
+
+    // A script's property on alias 8 of the mod's second record, a quest, is stored as 00 00 08 00 01 08 00 01. From the second byte
+    // on that reads as 01000800, the mod's first record, and the quest links to that one too.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAliasPropertyKeepsItsAliasAndItsQuest(bool changed)
+    {
+        using var temp = new TempDir();
+        ModKey first = ModKey.FromFileName("First.esm"), extra = ModKey.FromFileName("Extra.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey quest = new(donor, 0x801);
+        using (var game = new GameData(temp.Path))
+        {
+            foreach (var m in new[] { first, extra })
+            {
+                var master = Plugin.New(m.FileName, PluginStyle.Full, "test", "master");
+                master.Keywords.AddNew("K" + m.Name);
+                PluginWriter.Write(master, temp.Path, game, Fixtures.NoGapCheck);
+            }
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "donor");
+            var key = d.Keywords.AddNew("Own");
+            Assert.Equal(new FormKey(donor, 0x800), key.FormKey);
+            var q = d.Quests.AddNew("Quest");
+            Assert.Equal(quest, q.FormKey);
+            var script = new ScriptEntry { Name = "Test" };
+            script.Properties.Add(new ScriptObjectProperty { Name = "Guard", Alias = 8, Object = q.ToLink<IStarfieldMajorRecordGetter>() });
+            script.Properties.Add(new ScriptObjectProperty { Name = "Key", Alias = -1, Object = key.ToLink<IStarfieldMajorRecordGetter>() });
+            q.VirtualMachineAdapter = new QuestAdapter { Version = 6, ObjectFormat = 2, Scripts = [script] };
+            game.Open("First.esm");
+            PluginWriter.Write(d, temp.Path, game, new WriteOptions { GapCheck = false, Masters = [first] });
+        }
+        var path = Path.Combine(temp.Path, "Donor.esm");
+        using var data = new GameData(temp.Path);
+        foreach (var m in new[] { first, extra, donor }) data.Open(m.FileName);
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(quest, "QUST", "Quest")], [first, extra, donor]);
+        if (changed) { mod.Quests.Single().Name = "Changed"; plan.Declare(quest, "FULL"); }
+        var written = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [first, extra, donor] });
+        using var read = data.OpenPlugin(written);
+        var properties = read.Quests.Single().VirtualMachineAdapter!.Scripts.Single().Properties.Cast<IScriptObjectPropertyGetter>().Select(p => (p.Name, p.Alias, p.Object.FormKey));
+        Assert.Equal([("Guard", 8, quest), ("Key", -1, new FormKey(donor, 0x800))], properties.Select(p => (p.Name, (int)p.Alias, p.FormKey)));
+    }
 
     // Mutagen can't write a legendary item's INAM, so nothing shows which of the two numbers in its first 8 bytes is a link.
     [Fact]

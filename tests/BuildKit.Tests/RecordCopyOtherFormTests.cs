@@ -84,6 +84,52 @@ public class RecordCopyOtherFormTests
         Assert.StartsWith("stopped: InvalidOperationException: 1 links in the copies point outside A.esm, B.esm", CopyOne(FormList, mode, own));
     }
 
+    // A full donor whose links to its own records are in the light form, as when a light plugin was made full. The number then reads
+    // as a record of the first light plugin among the new plugin's masters.
+    [Theory]
+    [InlineData("override")]
+    [InlineData("changed")]
+    [InlineData("new")]
+    public void ALightLinkOfAFullDonorFollowsItsRecord(string mode)
+    {
+        using var temp = new TempDir();
+        ModKey light = ModKey.FromFileName("Light.esm"), donor = ModKey.FromFileName("Donor.esm");
+        FormKey item, key, far;
+        using (var game = new GameData(temp.Path))
+        {
+            var l = Plugin.New("Light.esm", PluginStyle.Light, "test", "a light plugin");
+            l.Keywords.AddNew("Before");
+            PluginWriter.Write(l, temp.Path, game, Fixtures.NoGapCheck);
+            var d = Plugin.New("Donor.esm", PluginStyle.Full, "test", "full donor");
+            key = d.Keywords.AddNew("Own").FormKey;
+            far = new FormKey(donor, 0x1801);   // too large for a light plugin
+            d.Keywords.Add(new Keyword(far, StarfieldRelease.Starfield) { EditorID = "Far" });
+            var m = d.MiscItems.AddNew("Item");
+            (m.Keywords, item) = ([key.ToLink<IKeywordGetter>(), far.ToLink<IKeywordGetter>()], m.FormKey);
+            PluginWriter.Write(d, temp.Path, game, Fixtures.NoGapCheck);
+        }
+        var path = Path.Combine(temp.Path, "Donor.esm");
+        static byte[] Field(string plugin) => RawPlugin.Read(plugin).Records().Single(r => r.Type == "MISC").Subrecords().Single(s => s.Sig == "KWDA").Data;
+        var raw = RawPlugin.Read(path);
+        var r = raw.Records().Single(r => r.Type == "MISC");
+        raw.Splice(new Dictionary<uint, RawRecord> { [r.FormId] = r.WithSubrecords(r.Subrecords().Select(s => s.Sig == "KWDA" ? ("KWDA", U(0xFE000800, 0x1801)) : s)) });
+        raw.Write(path);
+        using var data = new GameData(temp.Path);
+        data.Open("Light.esm");
+        data.Open("Donor.esm");
+        var mod = Plugin.New("Out.esm", PluginStyle.Full, "test", "copies");
+        if (mode == "new")
+        {
+            var made = RecordCopy.AsNew(mod, data, path, [(new CopyRecord(key, "KYWD", "Own"), "NewOwn"), (new CopyRecord(far, "KYWD", "Far"), "NewFar"), (new CopyRecord(item, "MISC", "Item"), "NewItem")]);
+            var file = PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [light] });
+            Assert.Equal(U(made.NewKey("NewOwn").ID, made.NewKey("NewFar").ID), Field(file));
+            return;
+        }
+        var plan = RecordCopy.Override(mod, data, path, [new CopyRecord(item, "MISC", "Item")], [light, donor]);
+        if (mode == "changed") { mod.MiscItems.Single().Value = 7; plan.Declare(item, "DATA"); }
+        Assert.Equal(U(0x800, 0x1801), Field(PluginWriter.Write(mod, temp.Sub("out"), data, new WriteOptions { GapCheck = false, Masters = [light, donor] })));
+    }
+
     // A donor without a full master: the other form of its record 800 is 00000800, which is 2048 as a plain number.
     [Theory]
     [InlineData(false, false, 0xFE001800u, 2048)]
