@@ -879,8 +879,10 @@ A donor's link to its own record in the other form stops the build in these fiel
 
 Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
 build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object
-(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads. It stops too when
-you change an ASAE and keep its planets.
+(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads. The XWCN stop
+doesn't cover a light or medium donor that lists no full master: leave placed objects with XWCN out of a copy from such
+a donor, because the count comes out wrong with no message. The build stops too when you change an ASAE and keep its
+planets.
 
 To tell a link from another number with the same value, BuildKit looks at Mutagen's own write of the record (since 0.11.1).
 In a field that Mutagen can't write, or writes in another shape or order, that doesn't work. There BuildKit takes every
