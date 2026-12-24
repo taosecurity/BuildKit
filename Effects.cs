@@ -9,13 +9,22 @@ namespace BuildKit;
 
 public static class Effects
 {
-    /// <summary>A new effect entry. EFIF is set here; the MUID is given by Fix / FixAll (it depends on the list).</summary>
-    public static Effect New(IFormLinkGetter<IMagicEffectGetter> baseEffect, float magnitude, int area = 0, int duration = 0) => new()
+    /// <summary>A new effect entry. EFIF is set here; the MUID is given by Fix / FixAll (it depends on the list).
+    /// <paramref name="area"/> is the area itself (20, or 4.5): the game stores it as a float.</summary>
+    public static Effect New(IFormLinkGetter<IMagicEffectGetter> baseEffect, float magnitude, float area = 0, int duration = 0) => new()
     {
         BaseEffect = new FormLinkNullable<IMagicEffectGetter>(baseEffect.FormKey),
-        Data = new EffectData { Magnitude = magnitude, Area = area, Duration = duration },
+        Data = new EffectData { Magnitude = magnitude, Area = AreaBits(area), Duration = duration },
         EFIF = 0,
     };
+
+    // Mutagen types EffectData.Area as a whole number, but the game reads those four bytes as a float. The bits of an
+    // area, passed as if they were the area, are far above the limit (20 is 1,101,004,800).
+    static int AreaBits(float area) => area is >= 0 and < 1_000_000
+        ? BitConverter.SingleToInt32Bits(area)
+        : throw new ArgumentOutOfRangeException(nameof(area),
+            FormattableString.Invariant($"An effect's area is a number from 0 to below 1,000,000, not {area}. Pass the area itself, such as 20, ") +
+            "not BitConverter.SingleToInt32Bits(20f). For the area of an effect that Mutagen read, pass BitConverter.Int32BitsToSingle(effect.Data.Area).");
 
     /// <summary>Fills a missing EFIF with 0 and a missing MUID with the entry's position + 1 (or the next unused
     /// number, if another entry already has that one). Returns how many entries changed.</summary>

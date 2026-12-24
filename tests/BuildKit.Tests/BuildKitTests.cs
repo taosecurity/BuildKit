@@ -30,6 +30,55 @@ public class EffectsTests
         Assert.Equal(2, bare[1].MUID);
         Assert.Equal(0, Effects.Fix(bare));
     }
+
+    /// <summary>The EFIT bytes of a spell's one effect, as written to the plugin.</summary>
+    static byte[] WrittenEfit(Effect effect)
+    {
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("Area.esm", PluginStyle.Full, "test", "test");
+        effect.BaseEffect.SetTo(mod.MagicEffects.AddNew("AreaEffect").FormKey);
+        mod.Spells.AddNew("AreaSpell").Effects.Add(effect);
+        var path = PluginWriter.Write(mod, t.Path, game, Fixtures.NoGapCheck);
+        return RawPlugin.Read(path).Records().Single(r => r.Type == "SPEL").Subrecords().Single(s => s.Sig == "EFIT").Data.ToArray();
+    }
+
+    // The game stores the area as a float (20 is 00 00 A0 41), between the magnitude and the duration.
+    [Fact]
+    public void AWholeNumberAreaIsWrittenAsAFloat() =>
+        Assert.Equal("000020410000A04105000000", Convert.ToHexString(WrittenEfit(Effects.New(Mgef, magnitude: 10, area: 20, duration: 5))));
+
+    [Theory]
+    [InlineData(20f, "0000A041")]
+    [InlineData(4.5f, "00009040")]
+    [InlineData(0f, "00000000")]
+    [InlineData(999_999f, "F0237449")]
+    public void AnAreaIsWrittenAsAFloat(float area, string bytes) =>
+        Assert.Equal(bytes, Convert.ToHexString(WrittenEfit(Effects.New(Mgef, 10, area, 5)))[8..16]);
+
+    [Fact]
+    public void AnEffectWithoutAnAreaHasAreaZero() =>
+        Assert.Equal("000020410000000000000000", Convert.ToHexString(WrittenEfit(Effects.New(Mgef, 10))));
+
+    // The bits were the way around the wrong area before 0.11.1, and they are what Mutagen gives for an effect it read.
+    [Fact]
+    public void TheBitsOfAnAreaAreRefused()
+    {
+        var error = Assert.Throws<ArgumentOutOfRangeException>(() => Effects.New(Mgef, 10, area: BitConverter.SingleToInt32Bits(20f)));
+        Assert.Equal("area", error.ParamName);
+        Assert.Contains("Pass the area itself, such as 20", error.Message);
+        var read = Effects.New(Mgef, 10, area: 20).Data!.Area;
+        Assert.Throws<ArgumentOutOfRangeException>(() => Effects.New(Mgef, 10, read));
+        Assert.Equal(read, Effects.New(Mgef, 10, BitConverter.Int32BitsToSingle(read)).Data!.Area);
+    }
+
+    [Theory]
+    [InlineData(-1f)]
+    [InlineData(1_000_000f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void AnImpossibleAreaIsRefused(float area) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => Effects.New(Mgef, 10, area));
 }
 
 public class GameplayOptionsTests
