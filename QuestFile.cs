@@ -2,6 +2,7 @@
 // (README.md, "Quest files"). A mod's Builder\Program.cs is one line:
 //   return BuildKit.QuestFile.Run(args);
 using System.Diagnostics;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Starfield;
 
 namespace BuildKit;
@@ -43,9 +44,9 @@ public sealed class QuestFile
     /// <summary>Makes the plugin's records from the file, looking up the game's records in <paramref name="game"/> (the file's
     /// masters are opened there), and keeps their FormIDs in <c>ids.lock.json</c> beside the quest file. Write the result with
     /// <see cref="PluginWriter.Write"/>. A mistake doesn't throw and leaves the ID lock as it was. forgetRemoved = give up the
-    /// FormIDs of entries that were deleted from the file; otherwise they are a mistake, because a save or another plugin may
-    /// use them.</summary>
-    /// <exception cref="InvalidDataException">The ID lock file can't be read.</exception>
+    /// FormIDs of entries that were deleted from the file, and no record gets them again; otherwise they are a mistake, because a
+    /// save or another plugin may use them.</summary>
+    /// <exception cref="InvalidDataException">The ID lock file, a plugin or a record can't be read.</exception>
     public QuestFileBuild Build(GameData game, bool forgetRemoved = false) => QuestFileBuilder.Build(this, game, write: true, forgetRemoved);
 
     /// <summary>A problem as the command prints it: <c>MyMod.quest.json(41): stage 40, "killed": ...</c></summary>
@@ -62,11 +63,14 @@ public sealed class QuestFile
     /// <summary>In every page BuildKit wrote, so that a file of the modder's own is never written over.</summary>
     const string PageMarker = "BuildKit quest file page.";
 
+    /// <summary>What both commands add when the names don't fit.</summary>
+    internal const string Spaces = "(a path with spaces needs quotes around it)";
+
     /// <summary>Tests replace it, so that they open no browser.</summary>
     internal static Action<string> OpenInBrowser = path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
 
     /// <summary>The command of a mod's Builder project; args are the program's own. Returns the exit code: 0 done (warnings don't
-    /// count), 1 the quest file has mistakes or the plugin failed the gap check, 2 wrong use, or a file or folder that can't be read or
+    /// count), 1 the quest file has mistakes or the plugin failed the gap check, 2 wrong use, or a file, a folder or a record that can't be read or
     /// written, 3 the plugin is written and a Papyrus source is new or changed, so compile and build again. A quest file path that isn't
     /// full is looked up from the current folder, then in the folders above the program.</summary>
     public static int Run(string[] args)
@@ -83,14 +87,13 @@ public sealed class QuestFile
         }
         if (names.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal)) is { } option)
             return Refuse($"\"{command}\" has no option {GameData.Printable(option)}. {Usage}");
-        const string spaces = "(a path with spaces needs quotes around it)";
         if (command == "page")
-            return names.Count > 1 ? Refuse($"\"page\" takes one folder, not {names.Count} names {spaces}. {Usage}") : WritePage(names.ElementAtOrDefault(0) ?? ".");
+            return names.Count > 1 ? Refuse($"\"page\" takes one folder, not {names.Count} names {Spaces}. {Usage}") : WritePage(names.ElementAtOrDefault(0) ?? ".");
         if (command == "check" && names.Count == 0) return Refuse($"\"check\" needs a quest file. {Usage}");
         if (command == "check" && names.Count > 2)
-            return Refuse($"\"check\" takes a quest file and a Data folder, not {names.Count} names {spaces}. {Usage}");
+            return Refuse($"\"check\" takes a quest file and a Data folder, not {names.Count} names {Spaces}. {Usage}");
         if (command == "build" && names.Count != 4)
-            return Refuse($"\"build\" takes a quest file, a Data folder, an output folder and a script source folder, not {Count(names.Count, "name")} {spaces}. {Usage}");
+            return Refuse($"\"build\" takes a quest file, a Data folder, an output folder and a script source folder, not {Count(names.Count, "name")} {Spaces}. {Usage}");
 
         var path = Find(names[0]);
         var shown = GameData.Printable(path ?? names[0]);
@@ -168,8 +171,9 @@ public sealed class QuestFile
         try
         {
             using var game = new GameData(dataDir);
+            using var ids = new IdLockGuard(QuestFileBuilder.LockPath(file), Path.Combine(outDir, file.Model?.Plugin ?? ""));
             var built = file.Build(game, forgetRemoved);
-            var mistakes = file.Print(built.Problems, out var counts);
+            file.Print(built.Problems, out var counts);
             if (built.Mod == null)
             {
                 Console.WriteLine($"FAILED: {counts}, so nothing was written.{(file.Ok ? "" : " " + LookedUpLater)}");
@@ -184,7 +188,14 @@ public sealed class QuestFile
                 Console.WriteLine($"FAILED: {counts}, but the plugin did not pass the gap check, so it wasn't written.");
                 return 1;
             }
-            var changed = file.WriteSources(built.Scripts, scriptDir);
+            catch (RecordException e) { return Refuse(CantWrite(e)); }
+            ids.Written = true;
+            int changed;
+            try { changed = file.WriteSources(built.Scripts, scriptDir); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Refuse($"{GameData.Printable(Path.GetFullPath(plugin))} is written, but not all of its scripts: {GameData.Printable(e.Message.TrimEnd('.'))}. Fix: make the script source folder writable and build again");
+            }
             Console.WriteLine($"Plugin: {GameData.Printable(Path.GetFullPath(plugin))}");
             if (changed == 0)
             {
@@ -200,6 +211,26 @@ public sealed class QuestFile
             return Refuse(GameData.Printable(e.Message));
         }
     }
+
+    /// <summary>A record that Mutagen can't read or write, for messages.</summary>
+    internal static string Named(RecordException e) => e.FormKey is { } key ? $"{key} \"{GameData.Printable(e.EditorID ?? "")}\"" : "one without a known FormID";
+
+    /// <summary>Runs what reads the game's records, for both commands. For a record that it can't read, Mutagen throws an exception of its own.</summary>
+    internal static T Reading<T>(string instead, Func<T> read)
+    {
+        try { return read(); }
+        catch (RecordException e)
+        {
+            var plugin = e.FormKey?.ModKey.FileName.String ?? "one of the plugins";
+            throw new InvalidDataException($"{plugin} has a record that Mutagen, the library BuildKit reads plugins with, can't read: {Named(e)} " +
+                $"({GameData.Printable(e.Message.TrimEnd('.'))}). Fix: update BuildKit and the mod that the record is from, or {instead}", e);
+        }
+    }
+
+    /// <summary>What both commands say for a record that Mutagen can't write.</summary>
+    internal static string CantWrite(RecordException e) =>
+        $"Mutagen, the library BuildKit writes plugins with, can't write {(e.FormKey != null ? $"the record {Named(e)}" : "the plugin's header (author, description) or a record")}: " +
+        $"{GameData.Printable(e.Message.TrimEnd('.'))}. Fix: when this says overflow, a text or a list there is too long for a plugin; make it shorter";
 
     /// <summary>Prints the problems; returns how many are mistakes.</summary>
     int Print(IReadOnlyList<QuestFileProblem> problems, out string counts)
@@ -247,11 +278,11 @@ public sealed class QuestFile
         return changed;
     }
 
-    static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
+    internal static string Count(int n, string what) => $"{n} {(n == 1 ? what : what.EndsWith('y') ? what[..^1] + "ies" : what + "s")}";
 
     /// <summary>The file, or null: a full path as it is, any other from the current folder and then from each folder above the
     /// program (dotnet run may start the program anywhere, and the quest file is in the mod's folder above Builder).</summary>
-    static string? Find(string path)
+    internal static string? Find(string path)
     {
         if (File.Exists(path)) return Path.GetFullPath(path);
         if (Path.IsPathFullyQualified(path)) return null;

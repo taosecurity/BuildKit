@@ -35,6 +35,17 @@ public static partial class RecordCopy
                 foreach (var r in group.Records.OfType<IStarfieldMajorRecordGetter>()) yield return r;
     }
 
+    /// <summary>What reads each record of the plugin's top groups and each interior cell, without the records inside it. One that Mutagen can't
+    /// read throws, and the next can still be read.</summary>
+    internal static IEnumerable<Func<IStarfieldMajorRecordGetter>> OneByOne(IStarfieldModGetter mod)
+    {
+        foreach (var type in GroupTypes.Value.Values)
+            if (mod.TryGetTopLevelGroup(type) is { } group)
+                foreach (var key in group.FormKeys) yield return () => (IStarfieldMajorRecordGetter)group[key];
+        foreach (var cells in mod.Cells.SelectMany(b => b.SubBlocks).Select(s => s.Cells))
+            for (var i = 0; i < cells.Count; i++) { var at = i; yield return () => cells[at]; }
+    }
+
     // The record class of each top group, by its four-letter type.
     static readonly Lazy<Dictionary<string, Type>> GroupTypes = new(() =>
     {

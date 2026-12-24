@@ -197,7 +197,7 @@ public static partial class RecordCopy
         {
             var listed = list.Any(r => r.FormKey == key);
             throw new InvalidOperationException($"{key}{(e.EditorID == null ? "" : $" ({GameData.Printable(e.EditorID)})")} can't be read from {Path.GetFileName(donorPath)}: {Reason(e)}. " +
-                $"The record is damaged, or Mutagen can't read one of its fields; {(listed ? "leave it out of the list, or " : "")}look at it in xEdit and correct it there or in the Creation Kit", e);
+                $"The record is damaged, or Mutagen can't read one of its fields, as in a ship that BuildKit marked (README.md, \"Ship files\"); {(listed ? "leave it out of the list, or " : "")}look at it in xEdit and correct it there or in the Creation Kit", e);
         }
     }
 

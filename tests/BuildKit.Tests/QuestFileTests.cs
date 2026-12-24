@@ -208,7 +208,7 @@ public class QuestFileTests
         File.WriteAllText(path, Example);
         var missing = Path.Combine(temp.Path, "NoData");
         var (code, _, error) = Run("check", path, missing);
-        Assert.Equal((2, $"BuildKit: no Data folder {missing}\n"), (code, error));
+        Assert.Equal((2, $"BuildKit: no Data folder {missing}. Fix: give the folder that has Starfield.esm\n"), (code, error));
 
         var data = temp.Sub("Data");
         QuestFileBuilderTests.WriteGame(data);

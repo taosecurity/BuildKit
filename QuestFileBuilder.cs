@@ -13,6 +13,8 @@ internal sealed partial class QuestFileBuilder
 {
     const string LockName = "ids.lock.json";
 
+    internal static string LockPath(QuestFile quest) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(quest.FilePath))!, LockName);
+
     readonly QuestFileModel file;
     readonly GameData game;
     readonly StarfieldMod mod;
@@ -33,22 +35,24 @@ internal sealed partial class QuestFileBuilder
     }
 
     /// <summary>Makes everything in memory. With write the records get their locked FormIDs and the ID lock beside the quest file
-    /// is written; without it nothing is. forgetRemoved = entries that were deleted from the quest file leave the lock too;
+    /// is written; without it nothing is. forgetRemoved = the FormIDs of entries that were deleted from the quest file are retired;
     /// otherwise they are a mistake.</summary>
-    internal static QuestFileBuild Build(QuestFile quest, GameData game, bool write, bool forgetRemoved)
+    internal static QuestFileBuild Build(QuestFile quest, GameData game, bool write, bool forgetRemoved) =>
+        QuestFile.Reading("use another record in the quest file", () => Make(quest, game, write, forgetRemoved));
+
+    static QuestFileBuild Make(QuestFile quest, GameData game, bool write, bool forgetRemoved)
     {
         if (quest.Model == null) return new(null, [], quest.Problems);
         var builder = new QuestFileBuilder(quest.Model, game);
         if (builder.OpenMasters()) builder.MakeAll();
         if (builder.problems.Count == 0)
         {
-            var lockPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(quest.FilePath))!, LockName);
+            var lockPath = LockPath(quest);
             var gone = IdLock.Removed(builder.mod, lockPath);
             if (gone.Count > 0 && !forgetRemoved) builder.Add(1, "", "removed", LockName, string.Join(", ", gone));
             else if (write)
             {
-                IdLock.Forget(lockPath, gone);
-                IdLock.Apply(builder.mod, lockPath);
+                IdLock.ApplyAndRetire(builder.mod, lockPath, gone);
                 builder.LinkTerminals();   // a fragment script's name holds the menu's FormID, which is final only now
             }
         }
@@ -82,7 +86,7 @@ internal sealed partial class QuestFileBuilder
             Add(line, at, "gameKind", editorId, record.Registration.Name, needs);
             return null;
         }
-        var searched = string.Join(", ", game.LoadOrder.Select(m => m.ModKey.FileName));
+        var searched = string.Join(", ", game.LoadOrder.Select(m => m.ModKey.FileName)) + game.UnreadNote;
         if (QuestFileReader.Closest(editorId, game.EditorIds.Where(e => e.Value is T).Select(e => e.Key)) is { } near)
             Add(line, at, "gameNear", editorId, searched, near);
         else Add(line, at, "gameMissing", editorId, searched);
@@ -300,7 +304,7 @@ internal sealed partial class QuestFileBuilder
     {
         if (records.TryGetValue(property.Value, out var own)) return own;
         if (file.IsOwnRecord(property.Value)) return FormKey.Null;   // not made yet, or it has its own problem
-        return Find<IStarfieldMajorRecordGetter>(property.Line, $"{Named("script", script.Name)}, {Named("property", property.Name)}", property.Value, "a record")?.FormKey;
+        return game.KeyOf(property.Value) ?? Find<IStarfieldMajorRecordGetter>(property.Line, $"{Named("script", script.Name)}, {Named("property", property.Name)}", property.Value, "a record")?.FormKey;
     }
 
     void Attach(Quest quest, QuestFileScript script)

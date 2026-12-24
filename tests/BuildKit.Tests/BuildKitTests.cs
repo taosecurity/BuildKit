@@ -592,6 +592,127 @@ public class PluginTests
 
 public class IdLockTests
 {
+    [Fact]
+    public void ARetiredFormIdStaysInTheLockAndIsNeverGivenAgain()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B", "C"), lockPath);   // 800, 801, 802
+        void Retire(params string[] left)
+        {
+            var mod = Synthetic(PluginStyle.Light, left);
+            IdLock.ApplyAndRetire(mod, lockPath, IdLock.Removed(mod, lockPath));
+        }
+        Retire("A", "C");
+        Assert.Equal("{\n  \"A\": \"800\",\n  \"C\": \"802\",\n  \"retired:801\": \"B\"\n}\n", File.ReadAllText(lockPath).ReplaceLineEndings("\n"));
+
+        // Mutagen gives the second record 801, a retired number.
+        var next = Synthetic(PluginStyle.Light, "A", "D", "C");
+        Assert.Equal((3, 1), IdLock.Apply(next, lockPath) is var r ? (r.Locked, r.Added) : default);
+        Assert.Equal([0x800u, 0x802u, 0x803u], next.EnumerateMajorRecords().Select(r => r.FormKey.ID).Order());
+
+        // A record with the old name is a new record too, and its number can be retired in its turn.
+        var back = Synthetic(PluginStyle.Light, "A", "B", "C", "D");
+        IdLock.Apply(back, lockPath);
+        Assert.Equal(0x804u, back.EnumerateMajorRecords().Single(r => r.EditorID == "B").FormKey.ID);
+        Retire("A", "C", "D");
+        var locked = File.ReadAllText(lockPath);
+        Assert.Contains("\"retired:801\": \"B\"", locked);
+        Assert.Contains("\"retired:804\": \"B\"", locked);
+        Assert.Empty(IdLock.Removed(Synthetic(PluginStyle.Light, "A", "C", "D"), lockPath));   // a retired one isn't missing
+        Assert.Equal(0, IdLock.Apply(Synthetic(PluginStyle.Light, "A", "C", "D"), lockPath) is var same ? same.Added : -1);
+    }
+
+    /// <summary>README.md: a builder adds records of its own after a Build that has a lock file, and keeps them in a second file.</summary>
+    [Fact]
+    public void WhatBuildGivesUpIsGivenUpInASecondLockFileToo()
+    {
+        using var t = new TempDir();
+        string ids = Path.Combine(t.Path, "ids.lock.json"), early = Path.Combine(t.Path, "early.lock.json"), late = Path.Combine(t.Path, "late.lock.json");
+        StarfieldMod Build(string? second, params string[] names)
+        {
+            var mod = Synthetic(PluginStyle.Light, names);
+            IdLock.ApplyAndRetire(mod, ids, IdLock.Removed(mod, ids));
+            if (second == null) return mod;
+            mod.Globals.AddNew("Z_Mine");
+            IdLock.Apply(mod, second);
+            return mod;
+        }
+        string[] Retired(string file) => File.ReadAllLines(file).Where(l => l.Contains(IdLock.Retired)).Select(l => l.Trim(' ', ',')).ToArray();
+
+        Assert.Equal(0x801u, Id(Build(early, "A"), "Z_Mine"));
+        Assert.Equal((0x801u, 0x802u), Build(early, "A", "B") is var two ? (Id(two, "Z_Mine"), Id(two, "B")) : default);   // ids.lock.json has 801 for B
+
+        // B is given up. Each file retires the number that it had for B, and a file made later takes over what is retired.
+        Build(early, "A");
+        Assert.Equal(["\"retired:801\": \"B\"", "\"retired:802\": \"B\""], Retired(ids).Concat(Retired(early)));
+        Assert.Equal(0x802u, Id(Build(late, "A"), "Z_Mine"));
+        Assert.Equal(["\"retired:801\": \"B\""], Retired(late));
+
+        // ids.lock.json gives C the number 802, which Z_Mine has in one file and B had in the other.
+        Assert.Equal((0x803u, 0x801u), Build(early, "A", "C") is var a ? (Id(a, "C"), Id(a, "Z_Mine")) : default);
+        Assert.Equal((0x803u, 0x802u), Build(late, "A", "C") is var b ? (Id(b, "C"), Id(b, "Z_Mine")) : default);
+        Assert.Equal(["\"retired:801\": \"B\""], Retired(late));
+    }
+
+    [Fact]
+    public void SaysHowManyRecordsFitAndWritesNothing()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{ \"retired:801\": \"Old\" }");
+        var names = Enumerable.Range(0, 2048).Select(n => $"R{n}").ToArray();
+        Assert.Equal("this plugin has room for 2048 records, and the build has 2048 (FormIDs given up: 1). Fix: put some of them in a second plugin; each ship of a ship file is 4 records",
+            Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, names), lockPath)).Message);
+        Assert.Equal("{ \"retired:801\": \"Old\" }", File.ReadAllText(lockPath));
+        Assert.Equal(2047, IdLock.Apply(Synthetic(PluginStyle.Light, names[1..]), lockPath).Locked);
+    }
+
+    [Theory]
+    [InlineData("{ \"A\": \"800\", \"retired:800\": \"Old\" }", "also lists as retired: A=800")]
+    [InlineData("{ \"A\": \"800\", \"retired:xyz\": \"Old\" }", "\"retired:xyz\" has the ID \"xyz\", which is not a hex number")]
+    [InlineData("{ \"A\": \"800\", \"retired:FE000801\": \"Old\" }", "retired IDs outside 800-FFF in")]
+    [InlineData("{ \"A\": \"800\", \"retired:FE000801\": \"Old\" }", "retired:FE000801 (Old). Fix: write the number as the lock file had it for the live record, such as retired:801")]
+    public void ALockWithAWrongRetiredFormIdIsRefused(string text, string why)
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, text);
+        Assert.Contains(why, Assert.ThrowsAny<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath)).Message);
+        Assert.Equal(text, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void AnIdLockThatCannotBeWrittenKeepsTheOldFile()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
+        Assert.Equal([lockPath], Directory.GetFileSystemEntries(t.Path));   // no temporary file stays
+        var old = File.ReadAllText(lockPath);
+        Directory.CreateDirectory(lockPath + ".tmp");   // a folder where the new file is written first
+        Assert.ThrowsAny<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B"), lockPath));
+        Assert.Equal(old, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void AnIdLockThatCannotBePutBackHidesNoError()
+    {
+        using var t = new TempDir();
+        string lockPath = Path.Combine(t.Path, "ids.lock.json"), plugin = Path.Combine(t.Path, "Lock.esm");
+        IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
+        var (said, before) = (new StringWriter(), Console.Error);
+        Console.SetError(said);
+        try
+        {
+            using var ids = new IdLockGuard(lockPath, plugin);
+            File.Delete(lockPath);
+            Directory.CreateDirectory(lockPath);
+        }
+        finally { Console.SetError(before); }
+        Assert.Contains($"the ID lock {lockPath} couldn't be put back as it was", said.ToString());
+    }
+
     static StarfieldMod Synthetic(PluginStyle style, params string[] edids)
     {
         var m = Plugin.New("Lock.esm", style, "test", "test");

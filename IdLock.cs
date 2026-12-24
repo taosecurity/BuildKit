@@ -3,6 +3,9 @@
 // records keep the ID Mutagen gave them when it's free (otherwise the next free ID) and are added to the lock. The
 // build stops if a locked record disappears (another plugin or a save may still link to it), if two records share an
 // EditorID, or if an own record has none. Call it after every record exists and before writing.
+// The FormID of a record that was given up stays in the file as "retired:801": "<the EditorID it had>", and no record
+// gets it again: in a save that still has the old record, the new one would take its place.
+using System.Text;
 using System.Text.Json;
 using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
@@ -18,8 +21,22 @@ public sealed record IdLockResult(int Locked, int Added, int Moved, string LockP
 
 public static class IdLock
 {
+    /// <summary>How the name of an entry for a retired FormID starts in the lock file: <c>"retired:801": "MM_Old"</c>. No
+    /// record gets that FormID again. In every other entry the name is a live record's EditorID.</summary>
+    public const string Retired = "retired:";
+
+    /// <summary>What the lock file holds: the FormID of each live record, and the retired FormIDs with the name each had.</summary>
+    sealed record Content(Dictionary<string, uint> Live, SortedDictionary<uint, string> Retired);
+
+    /// <summary>What was given up in the lock files that a plugin has had so far.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StarfieldMod, SortedDictionary<uint, string>> GivenUp = [];
+
     /// <summary>update = false only checks: it throws if the build would add or move anything, and writes nothing.</summary>
-    public static IdLockResult Apply(StarfieldMod mod, string lockPath, bool update = true)
+    public static IdLockResult Apply(StarfieldMod mod, string lockPath, bool update = true) => ApplyAndRetire(mod, lockPath, [], update);
+
+    /// <summary>As <see cref="Apply"/>, and first retires the FormIDs of the names in retire: no record gets them again, not even one with the
+    /// same name. The file is written once, at the end, so it stays as it was when this throws.</summary>
+    internal static IdLockResult ApplyAndRetire(StarfieldMod mod, string lockPath, IReadOnlyCollection<string> retire, bool update = true)
     {
         var (first, last) = Plugin.IdRange(Plugin.StyleOf(mod));
         var own = mod.EnumerateMajorRecords().Where(r => r.FormKey.ModKey == mod.ModKey).ToList();
@@ -28,16 +45,29 @@ public static class IdLock
         var dupEdids = own.GroupBy(r => r.EditorID!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => P(g.Key)).ToList();
         if (dupEdids.Count > 0) throw new Exception($"duplicate EditorIDs: {string.Join(", ", dupEdids)}");
 
-        var locked = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase);
-        if (File.Exists(lockPath))
-            foreach (var kv in ReadLock(lockPath))
-                locked[kv.Key] = kv.Value;
-        var gone = locked.Keys.Where(k => !own.Any(r => string.Equals(r.EditorID, k, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (gone.Count > 0) throw new Exception($"locked records in {lockPath} are missing from the build: {string.Join(", ", gone.Select(P))}");
+        var file = Read(lockPath);
+        var locked = file.Live;
+        foreach (var name in retire)
+            if (locked.Remove(name, out var id)) file.Retired[id] = name;
+        // A quest or ship file's Build has a lock file of its own. What was given up there is given up in a second file too, under the FormID
+        // that the second file has for it.
+        var made = own.Select(r => r.EditorID!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var givenUp = GivenUp.GetOrCreateValue(mod);
+        foreach (var (id, name) in givenUp)
+            if (!made.Contains(name) && locked.Remove(name, out var here)) file.Retired[here] = name;
+            else if (!locked.ContainsValue(id)) file.Retired.TryAdd(id, name);
+        foreach (var (id, name) in file.Retired) givenUp.TryAdd(id, name);
+        var gone = locked.Keys.Where(k => !made.Contains(k)).ToList();
+        if (gone.Count > 0) throw new Exception($"locked records in {lockPath} are missing from the build: {string.Join(", ", gone.Select(P))}. Fix: make them again under their old names, or give up their FormIDs for good (README, \"FormIDs that were given up\")");
         var taken = locked.Values.ToHashSet();
-        if (taken.Count != locked.Count) throw new Exception($"{lockPath} gives two records the same FormID");
+        if (taken.Count != locked.Count) throw new Exception($"{lockPath} gives two records the same FormID. Fix: put back your last good copy");
+        var both = locked.Where(kv => file.Retired.ContainsKey(kv.Value)).Select(kv => $"{P(kv.Key)}={kv.Value:X}").ToList();
+        if (both.Count > 0) throw new Exception($"{lockPath} gives records a FormID that it also lists as retired: {string.Join(", ", both)}. Fix: put back your last good copy");
         var outside = locked.Where(kv => kv.Value < first || kv.Value > last).Select(kv => $"{P(kv.Key)}={kv.Value:X}").ToList();
-        if (outside.Count > 0) throw new Exception($"locked IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", outside)}");
+        if (outside.Count > 0) throw new Exception($"locked IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", outside)}. Fix: put back your last good copy, or the plugin style it was made with");
+        var retiredOutside = file.Retired.Where(kv => kv.Key < first || kv.Key > last).Select(kv => $"{Retired}{kv.Key:X} ({P(kv.Value)})").ToList();
+        if (retiredOutside.Count > 0) throw new Exception($"retired IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", retiredOutside)}. Fix: write the number as the lock file had it for the live record, such as {Retired}{first + 1:X}");
+        taken.UnionWith(file.Retired.Keys);
 
         var target = new Dictionary<FormKey, uint>();
         uint free = first;
@@ -54,7 +84,7 @@ public static class IdLock
             if (!locked.TryGetValue(r.EditorID!, out var id))
             {
                 while (taken.Contains(free)) free++;
-                if (free > last) throw new Exception($"no free FormIDs left in {first:X}-{last:X}");
+                if (free > last) throw new Exception($"this plugin has room for {last - first + 1} records, and the build has {own.Count}{(file.Retired.Count > 0 ? $" (FormIDs given up: {file.Retired.Count})" : "")}. Fix: put some of them in a second plugin; each ship of a ship file is 4 records");
                 id = free;
                 taken.Add(id);
                 locked[r.EditorID!] = id;
@@ -102,39 +132,53 @@ public static class IdLock
             mod.RemapLinks(remap);
             foreach (var a in mod.ArmorAddons) RecordCopy.RemapBones(a, remap);   // Mutagen leaves these links out
             RecordCopy.PlanFor(mod)?.Moved(remap);   // records copied with RecordCopy.AsNew
+            ShipMark.Moved(mod, remap);
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
-        WriteLock(lockPath, locked);
+        WriteLock(lockPath, file);
         return new IdLockResult(locked.Count, added, moves.Count, lockPath);
     }
 
-    static void WriteLock(string lockPath, IEnumerable<KeyValuePair<string, uint>> locked)
+    static void WriteLock(string lockPath, Content file)
     {
-        var ordered = locked.OrderBy(kv => kv.Value).ToDictionary(kv => kv.Key, kv => kv.Value.ToString("X3"));
+        var ordered = file.Live.OrderBy(kv => kv.Value).Select(kv => KeyValuePair.Create(kv.Key, kv.Value.ToString("X3")))
+            .Concat(file.Retired.Select(kv => KeyValuePair.Create($"{Retired}{kv.Key:X3}", kv.Value))).ToDictionary();
         var json = JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        if (!File.Exists(lockPath) || File.ReadAllText(lockPath) != json) File.WriteAllText(lockPath, json);
+        if (!File.Exists(lockPath) || File.ReadAllText(lockPath) != json) Replace(lockPath, Encoding.UTF8.GetBytes(json));
     }
 
-    /// <summary>The names in the lock file that <paramref name="mod"/> has no record for (none without a lock file).</summary>
+    /// <summary>Writes the lock file beside its place first, so that a write that fails (a full disk) leaves the old one whole.</summary>
+    internal static void Replace(string lockPath, byte[] content)
+    {
+        var temp = lockPath + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, content);
+            PluginWriter.WhenFree(() => File.Move(temp, lockPath, true));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+            throw new IOException($"the ID lock {lockPath} couldn't be written: {e.Message.TrimEnd('.')}. Fix: if the file or its folder is read-only, make it writable; if another program has the file open, close that program. Then build again", e);
+        }
+    }
+
+    /// <summary>The names of live records in the lock file that <paramref name="mod"/> has no record for (none without a lock file).</summary>
     internal static List<string> Removed(StarfieldMod mod, string lockPath)
     {
-        if (!File.Exists(lockPath)) return [];
         var made = mod.EnumerateMajorRecords().Select(r => r.EditorID).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return ReadLock(lockPath).Select(kv => kv.Key).Where(k => !made.Contains(k)).ToList();
-    }
-
-    /// <summary>Takes <paramref name="names"/> out of the lock file, so their FormIDs are free again.</summary>
-    internal static void Forget(string lockPath, IReadOnlyCollection<string> names)
-    {
-        if (names.Count > 0) WriteLock(lockPath, ReadLock(lockPath).Where(kv => !names.Contains(kv.Key)));
+        return Read(lockPath).Live.Keys.Where(k => !made.Contains(k)).ToList();
     }
 
     static string P(string s) => GameData.Printable(s);
 
-    /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID. A file that is empty, cut short, not an
-    /// object or holding a value that isn't a hex number is refused with a message that names the file.</summary>
-    static List<KeyValuePair<string, uint>> ReadLock(string lockPath)
+    /// <summary>Reads the lock file: a JSON object of EditorID to hex FormID, and of <see cref="Retired"/> + hex FormID to the EditorID
+    /// it had. A file that is empty, cut short, not an object or holding a FormID that isn't a hex number is refused with a message
+    /// that names the file. No file = no entries.</summary>
+    static Content Read(string lockPath)
     {
+        var file = new Content(new(StringComparer.OrdinalIgnoreCase), []);
+        if (!File.Exists(lockPath)) return file;
         try
         {
             var raw = JsonSerializer.Deserialize<Dictionary<string, string?>>(File.ReadAllText(lockPath))
@@ -143,11 +187,14 @@ public static class IdLock
             var twin = raw.Keys.GroupBy(k => k, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (twin != null)
                 throw new InvalidDataException($"the keys {string.Join(" and ", twin.Select(k => $"\"{GameData.Printable(k)}\""))} differ only in case");
-            return raw.Select(kv => new KeyValuePair<string, uint>(kv.Key, ParseId(kv.Key, kv.Value))).ToList();
+            foreach (var (key, value) in raw)
+                if (key.StartsWith(Retired, StringComparison.OrdinalIgnoreCase)) file.Retired[ParseId(key, key[Retired.Length..])] = value ?? "";
+                else file.Live[key] = ParseId(key, value);
+            return file;
         }
         catch (Exception e) when (e is JsonException or FormatException or OverflowException or ArgumentException or InvalidDataException or NotSupportedException)
         {
-            throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {GameData.Printable(e.Message)}", e);
+            throw new InvalidDataException($"{lockPath} is not a valid ID lock file (a JSON object of EditorID to hex ID): {GameData.Printable(e.Message.TrimEnd('.'))}. Fix: put back your last good copy", e);
         }
     }
 
@@ -194,6 +241,40 @@ public static class IdLock
                 MoveChildren(child, remap, original, nested);
                 if (remap.TryGetValue(child.FormKey, out var to)) list[i] = child.Duplicate(to);
             }
+        }
+    }
+}
+
+/// <summary>The ID lock during a <c>build</c> command: <c>using</c> puts the file back as it was, unless the plugin was <see cref="Written"/>.</summary>
+internal sealed class IdLockGuard : IDisposable
+{
+    readonly string lockPath;
+    readonly byte[]? before;
+
+    public bool Written { private get; set; }
+
+    /// <exception cref="IOException">There is no lock file, but the plugin of an earlier build is there.</exception>
+    public IdLockGuard(string lockPath, string plugin)
+    {
+        this.lockPath = lockPath;
+        before = File.Exists(lockPath) ? File.ReadAllBytes(lockPath) : null;
+        if (before == null && File.Exists(plugin))
+            throw new IOException($"{Path.GetFullPath(plugin)} is there from an earlier build, but its ID lock wasn't found: there is no {lockPath}. With a new one, records could get other FormIDs, and saves would lose them. " +
+                "Fix: put the ID lock back there (for ship files: or give the ship file that it lies beside too). If nobody has played with that plugin, delete it and build again");
+    }
+
+    public void Dispose()
+    {
+        if (Written) return;
+        // The command says why the build stopped: a problem here must not take the place of that.
+        try
+        {
+            if (before == null) PluginWriter.WhenFree(() => File.Delete(lockPath));
+            else if (!File.ReadAllBytes(lockPath).AsSpan().SequenceEqual(before)) IdLock.Replace(lockPath, before);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"  BuildKit: the ID lock {lockPath} couldn't be put back as it was ({e.GetBaseException().Message}). It has the FormIDs of this build; build again to put the plugin in place");
         }
     }
 }

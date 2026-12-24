@@ -231,7 +231,7 @@ dotnet run -c Release --project Builder -- build LostParcel.quest.json "C:\Progr
 the game's records. When the file has no mistakes, no `scripts` and no `papyrus` line, it also warns about a stage that
 nothing sets, and about an item, a new character or a terminal that no stage brings in. A warning doesn't stop a build. `build` writes `dist\LostParcel.esm` and the Papyrus sources under `Scripts\Source`. Exit codes:
 0 done; 1 the file has mistakes, or the plugin fails the gap check; 2 wrong use, or a file or folder is missing or
-can't be read; 3 the plugin is written and a script is new or changed, so compile the scripts and build again. The
+can't be read, or a record can't be read or written; 3 the plugin is written and a script is new or changed, so compile the scripts and build again. The
 first build of a quest ends with 3.
 
 **Compiling.** [sf-mod-build](https://github.com/taosecurity/sf-mod-build) compiles and packs the mod. It refuses a
@@ -255,28 +255,235 @@ with code 3", because it compiled the old script first. Run it again, and it com
 
 Without sf-mod-build, compile the sources with the Creation Kit's compiler and ship the `.pex` files in `Scripts`
 under the same folders, then run `build` again. `build` keeps your FormIDs in `ids.lock.json` beside the quest file:
-commit it with the file, and give each quest file a folder of its own. When you delete an entry, `build` stops and lists its records; put it back, or add
-`--forget-removed` to give up their FormIDs. It never writes over a script it didn't make.
+commit it with the file, and give each quest file a folder of its own. Since 0.12.0 a build that stops leaves that file as it was, and `build`
+stops when the file is missing but the output folder already has the plugin. When you delete an entry, `build` stops and lists its records; put it back, or add
+`--forget-removed` to give up their FormIDs for good (see "FormIDs that were given up" below). It never writes over a script it didn't make.
 
 To test a light plugin's quest from the console, use its number, not its name (see "Quests" below). Version 1 of the
 file can't say: voice files, a choice that opens a second list of choices, placed objects or people of the game as
 aliases, more than one quest, a quest started by another, ships, new interiors, changes to records of the game, or
 more than one language.
 
+## Ship files
+
+Since 0.12.0 you can sell a ship you built without writing C#: a ship file, `<Ship>.ship.json`, holds the parts, the
+colors and the weapon groups of one ship, and BuildKit builds a plugin that sells it.
+[sf-save-reader](https://github.com/taosecurity/sf-save-reader) 0.8.0 or later writes the file from your save
+(`sf-save-reader ship-files <save> <folder>`). You need the .NET 10 SDK and a Starfield install.
+
+**The plugin needs [Ship Vendor Framework](https://www.nexusmods.com/starfield/mods/10057)** by rux616, in your game when you
+build and in every player's game: its vendors sell the ship. BuildKit adds the ship to one of its vendor lists with a form
+list of your plugin, so it edits no record of the framework or of the game. Say in your mod's description that the
+framework is required.
+
+**What has been tried.** A plugin made with this builder was played on 2026-12-24. Its ships were bought, boarded, flown,
+landed and docked. Crew walked and ladders worked without a visit to the ship builder, also after saving, quitting and
+loading, and after a color change in the ship builder. Not tested: a second copy of a ship after the first copy was
+changed in the ship builder.
+
+In your mod's folder, make a `Builder` project once:
+
+```
+dotnet new console -o Builder
+dotnet add Builder package Taosecurity.Starfield.BuildKit
+```
+
+and replace `Builder\Program.cs` with its one line:
+
+```csharp
+return BuildKit.ShipFile.Run(args);
+```
+
+Check the ship file, then build it:
+
+```
+dotnet run --project Builder -- check Runner.ship.json "C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data"
+dotnet run -c Release --project Builder -- build Runner.ship.json "C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data" dist --plugin MyShips.esm --prefix MYS_ --author "A Modder"
+```
+
+`check` lists every mistake with its line and its fix, and writes nothing. It looks up every part in the installed game and
+your mods, and checks that the ship can fly: a ship without a cockpit, a reactor, an engine, landing gear or a landing
+bay is a mistake, and one without a grav drive or a docker gets a warning. So does a weapon group that names a part the ship doesn't have, which
+many ships in the game's own plugin have: the plugin gets an empty group there. `build` does the same checks, then writes
+`dist\MyShips.esm`. Both take several ship files, in any order, and `build` puts all the ships in one plugin. Install the plugin with
+your mod manager: `build` refuses an output folder that is the game's Data folder or lies in it. Exit codes: 0 done; 1 a file has mistakes, or the
+plugin fails the gap check; 2 wrong use, or a file, a folder or a plugin's record is missing or can't be read or written.
+
+| Option of `build` | Meaning |
+|---|---|
+| `--plugin <name.esm>` | The plugin's file name, without spaces. Needed. It can't be the name of a plugin that the ships need, such as the mod that a part comes from: your plugin would replace that one. |
+| `--prefix <text>` | The start of every record's EditorID, such as `MYS_`: a letter, then letters, digits and `_`. Needed. Pick one that no other mod uses, and keep it. |
+| `--vendor <EditorID>` | The list of Ship Vendor Framework that sells the ships (see "Who sells the ship" below). Without it: `SVF_ShipVendorList_Location_DenThe_Unique`, the Ship Services Technician at the Den, who sells each ship once. |
+| `--author <name>`, `--description <text>` | What the plugin's header says. |
+| `--forget-removed` | Give up the FormIDs of ships that the plugin no longer has (see "FormIDs that were given up" below). |
+
+`build` keeps the plugin's FormIDs in `<plugin>.ids.lock.json`, such as `MyShips.ids.lock.json`, and prints its path. The first build writes it
+beside the first ship file. A later build looks for it beside every ship file you give, and stops when
+it finds two in different folders. Keep that file with the ship files: without it, a rebuilt plugin can give a ship
+another FormID, and a save loses the ship. So `build` also stops when it finds no such file but the output folder already has the
+plugin. When there is no plugin in the output folder either, it starts a new file and says so. A build that stops leaves
+the file as it was. `build` also stops, and lists the records, when the plugin had records that this
+build doesn't make: you left out a ship, or changed a ship's name or `--prefix`.
+
+**Who sells the ship.** Only the framework's lists whose names start with `SVF_ShipVendorList_` sell ships; its other lists are
+settings, and `build` refuses them. There were 54 when we looked on 2026-12-24: one that ends in `_Always` and one
+that ends in `_Unique` for each of 21 places, such as `SVF_ShipVendorList_Location_Neon_Always`, for ships that are always for sale
+and ships that are sold once; and 12 for a faction, a maker or any vendor, such as `SVF_ShipVendorList_Manufacturer_Taiyo`, from
+which vendors offer a random choice. To see every name in your version, give one that doesn't exist: with `--vendor list`,
+`build` stops and names them all. Only the list at the Den has been tried in the game.
+
+**What comes along, and what doesn't**
+
+- The parts, their places, their colors and the weapon groups are those of the file. Every plugin that a part comes from
+  becomes a master, so a player needs it too. A ship can have up to 1,820 parts: a plugin has no room for more.
+- A plugin can hold 512 ships. A ship whose FormIDs were given up counts too. Put the rest in a second plugin.
+- Equipment modules are parts of the ship, so they come along. The buyer gets them without having their schematics, and
+  doesn't get the schematics.
+- The inside of the ship is made by the game from the parts, as for a ship from the ship builder. The game also makes the
+  map that crew walk on and the links of the ladders. It does that only for a ship with the mark of its own ship builder
+  (a component called `BGSCustomShipForm`), so BuildKit puts the mark on every ship.
+- Decorations inside the ship don't come along in this version. `check` and `build` say how many the file has.
+- Cargo and crew aren't in the file. Extra color sets for factions, which some of the
+  game's own ships have, aren't either. A color is rounded to one of 256 steps.
+- The ship's name can have only Western European letters (Windows-1252), which is what Mutagen writes into a plugin. A name with
+  any other letter, such as a Chinese, Russian or Polish one, is a mistake: change `name` in the ship file. How
+  the game shows letters such as É hasn't been tried.
+- A part is read from the plugin that owns it. A change that another mod makes to the part isn't seen by `check`.
+
+**sf-mod-check can't read a marked ship.** Mutagen, the library that BuildKit and sf-mod-check read plugins with, doesn't
+know the mark. sf-mod-check up to 0.37.x therefore reports a problem for such a plugin when you run `release`:
+`[script-missing] MyShips.esm: its attached scripts could not be checked (SubrecordException: Requested value 'BGSCustomShipForm' was not found.)`,
+and the result is FAIL. `check` skips the ship with the warning `Mutagen can't read 1 record of this plugin (1 GBFM)`. The
+plugin itself is fine. BuildKit's own gap check runs before the mark is added, so it checks the ships too. For a full
+check, make a second plugin without the mark and check that one, never install it:
+`PluginWriter.Write(mod, "check", game, new WriteOptions { MarkShips = false })`.
+
+**A plugin with your ships can be a master**, for example of a quest about one of them. List it under `"masters"` in the quest file, or
+open it with `GameData`. A script property of a quest file can name the ship by its EditorID: `"Ship": { "record": "MYS_Runner" }`.
+In C#, `game.KeyOf("MYS_Runner")` gives the ship's FormKey, and `game.Get` stops, because it would have to give the record itself.
+Both find all other records of the plugin as usual. The first look-up by EditorID prints one line that says how many records Mutagen
+can't read. No quest about such a ship has been played yet.
+
+Two things in C# don't work while a marked plugin is open. Mutagen's own link cache (`game.LinkCache`) doesn't find the ship,
+can miss records that come after it in the plugin, and doesn't say so. `RecordCopy` can stop at the ship even when you copy another record.
+For these, open the copy without the mark instead. It has the same FormIDs: `new GameData(dataDir, extraDirs: ["check"])`.
+
+### What a ship file holds
+
+This example is cut down to one part, so `check` says that it has no reactor, engine, landing gear and landing bay:
+
+```json
+{
+  "shipFile": 1,
+  "name": "Example Runner",
+  "designer": null,
+  "madeBy": "sf-save-reader 0.8.0",
+  "gameVersion": "1.16.244.0",
+  "template": null,
+  "weaponGroups": [null, null, null],
+  "parts": [
+    { "id": 0, "part": "27000F:Starfield.esm", "name": "Daimyo Enhanced Cockpit",
+      "position": [0, 19.61, 0.86], "rotation": [0, 0, 0],
+      "paint": [[0.156863, 0.156863, 0.156863], [0.313726, 0.384314, 0.168627], null] }
+  ],
+  "decorations": [
+    { "item": "17C030:Starfield.esm", "name": null, "placed": true,
+      "position": [1.14, 4.92, -0.142], "rotation": [0, 0, -1.57], "scale": 1 }
+  ],
+  "plugins": ["Starfield.esm"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `shipFile` | The version of the layout, 1. |
+| `name` | The ship's name, at the vendor and in the EditorIDs. When it has no letter A to Z and no digit, the EditorIDs use the file's name. |
+| `designer`, `madeBy`, `gameVersion` | For people. They can be null, empty or left out. |
+| `template` | The record the ship was made from, or null. BuildKit doesn't use it. |
+| `weaponGroups` | For each of the three groups the `id` of a part, or null for an empty group. |
+| `parts` | `part` and `item` are form keys: six hex digits, a colon and the plugin's file name. `position` is in meters: +y is the bow, +x is starboard, +z is up. `rotation` is in radians about x, y and z; a part turns about z first, then y, then x, each clockwise. |
+| `paint` | Null for the part's default colors. Otherwise three colors, each red, green and blue from 0 to 1, or `"#RRGGBB"`, or null for a color that stays the default. |
+| `decorations` | The objects inside the ship, which `ShipFile.Scene` lists. They don't come into the plugin. `placed` is true for what the player placed in decorating mode. Any other object can be the game's own. |
+| `plugins` | Every plugin that a part or a decoration comes from. |
+
+`//` comments and trailing commas are allowed.
+
+### Ship files in C#
+
+The same steps for a program of your own, which can hold its ships in memory:
+
+```csharp
+using BuildKit;
+
+using var game = new GameData(@"C:\Program Files (x86)\Steam\steamapps\common\Starfield\Data");
+var ship = ShipFile.Parse("Runner.ship.json", File.ReadAllBytes("Runner.ship.json"));   // or ShipFile.Load(path)
+var built = ShipFile.Build([ship], game, new ShipPluginOptions("MyShips.esm", "MYS_")
+{
+    Author = "A Modder", Description = "Sells the Runner.", LockPath = "MyShips.ids.lock.json",
+});
+foreach (var (file, problems) in built.Reports)
+    foreach (var problem in problems) Console.WriteLine(file.Describe(problem));   // problem.Line, IsWarning and Message
+if (built.Mod != null) PluginWriter.Write(built.Mod, "dist", game);
+
+var (scene, _) = ship.Scene(game, inside: false);
+Console.WriteLine($"{scene?.Models.Count} models");
+```
+
+`ShipFile.Check` gives the same reports and makes nothing. `Scene` lists every model of the ship's outside, or of its
+inside with the objects of the file's `decorations`, each with its place, for a program that draws the ship. `LeftOut` counts what it doesn't list, such as
+lights and decorations whose mod isn't installed. `ShipFile.EditorId(prefix)` is the name that
+the ship's record gets. `PluginWriter.Write` puts the mark on the ships of `ShipFile.Build` by itself.
+
+`Build` writes the ID lock, the file at `built.LockPath`, at once. When `built.NewLock` is true but your output folder already
+has the plugin, the old ID lock is missing: delete the new one, don't write the plugin, and ask for the old one. When your program stops
+after `Build` for another reason, put the file back as it was before. The command `build` does both by itself.
+
+You can add records of your own to `built.Mod`, or to the plugin of `QuestFile.Build`, before you write it. To keep their
+FormIDs, call `IdLock.Apply` after you added them, with a second lock file, such as `all.lock.json`. It holds every record of the
+plugin. Don't use the file of `Build` for that: the next `Build` would take your records for ones that you deleted. What you
+give up with `ForgetRemoved` is given up in the second file too.
+
+### FormIDs that were given up
+
+`--forget-removed`, for a quest file or a ship file, takes entries that you deleted out of the plugin for good. Their FormIDs stay
+in the ID lock file, and no record that BuildKit makes gets them again, not even one with the same name (since 0.12.0): in a save that
+still has the old record, a new record with its FormID would take its place. Other programs don't read the ID lock file, so the Creation Kit or xEdit
+can give such a FormID to a record that you add there. The file is a JSON object. In a live entry, the
+name is the record's EditorID and the value is its FormID in hex. In an entry of a FormID that was given up, the name is
+`retired:` and the FormID, and the value is the EditorID it had:
+
+```json
+{
+  "MYS_Runner_AutopilotAI": "800",
+  "MYS_Runner": "801",
+  "MYS_Runner_LBF": "802",
+  "MYS_Runner_FLST": "803",
+  "retired:804": "MYS_Kestrel_AutopilotAI",
+  "retired:805": "MYS_Kestrel",
+  "retired:806": "MYS_Kestrel_LBF",
+  "retired:807": "MYS_Kestrel_FLST"
+}
+```
+
+A program that reads the file tells the two kinds apart by `retired:` (`IdLock.Retired`), which no EditorID starts with. Files
+from older versions work as they are. BuildKit 0.11.2 and older refuse a file with such an entry. In a builder of your own,
+do the same by hand when you delete a record: change its line `"MM_Old": "801"` to `"retired:801": "MM_Old"`.
+
 ## What's in it
 
 | Type | What it does |
 |---|---|
-| `GameData` | Opens masters from the Data folder (and optional extra folders searched first). Each master's own masters are opened before it, with their light, medium or full flags, so FormIDs resolve correctly. Gives EditorID lookups (`Get<T>`, where a later master wins), a link cache, and `OpenPlugin` to read back a plugin you just wrote. |
+| `GameData` | Opens masters from the Data folder (and optional extra folders searched first). Each master's own masters are opened before it, with their light, medium or full flags, so FormIDs resolve correctly. Gives EditorID lookups (`Get<T>`, where a later master wins; `KeyOf` gives only the FormKey, also of a record that Mutagen can't read), a link cache, and `OpenPlugin` to read back a plugin you just wrote. |
 | `Plugin` | `Plugin.New(fileName, style, author, description, localized)` makes a master plugin with the Creation Kit's header (Master plus Light or Medium flag, form version 582). `IdRange(style)` gives the FormIDs a style may use. |
 | `PluginWriter` | `Write(mod, outDir, game, options)` fills effect data, writes ONAM like the Creation Kit, takes master flags from the open masters, lists masters in load order and writes on one thread, so the same build gives the same bytes. A build that stops leaves the plugin and the string files of the last good build as they were (since 0.10.2; see "When a build stops" below). See the options below. |
 | `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `area` is the area itself, such as 20 or 4.5 (a `float` since 0.11.1). `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Conversation`, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
-| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
+| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. `QuestFile.Build` and `ShipFile.Build` call it for you. A FormID that was given up stays in the file, and `Apply` gives it to no record again (since 0.12.0; see "FormIDs that were given up" above). |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Characters`, `Items`, `Terminals` | `Characters.Npc` makes a new named character from a game character. `Items.Slate` and `Items.Note` make readable items from the shape of a game item. `Terminals.Terminal` makes a computer with a menu of entries, and `Terminals.Fragments` the script its entries run (since 0.11.0; see "Quest helpers" below). |
 | `QuestFile` | `Load`, `Build` and `Run` turn a plain quest file into a plugin and its scripts (since 0.11.0; see "Quest files" above). |
+| `ShipFile` | `Load`, `Parse`, `Check`, `Build` and `Run` turn ship files into a plugin that sells the ships through Ship Vendor Framework, and `Scene` lists a ship's models (since 0.12.0; see "Ship files" above). |
 | `Localized` | `Text(s)` gives the same text in all nine languages the game ships, for localized plugins. `For(mod, s, text:)` picks the right kind of text for your own records: your `text:` function if you pass one, otherwise all nine languages on a localized plugin and plain text on any other. `GameplayOptions` and `Messages` use `For`, so pass your own `text:` function to change what they write. Two things never go through your function: the DISABLE and ENABLE value rows of an on/off option, and the last line of its description ("DISABLE: Default value of this option." or ENABLE), which is added after your function, always in English (since 0.6.2). `Choice` labels and explanations do go through `text:`; the "{i}" lines, the `{0}: ` prefix, the default line's wording and `Number`'s value labels do not. `Choice`'s default line names the default label in each language (since 0.7.0). |
 | `TextFit` | `Check(mod)` lists the plugin's own Aid item descriptions and message boxes that may not fit on the screen, and `PluginWriter.Write` warns about them or stops (since 0.10.1; see "Text that may not fit on the screen" below). |
 | `MutagenNames` | `Describe<T>()`, `Describe(Type)` and `Describe("Scene")` return Mutagen's own field and enum names for a record layout as text, so you can print them instead of guessing (see "Mutagen's names" below). |
@@ -588,6 +795,7 @@ and neither has a conversation that has both questions and an `endStage`.
 | `GapCheckExe` | none | Path to `sf-mod-check.exe` (or `sf-mod-check` on Linux). |
 | `GapCheckMastersDir` | none | A masters folder for the gap check, searched before `GameData`'s extra folders (which it always gets) and after the output folder. Needed only for a folder `GameData` wasn't given. |
 | `FailOnGapErrors` | `true` | Throw when the gap check exits nonzero (it found errors, or it could not check the plugin). |
+| `MarkShips` | `true` | Put the mark `BGSCustomShipForm` on the ships that `ShipFile.Build` made (since 0.12.0; see "Ship files" above). `false` is only for a copy to check with a program that can't read the mark: in the game, the crew of its ships stand still and their ladders don't work. |
 | `TextFit` | `Warn` | What to do with text that may not fit on the screen: `Warn` prints a line and builds, `Stop` throws before anything is written, `Off` doesn't check (since 0.10.1). |
 | `AidDescriptionLimit` | `140` | The most characters an Aid item's description may have. |
 | `MessageBoxColumns` | `52` | Characters to a line of a message box, for the estimate. |
@@ -1274,6 +1482,7 @@ The tests make every plugin they need in a temp folder. No game files are needed
 
 These are known and left as they are, because each is rare or needs a hand-made input:
 
+- Mutagen writes the text of a plugin that isn't localized in Windows-1252 (Western European). Any other letter becomes `?` or a letter that looks like it. Since 0.12.0 `PluginWriter.Write` prints a `BuildKit: WARNING:` line for each such text; before, it said nothing. The English text of a localized plugin has the same limit, and still gets no warning. Whether the game would read another encoding there isn't known.
 - Alias names are checked by exact case.
 - A location alias is accepted as an objective target, and `QuestFragments.Apply()` with no lines is accepted. `QuestFragments` checks only its typed calls (`ShowObjective`, `CompleteObjective`, `SetStage`); the text of a raw `Line(...)` is not parsed.
 - No `WriteOptions` option fails the build when the gap check can't run. A `.cmd` or `.bat` named by `GapCheckExe` is neither documented nor refused, and its Unix execute bit isn't checked.
@@ -1283,7 +1492,6 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from entries copied from game records, some of which repeat a number.
 - A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.
 - Error messages escape control characters and format characters such as a right-to-left override in names read from a plugin or a lock file, and in the messages BuildKit wraps. Folder and file paths that your builder passes in (the Data folder, extra folders, the lock file's path) are printed as they are. The escaping doesn't cover format characters outside the Basic Multilingual Plane (Unicode tag characters) or the line and paragraph separators U+2028 and U+2029. A backslash is printed as it is, so a name that holds the text `\u202E` looks the same in a message as a name that holds a real right-to-left override.
-- A plugin that is its own master, directly or through another master, makes `Open` and `TryOpen` throw `InvalidOperationException` (not `InvalidDataException`), with a message that names the plugin being opened as its own master.
 - If a master's header can't be read a second time while `Open` builds its "not installed" message (the file was replaced or locked mid-run), the message may say the plugin itself is missing. If that second read is refused for access (the file's read permission was removed mid-run), `Open` throws `UnauthorizedAccessException` instead of `FileNotFoundException`.
 - A plugin file that can't be opened for access makes `Open` and `TryOpen` throw `UnauthorizedAccessException`. If the plugin opens but Mutagen is refused access to one of its string tables or archives, the error comes as `InvalidDataException`, with a message that names the plugin and the refused file. A builder that skips unreadable plugins should catch both.
 - `GameplayOptions.Group` checks its name before it adds the group, but not its options list: a null list, or a null entry in it, throws `NullReferenceException` after the group is already in the plugin. Don't write the plugin after that error.
@@ -1309,6 +1517,11 @@ BuildKit collects nothing and makes no network calls. See [PRIVACY.md](PRIVACY.m
 
 BuildKit is made by Richard Bejtlich. It is built on [Mutagen](https://github.com/Mutagen-Modding/Mutagen) by the
 Mutagen team.
+
+The plugins of ship files need [Ship Vendor Framework](https://www.nexusmods.com/starfield/mods/10057) by rux616, whose vendors sell the
+ships. Similar tools for ships: Starfield Ship Transfer by MAXst191
+([Nexus 18534](https://www.nexusmods.com/starfield/mods/18534)) and Transfer Spaceships Across Universes by LarannKiar
+([Nexus 13449](https://www.nexusmods.com/starfield/mods/13449)).
 
 ## License
 

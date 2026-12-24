@@ -18,16 +18,20 @@ Only the files your builder points it at:
 - the donor plugin you pass to `RecordCopy`;
 - the ID lock file you pass to `IdLock.Apply`;
 - plugins you open with `GameData.OpenPlugin`, such as the one you just wrote;
-- the quest file you name in a `QuestFile` command, and the scripts an earlier build made for it.
+- the quest file you name in a `QuestFile` command, and the scripts an earlier build made for it;
+- the ship files you name in a `ShipFile` command, and the ID lock beside a quest file or ship file.
 
 ## What it writes
 
 - the plugin (and, for a localized plugin, its `Strings` files) in the output folder you pass to `PluginWriter.Write`,
   first in a temporary folder there, which it deletes;
-- the ID lock file you pass to `IdLock.Apply`, when a record is added;
-- with a quest file, `ids.lock.json` beside it and the Papyrus sources in the script source folder you name. It deletes
+- the ID lock file you pass to `IdLock.Apply`, when its content changes, such as when a record is added. It is written
+  first as a temporary file beside it, with `.tmp` after its name, which then takes its place;
+- with a quest file, its ID lock `ids.lock.json` beside it, and the Papyrus sources in the script source folder you name. It deletes
   its scripts of the quest, the player and the items when the quest no longer needs them, but leaves the script of a
   terminal you take out. It never writes over a script it didn't make;
+- with ship files, `<plugin>.ids.lock.json`: the one that lies beside any of them, or else a new one beside the first (or the ID
+  lock file your program names);
 - with the `page` command, `quest-file.html` in the folder you name (or the current one). The page runs in your browser,
   makes no network connections, and saves a quest file only when you tell it to. Your browser remembers whether you hid
   the page's menu, nothing else.
@@ -42,8 +46,14 @@ opens the page it wrote in your default browser. Nothing else is started.
 
 ## Personal data
 
-BuildKit handles none. The only personal detail that can end up in a plugin is the author name and description your
-builder passes to `Plugin.New` or your quest file names; those go into the plugin's header, as in any plugin.
+BuildKit collects none. A personal detail ends up in a plugin only when it is in what you give BuildKit:
+
+- the author name and description that your builder passes to `Plugin.New`, that your quest file names or that you give the ship file
+  command. They go into the plugin's header, as in any plugin;
+- with ship files, each ship's name, which the player may have typed. It goes into the plugin as the ship's name in the game, and its
+  letters A to Z and digits go into the EditorIDs of the ship's records and into the ID lock file. Unless you give a description, the
+  names of up to five ships are in the plugin's description too. When a ship's name has no letter A to Z and no digit, the EditorIDs have
+  the ship file's name instead.
 
 ## Downloading the package
 

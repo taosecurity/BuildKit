@@ -617,6 +617,19 @@ public class QuestFileScriptsTests
     }
 
     [Fact]
+    public void AScriptThatCannotBeWrittenIsNamedAfterThePlugin()
+    {
+        using var mod = new Mod();
+        Directory.CreateDirectory(mod.Source(QuestSource));   // a folder where the script should go
+        var (code, _, error) = mod.Build(QuestFileTests.Example);
+        Assert.Equal(2, code);
+        Assert.StartsWith($"BuildKit: {mod.PluginPath} is written, but not all of its scripts: ", error);
+        Assert.True(File.Exists(mod.PluginPath));
+        Directory.Delete(mod.Source(QuestSource));
+        Assert.Equal(3, mod.Build(QuestFileTests.Example).Code);   // and the next build says to compile
+    }
+
+    [Fact]
     public void ADeletedEntryNeedsForgetRemoved()
     {
         using var mod = new Mod();
@@ -626,10 +639,15 @@ public class QuestFileScriptsTests
         var (code, output, _) = mod.Build(without);
         Assert.Equal(1, code);
         Assert.Contains("ids.lock.json has records that this file no longer makes: MYM_Msg_Done. Fix: put the entries back under their old names, " +
-            "or build with --forget-removed to give up their FormIDs. If they belong to another quest file in this folder, don't: give each quest file a folder of its own.", output);
+            "or build with --forget-removed to give up their FormIDs for good (an entry that you put back later gets a new one). If they belong to another quest file in this folder, don't: give each quest file a folder of its own.", output);
         Assert.EndsWith("\nFAILED: 1 mistake, 0 warnings, so nothing was written.\n", output);
         Assert.Equal(plugin, File.ReadAllBytes(mod.PluginPath));
         Assert.Equal(sources, mod.Sources());
+
+        // A build that fails gives up nothing.
+        var locked = File.ReadAllText(mod.At("ids.lock.json"));
+        Assert.Equal(1, mod.Build(without, 1, "--forget-removed").Code);
+        Assert.Equal(locked, File.ReadAllText(mod.At("ids.lock.json")));
 
         Assert.Equal(3, mod.Build(without, "--forget-removed").Code);   // the script that showed the message changed
         Assert.Equal(0, mod.Build(without).Code);
@@ -644,13 +662,58 @@ public class QuestFileScriptsTests
         Assert.Equal(1, code);
         Assert.EndsWith("\nFAILED: 1 mistake, 0 warnings, so nothing was written. The game's records are looked up when the file has no other mistakes.\n", output);
 
-        string error;
+        // A plugin name with a folder never becomes a path.
+        (code, output, var error) = mod.Build(Edit(QuestFileTests.Example, "LostParcel.esm", Path.Combine(mod.Data, "Starfield.esm").Replace('\\', '/')));
+        Assert.Equal((1, ""), (code, error));
+        Assert.Contains("is not a plain plugin file name", output);
+
         (code, output, error) = mod.Build(QuestFileTests.Example, gapCheck: 1);
         Assert.Equal(1, code);
         Assert.Contains("BuildKit: sf-mod-check gap found errors", error);
         Assert.EndsWith("\nFAILED: 0 mistakes, 0 warnings, but the plugin did not pass the gap check, so it wasn't written.\n", output);
         Assert.False(File.Exists(mod.PluginPath));
+        Assert.False(File.Exists(mod.At("ids.lock.json")));
         Assert.Empty(mod.Sources());
+    }
+
+    [Fact]
+    public void ANewIdLockNeverReplacesAPluginThatIsThere()
+    {
+        using var mod = new Mod();
+        mod.Build(QuestFileTests.Example);
+        var plugin = File.ReadAllBytes(mod.PluginPath);
+        File.Delete(mod.At("ids.lock.json"));
+        var (code, _, error) = mod.Build(QuestFileTests.Example);
+        Assert.Equal((2, false), (code, File.Exists(mod.At("ids.lock.json"))));
+        Assert.StartsWith($"BuildKit: {mod.PluginPath} is there from an earlier build, but its ID lock wasn't found: there is no {mod.At("ids.lock.json")}.", error);
+        Assert.Equal(plugin, File.ReadAllBytes(mod.PluginPath));
+    }
+
+    [Fact]
+    public void ATextThatIsTooLongForAPluginIsNamedWithCode2()
+    {
+        using var mod = new Mod();
+        var (code, _, error) = mod.Build(Edit(QuestFileTests.Example, "Two thieves. They hang around here.", new string('x', 70_000)));
+        Assert.Equal(2, code);
+        Assert.Matches("can't write the record [0-9A-F]{6}:LostParcel\\.esm \"MYM_AboutTheNote_Choice_Who_Reply_Info\": .* overflow", error);
+        Assert.False(File.Exists(mod.At("ids.lock.json")));
+    }
+
+    [Fact]
+    public void AGameRecordThatCantBeReadIsNamedWithCode2()
+    {
+        // The note's flags contradict themselves. Mutagen finds the record by its name, and sees that only when the note is copied from it.
+        using var mod = new Mod();
+        var path = Path.Combine(mod.Data, "Starfield.esm");
+        var bytes = File.ReadAllBytes(path);
+        bytes[bytes.AsSpan().IndexOf("DNAM"u8) + 6] = 0xFF;
+        File.WriteAllBytes(path, bytes);
+        File.WriteAllText(mod.QuestPath, QuestFileTests.Example);
+        foreach (var (code, _, error) in new[] { mod.Build(QuestFileTests.Example), QuestFileTests.Run("check", mod.QuestPath, mod.Data) })
+        {
+            Assert.Equal(2, code);
+            Assert.Matches("^BuildKit: Starfield\\.esm has a record that Mutagen, .* can't read: [0-9A-F]{6}:Starfield\\.esm \"Trait_KidStuff_Backpack_Note\" \\(.*\\)\\. Fix: update BuildKit and the mod that the record is from, or use another record in the quest file\n$", error);
+        }
     }
 
     [Fact]
@@ -665,6 +728,15 @@ public class QuestFileScriptsTests
 
         File.WriteAllText(mod.At("ids.lock.json"), "{ \"MYM_Quest\": \"800\", \"MYM_Note\": \"800\" }");
         (code, _, error) = mod.Build(QuestFileTests.Example);
-        Assert.Equal((2, $"BuildKit: {mod.At("ids.lock.json")} gives two records the same FormID\n"), (code, error));
+        Assert.Equal((2, $"BuildKit: {mod.At("ids.lock.json")} gives two records the same FormID. Fix: put back your last good copy\n"), (code, error));
+
+        // A folder where the ID lock should go: it can't be written, on Linux too.
+        File.Delete(mod.At("ids.lock.json"));
+        Directory.CreateDirectory(mod.At("ids.lock.json"));
+        (code, _, error) = mod.Build(QuestFileTests.Example);
+        Assert.Equal(2, code);
+        Assert.Contains($"BuildKit: the ID lock {mod.At("ids.lock.json")} couldn't be written: ", error);
+        Assert.Contains(". Fix: if the file or its folder is read-only, make it writable; ", error);
+        Assert.False(File.Exists(mod.At("ids.lock.json.tmp")));
     }
 }

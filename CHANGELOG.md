@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.12.0 (2026-12-24)
+
+### What's new
+
+BuildKit can now build a plugin that sells your ships from ship files, which sf-save-reader 0.8.0 writes from a save.
+
+- Ship files: `ShipFile.Run(args)` has the commands `check` (every mistake with its line and its fix, every part looked up in the game, and whether the ship can fly) and `build` (one plugin with all the ships). The plugin needs [Ship Vendor Framework](https://www.nexusmods.com/starfield/mods/10057) by rux616, whose vendors sell the ships, and edits none of its records. `--vendor` picks another of its 54 sale lists. README "Ship files".
+- For programs: `ShipFile.Load` and `Parse` (a ship in memory), `Check`, `Build` with `ShipPluginOptions` (the start of the EditorIDs, the vendor list, author, description and the path of the ID lock), and `Scene`, which lists every model of a ship with its place.
+- `PluginWriter.Write` puts the mark of the game's own ship builder, `BGSCustomShipForm`, on the ships of `ShipFile.Build`, so that crew walk and ladders work without a visit to the ship builder. `WriteOptions.MarkShips = false` leaves it off, for a copy to check.
+
+What was played on 2026-12-24, with a plugin made by this builder: ships were bought, boarded, flown, landed and docked; crew walked and ladders worked, also after saving, quitting and loading, and after a color change in the ship builder. Not tested: a second copy of a ship after the first copy was changed in the ship builder.
+
+Good to know:
+
+- Equipment modules come along with the ship, without their schematics. The game makes the ship's inside from its parts.
+- Decorations inside the ship don't come along in this version. `check` and `build` say how many the file has.
+- A ship can have up to 1,820 parts, and a plugin up to 512 ships: there is no room for more.
+- A ship's name can have only Western European letters, because Mutagen can't write others into a plugin. `check` names the letters.
+- Mutagen can't read a marked ship, so sf-mod-check up to 0.37.x can't either: `release` reports a problem, `script-missing`, on such a plugin, and `check` skips the ship with a warning. The plugin itself is fine.
+- A plugin with such ships can be a master of a quest or of another plugin: see `GameData.KeyOf` under **Changed**. No quest about such a ship has been played yet.
+
+### Example
+
+```csharp
+return BuildKit.ShipFile.Run(args);   // the whole Program.cs of a ship mod
+```
+
+```
+dotnet run -c Release --project Builder -- build Runner.ship.json "<Data folder>" dist --plugin MyShips.esm --prefix MYS_ --author "A Modder"
+```
+
+### Changed
+
+- `--forget-removed`, and `forgetRemoved: true` in `QuestFile.Build`, no longer free the FormIDs of the entries you deleted. In 0.11.0 to 0.11.2 the next new record got such a FormID, also in the same build, and in a save that still had the old record the new one would take its place (not tried in the game). The ID lock file now keeps the number as `"retired:801": "<the EditorID it had>"`, and no record that BuildKit makes gets it again. Older lock files work as they are; BuildKit 0.11.2 and older refuse a file with such an entry. README "FormIDs that were given up".
+- When the command `build` of a quest file stops, for example at the gap check, it leaves `ids.lock.json` as it was. It used to leave the FormIDs of the failed build there.
+- The command `build` of a quest file stops when `ids.lock.json` is missing but the output folder already has the plugin: a new lock could give its records other FormIDs. Put the file back, or delete the plugin if nobody has played with it.
+- When a quest file's plugin is written but one of its scripts can't be, `build` says so. It gave only the error of the script.
+- When Mutagen can't read a record that a quest file needs, `check` and `build` name it and end with exit code 2, and `QuestFile.Build` throws `InvalidDataException`. It was Mutagen's own exception.
+- When a text or a list is too long for a plugin, the command `build` of a quest file says which record has it and ends with exit code 2. It ended with a stack trace.
+- The ID lock is written to a temporary file beside it, which then takes its place, so a full disk can't leave it cut short.
+- Look-ups by EditorID (`GameData.EditorIds` and `Get`, and every name in a quest file) skip a record that Mutagen can't read, such as a ship that BuildKit marked, and print one line for each plugin with such records. In a quest, a cell or a worldspace, they skip the records after it too, and the line says so. The first look-up used to throw, and every later one missed records without a message. The new `GameData.KeyOf` gives the FormKey of any record by its EditorID, also of one that Mutagen can't read. A script property in a quest file can name such a record too.
+- `GameData.Open` and `TryOpen` throw `InvalidDataException` for a plugin that is its own master, as for any other damaged plugin. It was `InvalidOperationException`.
+- `PluginWriter.Write` prints a warning for each text of a plugin that isn't localized with letters that it can't hold (any that Windows-1252 doesn't have). Mutagen wrote them as `?` or as a letter that looks like them, without a message.
+
 ## 0.11.2 (2026-12-24)
 
 ### What's new

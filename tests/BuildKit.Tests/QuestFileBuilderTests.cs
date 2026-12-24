@@ -106,19 +106,20 @@ public class QuestFileBuilderTests
         }
 
         /// <summary>Builds the plugin file and gives its bytes.</summary>
-        public byte[] Write(string text)
+        public byte[] Write(string text, Action<StarfieldMod>? more = null)
         {
             var (mod, problems) = Make(text);
             Assert.Empty(problems);
+            more?.Invoke(mod!);
             using var game = new GameData(Data);
             game.Open("Starfield.esm");
             return File.ReadAllBytes(PluginWriter.Write(mod!, temp.Sub("dist"), game, Fixtures.NoGapCheck));
         }
 
         /// <summary>Builds the plugin file and reads it back; the result is a copy in memory.</summary>
-        public StarfieldMod Read(string text)
+        public StarfieldMod Read(string text, Action<StarfieldMod>? more = null)
         {
-            Write(text);
+            Write(text, more);
             using var game = new GameData(Data);
             game.Open("Starfield.esm");
             using var written = game.OpenPlugin(Path.Combine(temp.Path, "dist", "LostParcel.esm"));
@@ -401,7 +402,7 @@ public class QuestFileBuilderTests
         var (mod, problems) = bench.Make(without);
         Assert.Null(mod);
         Assert.Equal(["LostParcel.quest.json(1): ids.lock.json has records that this file no longer makes: MYM_Msg_Done. " +
-            "Fix: put the entries back under their old names, or build with --forget-removed to give up their FormIDs. " +
+            "Fix: put the entries back under their old names, or build with --forget-removed to give up their FormIDs for good (an entry that you put back later gets a new one). " +
             "If they belong to another quest file in this folder, don't: give each quest file a folder of its own."], problems);
         Assert.Equal(locked, File.ReadAllText(bench.LockPath));
 
@@ -410,6 +411,71 @@ public class QuestFileBuilderTests
         Assert.Empty(problems);
         Assert.DoesNotContain("MYM_Msg_Done", bench.Ids().Keys);
         Assert.Equal(bench.Ids()["MYM_Quest"], mod.Quests.Single().FormKey.ID.ToString("X3"));
+
+        // The message's FormID is retired: neither another message nor the same one again gets it.
+        var retired = bench.Ids().Single(e => e.Value == "MYM_Msg_Done").Key;
+        Assert.StartsWith(IdLock.Retired, retired);
+        foreach (var id in new[] { "Msg_Other", "Msg_Done" })
+        {
+            (mod, problems) = bench.Make(QuestFileTests.Example.Replace("Msg_Done", id), forgetRemoved: true);
+            Assert.Empty(problems);
+            Assert.NotEqual(retired[IdLock.Retired.Length..], mod!.Messages.Single().FormKey.ID.ToString("X3"));
+        }
+    }
+
+    // What builders made for 0.11.2 do with the plugin of QuestFile.Build.
+
+    [Fact]
+    public void ABuildersOwnSecondIdLockWins()
+    {
+        using var bench = new Bench();
+        var all = bench.LockPath + ".all.json";
+        Dictionary<string, uint> Ids(string text)
+        {
+            Dictionary<string, uint> ids = [];
+            var written = bench.Read(text, mod =>
+            {
+                mod.Keywords.AddNew("MYM_MineY");
+                mod.Keywords.AddNew("MYM_MineZ");
+                IdLock.Apply(mod, all);
+            });
+            foreach (var r in written.EnumerateMajorRecords().Where(r => r.FormKey.ModKey == written.ModKey)) ids[r.EditorID!] = r.FormKey.ID;
+            Assert.All(ids, id => Assert.Contains($"\"{id.Key}\": \"{id.Value:X3}\"", File.ReadAllText(all)));
+            return ids;
+        }
+        var first = Ids(QuestFileTests.Example);
+        // The quest file's own lock gives its new record the number of MYM_MineY.
+        var second = Ids(Edit(QuestFileTests.Example, "{ \"id\": \"Msg_Done\",", "{ \"id\": \"Msg_New\", \"text\": \"New.\", \"seconds\": 4 }, { \"id\": \"Msg_Done\","));
+        Assert.Equal(first["MYM_MineY"].ToString("X3"), bench.Ids()["MYM_Msg_New"]);
+        Assert.All(first, id => Assert.Equal(id.Value, second[id.Key]));
+        Assert.Equal(first.Count + 1, second.Count);
+    }
+
+    [Fact]
+    public void ARecordCanBeRenamedAfterBuild()
+    {
+        using var bench = new Bench();
+        FormKey Renamed() => bench.Read(QuestFileTests.Example, mod => mod.Messages.Single().EditorID = "BejX_Done").Messages.Single(m => m.EditorID == "BejX_Done").FormKey;
+        var first = Renamed();
+        var locked = File.ReadAllText(bench.LockPath);
+        Assert.Equal(first, Renamed());
+        Assert.Equal(first.ID.ToString("X3"), bench.Ids()["MYM_Msg_Done"]);
+        Assert.Equal(locked, File.ReadAllText(bench.LockPath));
+    }
+
+    [Fact]
+    public void APluginCanBeWrittenTwice()
+    {
+        using var bench = new Bench();
+        var (mod, _) = bench.Make(QuestFileTests.Example);
+        using var game = new GameData(bench.Data);
+        game.Open("Starfield.esm");
+        string output = bench.LockPath + ".out", other = bench.LockPath + ".other";
+        var first = File.ReadAllBytes(PluginWriter.Write(mod!, output, game, Fixtures.NoGapCheck));
+        Directory.CreateDirectory(Path.Combine(other, "LostParcel.esm"));   // a folder where the plugin should go
+        Assert.ThrowsAny<IOException>(() => PluginWriter.Write(mod!, other, game, Fixtures.NoGapCheck));
+        Directory.Delete(Path.Combine(other, "LostParcel.esm"));
+        foreach (var folder in new[] { output, other }) Assert.Equal(first, File.ReadAllBytes(PluginWriter.Write(mod!, folder, game, Fixtures.NoGapCheck)));
     }
 
     // ---- the second pass ----

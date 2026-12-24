@@ -42,6 +42,22 @@ internal sealed class QuestNode(QuestNodeKind kind, int line, string text = "")
         return root;
     }
 
+    /// <summary>The root of a file, or null and what is wrong with it: its line, and one of the texts "notUtf8" and "syntax", which the rules
+    /// of the quest file and of the ship file both have, with its part.</summary>
+    public static QuestNode? Read(ReadOnlySpan<byte> bytes, out (int Line, string Text, string Part) mistake)
+    {
+        mistake = default;
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        if (!System.Text.Unicode.Utf8.IsValid(bytes)) { mistake = (1, "notUtf8", ""); return null; }
+        try { return Parse(bytes); }
+        catch (JsonException e)
+        {
+            var end = e.Message.IndexOf(" LineNumber:", StringComparison.Ordinal);   // .NET counts from 0; the line is in the message already
+            mistake = ((int)(e.LineNumber ?? 0) + 1, "syntax", (end < 0 ? e.Message : e.Message[..end]).TrimEnd('.'));
+            return null;
+        }
+    }
+
     static int LineOf(ref Utf8JsonReader reader, List<int> lineStarts)
     {
         var at = lineStarts.BinarySearch((int)reader.TokenStartIndex);
@@ -111,15 +127,9 @@ internal sealed partial class QuestFileReader
 
     QuestNode? Parse(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
-        if (!System.Text.Unicode.Utf8.IsValid(bytes)) { Add(1, "", "notUtf8"); return null; }
-        try { return QuestNode.Parse(bytes); }
-        catch (JsonException e)
-        {
-            var end = e.Message.IndexOf(" LineNumber:", StringComparison.Ordinal);   // .NET counts from 0; the line is in the message already
-            Add((int)(e.LineNumber ?? 0) + 1, "", "syntax", (end < 0 ? e.Message : e.Message[..end]).TrimEnd('.'));
-            return null;
-        }
+        var root = QuestNode.Read(bytes, out var mistake);
+        if (root == null) Add(mistake.Line, "", mistake.Text, mistake.Part);
+        return root;
     }
 
     void Add(int line, string at, string text, params object[] parts) => problems.Add(Problem(line, at, text, parts));
@@ -128,15 +138,16 @@ internal sealed partial class QuestFileReader
     internal static QuestFileProblem Problem(int line, string at, string text, params object[] parts)
     {
         var (what, fix) = QuestFileRules.Texts[text];
-        // Not string.Format: some texts show braces of the file itself.
-        string Fill(string form) => PartPattern().Replace(form,
-            m => GameData.Printable(Convert.ToString(parts[m.Groups[1].Value[0] - '0'], CultureInfo.InvariantCulture)!));
         return new(line, QuestFileRules.Warnings.Contains(text),
-            $"{(at == "" ? "" : at + ": ")}{Fill(what)}. Fix: {Fill(fix)}.");
+            $"{(at == "" ? "" : at + ": ")}{Fill(what, parts)}. Fix: {Fill(fix, parts)}.");
     }
 
+    /// <summary>A text with its parts in the places {0}, {1}... Not string.Format: some texts show braces of the file itself.</summary>
+    internal static string Fill(string form, object[] parts) => PartPattern().Replace(form,
+        m => GameData.Printable(Convert.ToString(parts[m.Groups[1].Value[0] - '0'], CultureInfo.InvariantCulture)!));
+
     internal static string Quote(string name) => $"\"{GameData.Printable(name)}\"";
-    static string Join(string at, string name) => at == "" ? name : $"{at}, {name}";
+    internal static string Join(string at, string name) => at == "" ? name : $"{at}, {name}";
     static string List(IEnumerable<string> names, string last)
     {
         var all = names.ToList();
@@ -267,7 +278,7 @@ internal sealed partial class QuestFileReader
         Add(value.Line, at, "type", KindOf(value), name, example);
     }
 
-    static string KindOf(QuestNode value) => value.Kind switch
+    internal static string KindOf(QuestNode value) => value.Kind switch
     {
         QuestNodeKind.Object => QuestFileRules.Kinds[QuestFieldKind.Object].Name,
         QuestNodeKind.List => QuestFileRules.AList.Name,
@@ -442,16 +453,22 @@ internal sealed partial class QuestFileReader
         return Items(root[field.Name]).Select((entry, i) => (entry, Label(entry, field, i)!)).Where(e => e.entry.Kind == QuestNodeKind.Object);
     }
 
+    /// <summary>The official plugin that a name without .esm is, or ends in; null when there is none.</summary>
+    internal static string? OfficialName(string stem) =>
+        QuestFileRules.OfficialEndings.FirstOrDefault(o => stem.EndsWith(o, StringComparison.OrdinalIgnoreCase))
+        ?? (OfficialCreation().Match(stem) is { Success: true, Value: var creation } ? creation : null);
+
     void CheckPluginName(string file, int line)
     {
         var at = Join(Quote("plugin"), Quote("file"));
         var stem = Path.GetFileNameWithoutExtension(file);
         if (!SameName(Path.GetExtension(file), ".esm")) Add(line, at, "pluginEsm", file, stem);
         else if (stem.Contains(' ')) Add(line, at, "pluginSpace", file, stem.Replace(" ", "") + ".esm");
-        else if (QuestFileRules.OfficialEndings.Any(o => SameName(o, stem)) || OfficialCreation().Match(stem) is { Success: true, Index: 0 }) Add(line, at, "pluginGame", file);
-        else if ((QuestFileRules.OfficialEndings.FirstOrDefault(o => stem.EndsWith(o, StringComparison.OrdinalIgnoreCase))
-            ?? OfficialCreation().Match(stem).Value) is { Length: > 0 } official)
-            Add(line, at, "pluginEnding", file, official, stem);
+        else if (OfficialName(stem) is { } official)
+        {
+            if (official.Length == stem.Length) Add(line, at, "pluginGame", file);
+            else Add(line, at, "pluginEnding", file, official, stem);
+        }
         else if (stem.StartsWith(QuestFileRules.BlueprintStart, StringComparison.OrdinalIgnoreCase)) Add(line, at, "pluginBlueprint", file);
     }
 
@@ -531,7 +548,7 @@ internal sealed partial class QuestFileReader
     private static partial Regex PartPattern();
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*\z")]
-    private static partial Regex IdPattern();
+    internal static partial Regex IdPattern();
 
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]*(:[A-Za-z][A-Za-z0-9_]*)*\z")]
     private static partial Regex ScriptPattern();

@@ -76,6 +76,10 @@ public sealed class WriteOptions
     /// quest with no dialogue (a group it doesn't write), so xEdit and `sf-mod-check clean` see a count 1 too high
     /// per such quest. The game ignores the count, so only the header's 4 bytes change.</summary>
     public bool XEditRecordCount { get; init; } = true;
+    /// <summary>Put the mark BGSCustomShipForm on the ships that <see cref="ShipFile.Build"/> made (since 0.12.0), so that the game makes their
+    /// walking map and ladder links. Mutagen can't read a marked ship, and neither can sf-mod-check up to 0.37.x. Off = a copy to
+    /// check with such a program: in the game, the crew of its ships stand still and their ladders don't work.</summary>
+    public bool MarkShips { get; init; } = true;
     /// <summary>What to do with text that may not fit on the screen: the plugin's own Aid item descriptions and message
     /// boxes (since 0.10.1; <see cref="BuildKit.TextFit"/>). Warn prints a line for each and builds; Stop throws before
     /// anything is written.</summary>
@@ -215,8 +219,10 @@ public static class PluginWriter
                 Console.WriteLine($"  BuildKit: own records written in Mutagen's full-master FormID form (BethesdaFormIds off)");
         }
         var defaults = new BinaryWriteParameters();
+        var text = new PluginText();
         var parameters = new BinaryWriteParameters
         {
+            Encodings = text.Bundle,
             MasterFlagsLookup = game.MasterStyles,
             MastersListContent = mastersContent ?? defaults.MastersListContent,
             MastersListOrdering = new MastersListOrderingByLoadOrder(masterOrder ?? game.LoadOrder.Select(m => m.ModKey)),
@@ -234,6 +240,7 @@ public static class PluginWriter
         {
             var written = Directory.CreateDirectory(Path.Combine(temp, "new")).FullName;
             WriteAndCheck(mod, Path.Combine(written, mod.ModKey.FileName), outPath, game, options, parameters);
+            text.Warn();
             MoveIntoPlace(written, outDir, mod.ModKey.FileName);
         }
         catch
@@ -282,10 +289,13 @@ public static class PluginWriter
                     : "";
                 if (exit != 0 && options.FailOnGapErrors)
                     throw new Exception(exit == 1
-                        ? $"{GapCheckExeName} gap found errors (see above), so {outPath} wasn't written. Fix them, or set WriteOptions.FailOnGapErrors = false to write it anyway.{old}"
-                        : $"{GapCheckExeName} gap could not check the plugin (exit {exit}, see above), so {outPath} wasn't written: a missing master, or an {GapCheckExeName} older than 0.15.0 with no gap command?");
+                        ? $"{GapCheckExeName} gap found errors (see above), so {outPath} wasn't written. Fix: correct what it lists and build again. A builder in C# can set WriteOptions.FailOnGapErrors = false to write it anyway.{old}"
+                        : $"{GapCheckExeName} gap could not check the plugin (exit {exit}, see above), so {outPath} wasn't written. Fix: install the master it names, or update {GapCheckExeName} if it is older than 0.15.0 (it has no gap check)");
             }
         }
+        // Last: neither the splice nor the gap check can read a marked ship.
+        if (options.MarkShips && ShipMark.Apply(mod, path) is > 0 and var marked)
+            Console.WriteLine($"  BuildKit: {marked} ship{(marked == 1 ? "" : "s")} marked (BGSCustomShipForm), so that the game makes the walking map and ladder links");
     }
 
     // Moves a finished build's files from the temporary folder over the old ones, the plugin last. When one can't be

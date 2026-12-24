@@ -177,7 +177,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         string Stop(Trial trial, string mode) => Assert.Single(Copy(masters.Path, version, [trial], mode))!;
         var damaged = new Trial("CLFM", "no CNAM", [("FNAM", new byte[4])], 0, []);
         foreach (var mode in new[] { "override", "changed", "new" })
-            Assert.Equal("stopped: InvalidOperationException: 000900:B.esm (Record0) can't be read from Donor.esm: Did not find expected CNAM subrecord. The record is damaged, or Mutagen can't read one of its fields; " +
+            Assert.Equal("stopped: InvalidOperationException: 000900:B.esm (Record0) can't be read from Donor.esm: Did not find expected CNAM subrecord. The record is damaged, or Mutagen can't read one of its fields, as in a ship that BuildKit marked (README.md, \"Ship files\"); " +
                 "leave it out of the list, or look at it in xEdit and correct it there or in the Creation Kit", Stop(damaged, mode));
         var owned = Read().Trials.First(t => t.Name.StartsWith("CONT") && t.Name.Contains("COED"));
         Assert.Null(Assert.Single(Copy(masters.Path, version, [owned], "override")));

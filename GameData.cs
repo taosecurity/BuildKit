@@ -4,6 +4,7 @@ using Mutagen.Bethesda;
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Binary.Parameters;
 using Mutagen.Bethesda.Plugins.Cache;
+using Mutagen.Bethesda.Plugins.Exceptions;
 using Mutagen.Bethesda.Plugins.Order;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;
@@ -18,6 +19,8 @@ public sealed class GameData : IDisposable
     readonly HashSet<string> opening = new(StringComparer.OrdinalIgnoreCase);
     ILinkCache? linkCache;
     Dictionary<string, IStarfieldMajorRecordGetter>? editorIds;
+    readonly Dictionary<string, FormKey> unread = new(StringComparer.OrdinalIgnoreCase);
+    int unreadCount;
 
     public string DataDir { get; }
 
@@ -34,7 +37,7 @@ public sealed class GameData : IDisposable
     /// it).</exception>
     public GameData(string dataDir, IEnumerable<string>? extraDirs = null)
     {
-        if (!Directory.Exists(dataDir)) throw new DirectoryNotFoundException($"no Data folder {dataDir}");
+        if (!Directory.Exists(dataDir)) throw new DirectoryNotFoundException($"no Data folder {dataDir}. Fix: give the folder that has Starfield.esm");
         DataDir = dataDir;
         ExtraDirs = (extraDirs ?? []).ToList();
         if (ExtraDirs.Any(string.IsNullOrWhiteSpace))
@@ -46,8 +49,8 @@ public sealed class GameData : IDisposable
     readonly List<string> warnings = [];
     readonly HashSet<string> warned = new(StringComparer.Ordinal);
 
-    /// <summary>Notes about the folders, such as two files whose names differ only in case (possible on Linux). Each
-    /// note is also written once to standard error.</summary>
+    /// <summary>Notes about the folders, such as two files whose names differ only in case (possible on Linux), and about plugins
+    /// with records that Mutagen can't read (<see cref="EditorIds"/>). Each note is also written once to standard error.</summary>
     public IReadOnlyList<string> Warnings => warnings;
 
     /// <summary>Where a plugin file is: the first extra folder that has it, else the Data folder; null if neither.
@@ -184,7 +187,7 @@ public sealed class GameData : IDisposable
         var where = ExtraDirs.Count == 0 ? DataDir : $"{string.Join(", ", ExtraDirs)} and {DataDir}";
         var missing = FindMissingMaster(fileName, new(StringComparer.OrdinalIgnoreCase));
         if (missing == null || missing.Equals(fileName, StringComparison.OrdinalIgnoreCase))
-            return $"{Printable(fileName)} is not in {where}";
+            return $"{Printable(fileName)} is not in {where}{(fileName.Equals("Starfield.esm", StringComparison.OrdinalIgnoreCase) ? ", so that is not the game's Data folder" : "")}";
         return $"{Printable(fileName)} needs the master {Printable(missing)}, which is not in {where}";
     }
 
@@ -211,7 +214,7 @@ public sealed class GameData : IDisposable
         if (opened.TryGetValue(fileName, out var m)) return m;
         var path = Locate(fileName);
         if (path == null) return null;
-        if (!opening.Add(fileName)) throw new InvalidOperationException($"{Printable(fileName)} is its own master");
+        if (!opening.Add(fileName)) throw new InvalidDataException($"{Printable(fileName)} is its own master, directly or through another plugin");
         IStarfieldModDisposableGetter mod;
         try
         {
@@ -316,25 +319,64 @@ public sealed class GameData : IDisposable
     /// <summary>Link cache over the open masters.</summary>
     public ILinkCache LinkCache => linkCache ??= order.ToImmutableLinkCache();
 
-    /// <summary>EditorID → record over the open masters; a later master's record wins over an earlier one's.</summary>
+    /// <summary>EditorID → record over the open masters; a later master's record wins over an earlier one's. A record that Mutagen can't
+    /// read, such as a ship with the mark of <see cref="WriteOptions.MarkShips"/>, isn't in it, and <see cref="Warnings"/> says so:
+    /// see <see cref="KeyOf"/>.</summary>
     public IReadOnlyDictionary<string, IStarfieldMajorRecordGetter> EditorIds
     {
         get
         {
             if (editorIds != null) return editorIds;
-            editorIds = new(StringComparer.OrdinalIgnoreCase);
+            var all = new Dictionary<string, IStarfieldMajorRecordGetter>(StringComparer.OrdinalIgnoreCase);
+            void Add(IEnumerable<IStarfieldMajorRecordGetter> records)
+            {
+                foreach (var r in records) if (r.EditorID != null && !unread.ContainsKey(r.EditorID)) all.TryAdd(r.EditorID, r);   // a later master's record wins, also one that can't be read
+            }
+            unread.Clear();
+            unreadCount = 0;
             for (var i = order.Count - 1; i >= 0; i--)
-                foreach (var r in order[i].EnumerateMajorRecords<IStarfieldMajorRecordGetter>())
-                    if (r.EditorID != null) editorIds.TryAdd(r.EditorID, r);
-            return editorIds;
+                try { Add(order[i].EnumerateMajorRecords<IStarfieldMajorRecordGetter>()); }
+                catch (RecordException) { AddOneByOne(order[i], Add); }
+            return editorIds = all;
         }
     }
+
+    /// <summary>Mutagen stops at the first record of a plugin that it can't read, so the others are read one by one.</summary>
+    void AddOneByOne(IStarfieldModGetter plugin, Action<IEnumerable<IStarfieldMajorRecordGetter>> add)
+    {
+        var failed = new List<RecordException>();
+        foreach (var read in RecordCopy.OneByOne(plugin))
+            try
+            {
+                var r = read();
+                add([r]);
+                add(r.EnumerateMajorRecords().OfType<IStarfieldMajorRecordGetter>());   // the records in it, such as a quest's scenes
+            }
+            catch (RecordException e)
+            {
+                failed.Add(e);
+                if (e is { EditorID: { } name, FormKey: { } key }) unread.TryAdd(name, key);
+            }
+        if (failed.Count == 0) return;
+        unreadCount += failed.Count;
+        Warn($"{plugin.ModKey.FileName}: Mutagen can't read {QuestFile.Count(failed.Count, "record")}, so a look-up by EditorID doesn't give {(failed.Count == 1 ? "it" : "them")}. In a quest, a cell or a worldspace, it doesn't give the records that follow such a record either. " +
+            $"{(failed.Count == 1 ? "It is" : "The first is")} {QuestFile.Named(failed[0])} ({Printable(failed[0].Message.TrimEnd('.'))})");
+    }
+
+    /// <summary>What a message about a record that wasn't found adds to the names of the plugins.</summary>
+    internal string UnreadNote => unreadCount == 0 ? "" : $" (Mutagen can't read {QuestFile.Count(unreadCount, "record")} there)";
 
     /// <summary>The master record with this EditorID, which must be a T.</summary>
     public T Get<T>(string editorId) where T : class, IStarfieldMajorRecordGetter =>
         EditorIds.TryGetValue(editorId, out var r)
             ? r as T ?? throw new Exception($"{editorId} is a {r.GetType().Name}, not {typeof(T).Name}")
-            : throw new Exception($"no record {editorId} in {string.Join(" or ", order.Select(m => m.ModKey.FileName))}");
+            : throw new Exception(unread.TryGetValue(editorId, out var key) ? $"{editorId} is {key}, a record that Mutagen can't read. Fix: to link to it, take its FormKey with GameData.KeyOf"
+                : $"no record {editorId} in {string.Join(" or ", order.Select(m => m.ModKey.FileName))}{UnreadNote}");
+
+    /// <summary>The FormKey of the master record with this EditorID, also of one that Mutagen can't read, such as a ship that
+    /// <see cref="ShipFile.Build"/> made. Null when there is none.</summary>
+    public FormKey? KeyOf(string editorId) =>
+        EditorIds.TryGetValue(editorId, out var r) ? r.FormKey : unread.TryGetValue(editorId, out var key) ? key : null;
 
     /// <summary>The master file names (MAST) listed in a plugin's header, read directly from the file. Throws
     /// InvalidDataException when the file isn't a plugin, its header is cut short or damaged, or a master name isn't a
