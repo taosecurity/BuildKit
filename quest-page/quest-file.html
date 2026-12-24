@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oekm1YQ5qzdny6UuhQsAqCsmcqs0rOqWQxE7uwfh/0Y=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ImjE0CGhxep2QO466FS3JLOiXokrwug9bvQIU3YNpxw=' 'sha256-jlcdIjqENMGoWNd50Afxeg9MHN8q1n0ahWVwLOQLqaY=' 'sha256-2eI8EQwr9QaNbdUx1dRPcYK8czb/K/zSSodHZdUHHOE='; style-src 'sha256-GZufst5MQR0QhQFnPnnKLLK9Rq6+x6F9YlkXOx4W0VQ='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quest file for BuildKit</title>
 <style>
@@ -1434,13 +1434,14 @@ async function writeFile() {
       return;
     } catch (e) {
       if (e.name === 'AbortError') { say(el('p', null, 'Nothing was saved.')); return; }
-      // Any other reason: the browser doesn't allow its save dialog here, so the file goes to the downloads.
+      // Any other reason: the browser doesn't allow its save dialog here, so the file is saved as a download.
     }
   }
   const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  saved(name, text, `${name} went to your browser's downloads. Move it to your mod's folder`);
+  // The browser may have asked where to put it, so the page can't name the place.
+  saved(name, text, `${name} was saved by your browser. If it isn't in your mod's folder, move it there`);
 }
 
 function saved(name, text, how) {

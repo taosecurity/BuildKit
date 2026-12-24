@@ -1,6 +1,6 @@
-// Every vanilla effect entry carries EFIF and a MUID unique within its list. A new Effect object has neither, and
-// in game such effects never apply (seen on spells and enchantments built with Mutagen). PluginWriter.Write calls
-// FixAll for you.
+// Every vanilla effect entry carries EFIF and a MUID. A new Effect object has neither, and in game such effects never
+// apply (seen on spells and enchantments built with Mutagen). BuildKit gives each entry its own number in the list,
+// though some game records repeat one. PluginWriter.Write calls FixAll for you.
 using Mutagen.Bethesda.Plugins;
 using Mutagen.Bethesda.Plugins.Records;
 using Mutagen.Bethesda.Starfield;

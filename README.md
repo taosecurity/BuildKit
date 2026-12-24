@@ -270,7 +270,7 @@ more than one language.
 | `GameData` | Opens masters from the Data folder (and optional extra folders searched first). Each master's own masters are opened before it, with their light, medium or full flags, so FormIDs resolve correctly. Gives EditorID lookups (`Get<T>`, where a later master wins), a link cache, and `OpenPlugin` to read back a plugin you just wrote. |
 | `Plugin` | `Plugin.New(fileName, style, author, description, localized)` makes a master plugin with the Creation Kit's header (Master plus Light or Medium flag, form version 582). `IdRange(style)` gives the FormIDs a style may use. |
 | `PluginWriter` | `Write(mod, outDir, game, options)` fills effect data, writes ONAM like the Creation Kit, takes master flags from the open masters, lists masters in load order and writes on one thread, so the same build gives the same bytes. A build that stops leaves the plugin and the string files of the last good build as they were (since 0.10.2; see "When a build stops" below). See the options below. |
-| `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
+| `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `area` is the area itself, such as 20 or 4.5 (a `float` since 0.11.1). `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Conversation`, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
 | `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. |
@@ -829,7 +829,9 @@ text. A localized donor is allowed since 0.10.1 (see "Changing a record of the g
 Scenes, topics, lines and placed objects go under their parent in the donor's order, whatever order you list them in
 (the game checks a topic's lines in their order). `FixDialogSubtypes` leaves copies alone, and so does
 `FixEffects` unless you add or change an effect that has no MUID or no EFIF: declare MUID with the effect's other subrecords (EFID, EFIT, EFIF). Records
-and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store.
+and links of light and medium masters are matched in the FE and FD forms the donor and your plugin store. A light or
+medium donor may also store a link to one of its own records in the other form, such as 01000900 (since 0.11.1
+BuildKit follows it); your plugin always gets its own form.
 
 A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself, like every other link:
 
@@ -873,12 +875,21 @@ vehicle material table (VMRT) in the components of the 84 types. Since 0.10.2 th
 its numbers would have to change, and names the way out. Otherwise the record copies as before. Numbers below 800
 (hexadecimal) don't count there, because most are counts or alias numbers. A link to one of Starfield.esm's reserved
 records, such as the player, is one of them, so keep Starfield.esm as your plugin's first master, as the game has it.
+A light or medium donor's link to its own record in the other form stops the build in these fields, whatever its size.
+
+Since 0.11.1 an unchanged `Override` also proves its links: each must name the same record as in the donor, or the
+build stops and names the field. The build also stops where a copy would have a wrong number in XWCN of a placed object
+(its count of water rows) or in ASAE of an ambience set with planets, both of which Mutagen misreads, and where two
+numbers overlap and BuildKit can't tell which of them is the link.
 
 A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
 the build stops there: Mutagen has no class for the record type or can't read the field, or it is one of the fields above.
-The rest come out right. A copy that you change, or make as a new record, stops for some more, which Mutagen can't write or
-writes at another place, such as an item's owner (COED). The test names them all.
+The rest come out right, also from a light or medium donor whose links are stored in the full form.
+
+Another run puts a link to a record with a small number beside each link (3,031 fields). A copy that you change, or make
+as a new record, stops for some more, which Mutagen can't write or writes at another place, such as an item's owner
+(COED). The test names them all.
 
 A field that xEdit's definitions don't have as a link isn't tested. If neither Mutagen nor this list has it either, it keeps
 the donor's number, with no message, also where your plugin stores that record under another one. When your plugin's
@@ -1149,7 +1160,7 @@ regen.CastType = CastType.FireAndForget;
 regen.TargetType = TargetType.Self;
 regen.Flags = MagicEffect.Flag.NoArea;
 
-// The spell that uses it: Effects.New(effect, magnitude, area, duration).
+// The spell that uses it: Effects.New(effect, magnitude, area, duration). The area is the area itself, such as 20.
 var spell = mod.Spells.AddNew("MH_SlowHealSpell");
 spell.Name = "Slow Heal";
 spell.Type = Spell.SpellType.Spell;
@@ -1165,6 +1176,9 @@ PluginWriter.Write(mod, "out", game, new WriteOptions { FixEffects = true });
 For a Value Modifier with a duration, the magnitude is the amount per second. The actor value the effect changes is
 `SecondActorValue`. The build prints `BuildKit: EFIF/MUID filled on 1 effect entries`. If you build effects outside
 `PluginWriter.Write`, call `Effects.Fix(spell.Effects)` or `Effects.FixAll(mod)` yourself.
+
+Only `Effects.New` turns the area into the form the game stores. If you set `EffectData.Area` on Mutagen's object
+yourself, give it the bits: `BitConverter.SingleToInt32Bits(20f)`.
 
 ### A script on the player alias of a quest
 
@@ -1251,7 +1265,7 @@ These are known and left as they are, because each is rare or needs a hand-made 
 - `GameplayOptions.Bool` doesn't check its EditorID (`Choice` and `Number` refuse a null or blank one); `IdLock.Apply` refuses a record with no EditorID.
 - `GameplayOptions.Number` takes whole numbers only (0.7.0). A fractional step such as 0.5 or 0.1 is refused: in a float, such steps leave rounding errors in the rows and their labels (for example 1.49E-08 where 0 should be). A later release may add fractional steps once a slider with one has been checked in game.
 - An sf-mod-check older than 0.30.0 only gets a warning line, not a refusal: its gap check can still report a false ONAM ERROR for a plugin with light or medium masters, and with `FailOnGapErrors` on that stops the build. Update sf-mod-check. An sf-mod-check that prints no version line gets no warning.
-- `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from copying entries out of two vanilla records.
+- `Effects.Fix` fills missing MUIDs but doesn't renumber duplicates. BuildKit's own entries are numbered uniquely; duplicates come only from entries copied from game records, some of which repeat a number.
 - A lock file that repeats a key with exactly the same spelling keeps the last value without a message (keys that differ only in case are refused). `IdLock` never writes such a file.
 - Error messages escape control characters and format characters such as a right-to-left override in names read from a plugin or a lock file, and in the messages BuildKit wraps. Folder and file paths that your builder passes in (the Data folder, extra folders, the lock file's path) are printed as they are. The escaping doesn't cover format characters outside the Basic Multilingual Plane (Unicode tag characters) or the line and paragraph separators U+2028 and U+2029. A backslash is printed as it is, so a name that holds the text `\u202E` looks the same in a message as a name that holds a real right-to-left override.
 - A plugin that is its own master, directly or through another master, makes `Open` and `TryOpen` throw `InvalidOperationException` (not `InvalidDataException`), with a message that names the plugin being opened as its own master.

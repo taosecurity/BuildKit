@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.11.1 (unreleased)
+
+### What's new
+
+- `Effects.New` takes the area as a number with a fraction (`float`), as the game stores it. A whole number compiles as before. A compiled caller needs a rebuild.
+- An unchanged `RecordCopy.Override` now proves its links: each must name the same record as in the donor, or the build stops and names the field.
+- New stops, where a copy would have had a wrong number: XWCN of a placed object (its count of water rows), ASAE of an ambience set with planets, and two overlapping numbers that BuildKit can't tell apart. Each message names the record, the field and the way out.
+
+### Example
+
+A made-up spell whose made-up effect `blast` has an area of 20:
+
+```csharp
+spell.Effects.Add(Effects.New(blast.ToLink<IMagicEffectGetter>(), magnitude: 10, area: 20));
+```
+
+To update a builder, change the BuildKit package version to 0.11.1 and rebuild.
+
+### Fixed
+
+- `Effects.New` wrote a wrong effect area: it stored the whole number, and the game reads those four bytes as a float, so `area: 20` was not 20. Every version with `Effects.New`, 0.1.0 to 0.11.0, has this bug. If you built a mod with an area above 0, rebuild it with 0.11.1. If you worked around it by passing the bits (`BitConverter.SingleToInt32Bits(20f)`), pass 20 instead: `Effects.New` now refuses an area below 0, not a number, or 1,000,000 or more. This also stops a builder that passes the area of an effect that Mutagen read (`other.Data.Area`), which came out right before: pass `BitConverter.Int32BitsToSingle(other.Data.Area)`. Reported by Krawphish37.
+- `RecordCopy` follows a link that a light or medium donor stores to one of its own records in the donor's other form: a full-form number (such as 01000900) where its records have the FE or FD form, or the other way round. Before, `Override` kept the donor's number, which pointed at the wrong record, with no message, also when you changed the copy. `AsNew` was wrong too in many fields (checked on 0.11.0). 0.9.0, 0.9.1, 0.10.0, 0.10.1, 0.10.2 and 0.11.0 have this bug. A program that turns a full plugin into a light or medium one can leave such links. If you copied records from such a donor, rebuild with 0.11.1. Where BuildKit can't renumber the field, the build stops.
+- `RecordCopy` no longer writes one link over another. When your plugin lists the donor's first master at another place than the donor does, the end of one link and the zeros after it could read as a link to a record with a small number, such as 000002. An unchanged `Override` changed both, which undid the first and damaged the value after it, with no message. 0.9.0, 0.9.1, 0.10.0, 0.10.1, 0.10.2 and 0.11.0 have this bug. If you copied records into a plugin where the donor's first master moved, rebuild with 0.11.1.
+- The guided page of the quest file no longer says that a saved file went to your browser's downloads. The browser may have asked you where to put it, so the page now says to move the file if it isn't in your mod's folder.
+
 ## 0.11.0 (2026-12-23)
 
 ### What's new
