@@ -20,7 +20,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     // Mutagen has no class for these record types, so a donor's record of one isn't found.
     static readonly HashSet<string> NoSuchType = ["ASTP", "DUAL", "INGR", "LVSP", "PLYR", "RELA", "SCRL", "TACT"];
 
-    // The fields whose copy stops: how it is copied (o Override, c a changed Override, n a new record), a part of the message,
+    // The fields whose copy stops: how it is copied (o Override, c a changed Override, n a new record, s below), a part of the message,
     // the field, and the record types. * is every type that can have components and whose class in Mutagen has none.
     const string StopList = """
         // BuildKit refuses these when a number in them would change: Mutagen doesn't read them there, and their layout varies (HasUnplacedLinks).
@@ -81,6 +81,12 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         n|read back|BGSWorldSpaceOverlay_Component SNAM BNAM|ASPC RSPJ
         n|read back|TESImageSpaceModifiableForm_Component MNAM|CAMS LCTN LTEX SPEL WATR
         n|read back|UniquePatternPlacementInfo_Component DATA|AACT DFOB FSTP LCTN
+        // Override, with a small ID beside a link (s): Mutagen writes one more DATA or another length, so its write doesn't show which of
+        // the two overlapping numbers is the link.
+        s|and they overlap|BGSOverlayDesignatedPlacementInfo_Component DATA|ACHR ADDN ALCH ARMO BOOK COBJ CONT DIAL EFSH FACT HDPT IPCT LGDI MGEF MISC MSTT NOTE NPC_ OMOD PDCL REFR
+        s|and they overlap|UniqueOverlayList_Component DATA|ACHR ADDN ALCH ARMO BOOK COBJ CONT DIAL EFSH FACT HDPT IPCT LGDI MGEF MISC MSTT NOTE NPC_ OMOD PDCL REFR
+        s|and they overlap|CNAM|PNDT
+        s|and they overlap|FNAM|SFTR
         // A topic is copied as new only with its lines.
         n|line list|TIFL|DIAL
         """;
@@ -110,6 +116,17 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     public void EveryTypeButTheseHasAClassInMutagen() =>
         Assert.Equal(NoSuchType.Order(), Read().Trials.Select(t => t.Type).Distinct().Where(t => !RecordCopy.RecordTypes.Value.Contains(t)).Order());
 
+    // The links of one run: into the donor's second master, which moves; to records of a light or medium donor's own, stored in the
+    // full form (OwnLinks); or into its first master with a small ID beside them (WithSmallId).
+    static OwnLinks? Own(string links) => links switch { "light" => new(PluginStyle.Light, FullLinks: true), "medium" => new(PluginStyle.Medium, FullLinks: true), _ => null };
+
+    // Links to the donor's own records leave the masters' numbers alone, so Override copies two conditions that Mutagen misreads,
+    // and what stops an ambience set with planets is BuildKit.
+    static string? FieldStop(string name, string mode, string links) =>
+        links == "small ID" && mode == "override" ? FieldStop(name, "s") ?? FieldStop(name, mode)
+        : Own(links) == null ? FieldStop(name, mode) : name == "AMBS ASAS ASAE kind 1" ? "ASAE holds planets"
+        : name.StartsWith("AMMO BGSActivityTracker ATCP ATAN DNAM CTDA kind") ? mode switch { "override" => null, "new" => "read back", _ => "be placed among" } : FieldStop(name, mode);
+
     static string? FieldStop(string name, string mode) =>
         Stops.TryGetValue((name, mode[0]), out var reason) || Stops.TryGetValue((name.Split(" kind ")[0], mode[0]), out reason) || Stops.TryGetValue((name.Split(" VMAD ")[0] + " VMAD", mode[0]), out reason) ? reason : null;
 
@@ -117,23 +134,35 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
     static readonly string[] WithoutLinks = ["DLVW", "EYES", "GMST", "GPOG", "IMAD", "MOVT", "NOCM", "PSDC", "PTST", "TDED"];
 
     [Theory]
-    [InlineData("override")]
-    [InlineData("changed")]   // the builder changes the copy too, so it is compared with Mutagen's write
-    [InlineData("new")]
-    public void EveryLinkFieldFollowsTheMastersOrder(string mode)
+    [InlineData("override", "")]
+    [InlineData("changed", "")]   // the builder changes the copy too, so it is compared with Mutagen's write
+    [InlineData("new", "")]
+    [InlineData("override", "light")]
+    [InlineData("changed", "light")]
+    [InlineData("new", "light")]
+    [InlineData("override", "medium")]
+    [InlineData("changed", "medium")]
+    [InlineData("new", "medium")]
+    [InlineData("override", "small ID")]
+    [InlineData("changed", "small ID")]
+    [InlineData("new", "small ID")]
+    public void EveryLinkFieldFollowsTheMastersOrder(string mode, string links)
     {
         var (trials, without) = Read();
         Assert.Equal(WithoutLinks, without);
+        var own = Own(links);
+        if (links == "small ID") trials = trials.Select(WithSmallId).OfType<Trial>().ToList();
         using var masters = new TempDir();
         var version = Masters(masters.Path);
+        OwnMasters(masters.Path);
         // One copy for each type, and one for each field that is expected to stop. A type that stops as a whole needs only one.
         var batches = trials.GroupBy(t => t.Type).SelectMany(g => TypeStop(g.Key, mode) != null ? [[g.First()]]
-            : g.Where(t => FieldStop(t.Name, mode) != null).Select(t => new List<Trial> { t }).Append(g.Where(t => FieldStop(t.Name, mode) == null).ToList())).Where(b => b.Count > 0).ToList();
-        var outcomes = batches.AsParallel().SelectMany(b => b.Zip(Copy(masters.Path, version, b, mode))).ToList();
-        var wrong = outcomes.Where(o => (TypeStop(o.First.Type, mode) ?? FieldStop(o.First.Name, mode)) is { } stop ? o.Second?.StartsWith("stopped") != true || !o.Second.Contains(stop) : o.Second != null)
+            : g.Where(t => FieldStop(t.Name, mode, links) != null).Select(t => new List<Trial> { t }).Append(g.Where(t => FieldStop(t.Name, mode, links) == null).ToList())).Where(b => b.Count > 0).ToList();
+        var outcomes = batches.AsParallel().SelectMany(b => b.Zip(Copy(masters.Path, version, b, mode, own))).ToList();
+        var wrong = outcomes.Where(o => (TypeStop(o.First.Type, mode) ?? FieldStop(o.First.Name, mode, links)) is { } stop ? o.Second?.StartsWith("stopped") != true || !o.Second.Contains(stop) : o.Second != null)
             .Select(o => $"{o.First.Name}: {o.Second ?? "copied right, but it is on the list of stops"}").ToList();
         var copied = outcomes.Count(o => o.Second == null);
-        output.WriteLine($"{mode}: {copied} of {trials.Count} fields followed the masters, {trials.Count - copied} can't be copied (named above)");
+        output.WriteLine($"{mode} {links}: {copied} of {trials.Count} fields followed the masters, {trials.Count - copied} can't be copied (named above)");
         Assert.True(wrong.Count == 0, $"{wrong.Count} wrong:\n{string.Join("\n", wrong)}");
     }
 
@@ -319,8 +348,9 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
 
     const uint Target = 0x01000800, FirstRecord = 0x01000900, Parent = 0x01000801, Topic = 0x01000802, DonorsOwn = 0x02000900;
 
-    /// <summary>A record to copy: the subrecords after its EditorID, which of them has the links, and their places in it.</summary>
-    internal sealed record Trial(string Type, string Name, List<(string Sig, byte[] Data)> Subrecords, int Link, List<int> Places, List<(string Sig, byte[] Data)>? Expected = null);
+    /// <summary>A record to copy: the subrecords after its EditorID, which of them has the links, their places in it, and whether they
+    /// go into the donor's first master, not its second.</summary>
+    internal sealed record Trial(string Type, string Name, List<(string Sig, byte[] Data)> Subrecords, int Link, List<int> Places, List<(string Sig, byte[] Data)>? Expected = null, bool FirstMaster = false);
 
     // ---- the table ----
 
@@ -584,6 +614,20 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    // A field with two links or more, into the donor's first master: 0008B7nn at each place with a zero byte behind it, so that the
+    // number from its second byte on reads as 000008B7, and that number, a link of the same record, at the others (at the last one
+    // when there is no other). nn is 40 or more: a count or a flag in front of the small ID would read as such a link with it. Null when there is no such pair.
+    static Trial? WithSmallId(Trial t)
+    {
+        var data = (byte[])t.Subrecords[t.Link].Data.Clone();
+        var places = t.Places.ToHashSet();
+        var big = t.Places.Where(p => p + 4 < data.Length && data[p + 4] == 0 && !places.Contains(p + 4)).ToList();
+        if (big.Count == t.Places.Count && big.Count > 0) big.RemoveAt(big.Count - 1);
+        if (big.Count == 0) return null;
+        foreach (var place in t.Places) BitConverter.GetBytes(big.IndexOf(place) is >= 0 and var n ? 0x0008B740 + (uint)n % 0xC0 : 0x000008B7).CopyTo(data, place);
+        return t with { FirstMaster = true, Subrecords = t.Subrecords.Select((s, i) => i == t.Link ? (s.Sig, data) : s).ToList() };
+    }
+
     const uint FirstOwn = 0x900;
 
     static Trial WithOwnLinks(Trial t, OwnLinks own)
@@ -668,7 +712,7 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
             var (from, to) = (t.Subrecords[t.Link].Data, copy[1 + t.Link].Data);
             var expected = (byte[])from.Clone();
             if (own != null) foreach (var (place, n) in t.Places.Select((p, n) => (p, n))) BitConverter.GetBytes(own.Expected | FirstOwn + (uint)n).CopyTo(expected, place);
-            else if (!mode.EndsWith("same order") && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = 0;
+            else if (!mode.EndsWith("same order") && !donorAsMaster) foreach (var place in t.Places) expected[place + 3] = (byte)(t.FirstMaster ? 1 : 0);
             if (to.AsSpan().SequenceEqual(expected)) return null;
             if (to.Length != from.Length) return $"wrong: {to.Length} bytes for {from.Length}";
             return $"wrong at {string.Join(", ", Enumerable.Range(0, to.Length).Where(i => to[i] != expected[i]).Select(i => t.Places.Contains(i - 3) ? $"{i - 3}" : $"{i} (no link)").Take(12))}";
