@@ -89,7 +89,7 @@ public static partial class Quests
     public const int MaxChoices = 9;
 
     /// <summary>Scene flags of a talk-menu entry, as a talk-menu scene that was played in the game has them. By
-    /// number, because Mutagen 0.55.0 has some names wrong: 0x4 show all text, 0x10 player dialogue, 0x800 no follower idle
+    /// number, because Mutagen 0.55.0 has some names wrong: 0x4 top level topics on end, 0x10 player dialogue, 0x800 no follower idle
     /// chatter, 0x2000 top level.</summary>
     const Scene.Flag TalkMenuSceneFlags = (Scene.Flag)0x2814;
 
@@ -113,7 +113,7 @@ public static partial class Quests
     /// talkMenu = an entry in the speaker's talk menu: the player says the prompt first, and the entry shows only
     /// while the speaker is talked to and talkMenu.When holds. Without it, start the scene from a fragment with
     /// <c>Scene.Start()</c>, or with beginOnQuestStart when the quest starts (refused together with talkMenu).
-    /// The quest goes on when the scene ends. endStage = the quest stage set when the scene ends (it must exist on the quest). Stages a
+    /// The quest goes on when the scene ends; the scene stops when the quest stops. endStage = the quest stage set when the scene ends (it must exist on the quest). Stages a
     /// conversation sets go up to 32767.
     /// key = a fixed FormID for the scene. Its topics and responses get the next free ones, with the EditorIDs
     /// <c>&lt;editorId&gt;_Prompt</c>, <c>_Line01</c>, <c>_Choice01_Player</c> and <c>_Choice01_Reply</c> (with an Id

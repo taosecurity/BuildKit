@@ -259,7 +259,7 @@ public static partial class Quests
     /// saying <paramref name="lines"/>, one line per phase, in the given order (Actor 0 = first, 1 = second). Each line
     /// gets its own scene topic (DIAL, category Scene, subtype CustomScene) with one response (INFO) holding the text.
     /// beginOnQuestStart = the scene starts when the quest does (otherwise start it from a fragment with
-    /// <c>Scene.Start()</c>). The quest goes on when the scene ends. endStage = the quest stage set when the scene ends
+    /// <c>Scene.Start()</c>). The quest goes on when the scene ends; the scene stops when the quest stops. endStage = the quest stage set when the scene ends
     /// (it must exist on the quest and be at most 32767). key = a fixed FormID for the scene (the topics and responses get the next free
     /// ones, with the EditorIDs <c>&lt;editorId&gt;_Line01</c> and <c>&lt;editorId&gt;_Line01_Info</c> and so on, so
     /// <see cref="IdLock"/> can lock them; a name already in the plugin, in any case, is refused); text = how to make
