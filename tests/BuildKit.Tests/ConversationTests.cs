@@ -462,9 +462,9 @@ public class ConversationTests
     [Fact]
     public void ASceneOnlyBuildKeepsItsBytes()
     {
-        // Quests.Scene's output before the conversation helper (pinned 2026-12-18 from tools 6a019ab): the helper
-        // shares its topic and response making, so a builder that uses only Quests.Scene must still get these bytes.
-        // 0.12.1: a new hash, because the scene flag 0x2 is gone; with it put back, the file has the old hash.
+        // The conversation helper shares Quests.Scene's topic and response making, so a builder that uses only Quests.Scene
+        // must still get these bytes. Pinned for 0.12.1, which dropped the scene flag 0x2; with the flag put back, the file has
+        // the hash from before the helper (4A7B42B4, tools 6a019ab).
         using var t = new TempDir();
         using var game = new GameData(t.Path);
         var (mod, _, _) = SceneSample();

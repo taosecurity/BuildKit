@@ -88,7 +88,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    Link stages after `IdLock.Apply`, because IdLock may replace the quest with a copy at its locked FormID and the
    script name holds that FormID: run `IdLock.Apply(mod, lockPath)`, take the quest again from the plugin
    (`var q2 = mod.Quests.First(x => x.EditorID == "MM_Quest");`), then
-   `var f = Quests.Fragments(mod, q2).ShowObjective(10, 10).CompleteQuest(20); f.Apply();`. Write `f.Source()` to
+   `var f = Quests.Fragments(mod, q2).ShowObjective(10, 10).CompleteQuest(20).Line(20, "Stop()"); f.Apply();` (a completed quest runs on until `Stop()`). Write `f.Source()` to
    `Scripts\Source\` + `f.SourcePath`, and compile it with the mod's other Papyrus scripts (the `.pex` ships in
    `Scripts\Fragments\Quests\`). Without that `.pex`, `sf-mod-check check` reports the script missing and the stages
    do nothing. README.md, "Quests", has a full example. To notice that the player takes or reads an item made with

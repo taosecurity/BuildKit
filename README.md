@@ -629,7 +629,7 @@ IdLock.Apply(mod, "ids.lock.json");                                             
 var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");                      // the quest again: IdLock may replace it
 var f = Quests.Fragments(mod, q2)
     .SetStage(s0, s10).ShowObjective(s10, find)
-    .CompleteObjective(s20, find).CompleteQuest(s20);
+    .CompleteObjective(s20, find).CompleteQuest(s20).Line(s20, "Stop()");       // a completed quest runs on until Stop()
 f.Apply();                                                                      // the quest's script fragment entries
 var psc = Path.Combine(@"Scripts\Source", f.SourcePath);
 Directory.CreateDirectory(Path.GetDirectoryName(psc)!);
@@ -773,7 +773,7 @@ File.WriteAllText(psc, f.Source());                                             
 What was played (2026-12-23, on a hand-built quest): the conversation with questions and a stage choice,
 `UniqueAlias`, `Characters.Npc` with `SpawnedAliases`, the slate with `CreatedAlias` and an alias script, the
 terminal and its entry's stage, and the picked location. `Quests.Scene` and `Quests.Fragments` have no recorded play,
-and neither has a conversation that has both questions and an `endStage`.
+and neither has a conversation without a `talkMenu`, or one that has both questions and an `endStage`.
 
 ### Write options
 
