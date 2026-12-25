@@ -328,7 +328,7 @@ public class QuestFileBuilderTests
         var scene = quest.Scenes.Single(s => s.EditorID == "MYM_Quarrel");
         int Id(string name) => (int)quest.Aliases!.OfType<QuestReferenceAlias>().Single(a => a.Name == name).ID;
         Assert.Equal([Id("Manager"), Id("Clerk")], scene.Actions!.Select(a => a.AliasID!.Value));
-        Assert.True(scene.Flags!.Value.HasFlag(Scene.Flag.BeginOnQuestStart));
+        Assert.Equal(Scene.Flag.BeginOnQuestStart, scene.Flags);   // and not 0x2, which would stop the quest when the scene ends
         Assert.Equal((short)20, scene.SetParentQuestStage!.OnEnd);
     }
 
