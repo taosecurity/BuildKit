@@ -153,10 +153,10 @@ public class ConversationTests
             [new("Just passing.", "Move along.", Goodbye: true), new("Trade.", "Over there.", Goodbye: true)], beginOnQuestStart: true);
         using var back = game.OpenPlugin(Write(mod, t, game));
         var s = back.Quests.Single().Scenes.Single();
-        // BeginOnQuestStart (as Quests.Scene) plus Interruptable, and not 0x2, which would stop the quest when the scene
+        // 0x1 begins with the quest (as Quests.Scene) and 0x10 is player dialogue, and not 0x2, which would stop the quest when the scene
         // ends; the speaker is the only actor
         // (vanilla 006E06), with no scene conditions and no end stage.
-        Assert.Equal(Scene.Flag.BeginOnQuestStart | Scene.Flag.Interruptable, s.Flags);
+        Assert.Equal((Scene.Flag)0x11, s.Flags);
         Assert.Equal(new uint[] { 0 }, s.Actors.Select(a => a.ID));
         Assert.Equal((SceneActor.BehaviorFlag)0x10A, s.Actors.Single().BehaviorFlags);
         Assert.Empty(s.Conditions);
@@ -441,6 +441,22 @@ public class ConversationTests
         Assert.Equal(4, used.Count);                                                  // 2 choices + GetIsAliasRef + 1
         Assert.DoesNotContain(used, c => ReferenceEquals(c, shared[0]));
         Assert.Equal(used.Count, used.Distinct(ReferenceEqualityComparer.Instance).Count());
+    }
+
+    [Fact]
+    public void AScriptStartedSceneLeavesItsQuestRunning()
+    {
+        // Neither helper sets 0x2 ("Stop quest on end") on a scene that a script starts.
+        using var t = new TempDir();
+        using var game = new GameData(t.Path);
+        var mod = Plugin.New("ConvTest.esm", PluginStyle.Light, "test", "conversations");
+        var kw = mod.Keywords.AddNew("CT_Kw").ToLink();
+        var q = Quests.Basic(mod, "CT_Q");
+        var (a, b) = (Quests.FindAlias(q, "A", kw), Quests.FindAlias(q, "B", kw));
+        Quests.Scene(mod, q, "CT_Scene", a, b, [new SceneLine(0, "Hi.")], beginOnQuestStart: false);
+        Quests.Conversation(mod, q, "CT_Talk", a, ["Hi."], [new("Bye.", "Bye.", Goodbye: true)]);
+        var flags = Records(File.ReadAllBytes(Write(mod, t, game)), "SCEN").Select(s => s.Fields.First(f => f.Sig == "FNAM").Data);
+        Assert.Equal([0u, 0x10u], flags.Select(d => BitConverter.ToUInt32(d)).Order());
     }
 
     [Fact]

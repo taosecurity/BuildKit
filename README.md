@@ -933,6 +933,9 @@ An enum with more than 40 values (such as `Condition.Function`) is named under a
 own to list every value. An unknown name throws `ArgumentException` with up to five near names, and a depth outside 1 to
 10 throws `ArgumentOutOfRangeException`.
 
+A name can mislead, so check what a flag does before you set it. Mutagen 0.55.0 has some scene flags wrong: its
+`StopOnQuestEnd` (0x2) is "Stop quest on end" in the Creation Kit, and stops the quest when the scene ends.
+
 ### Master names
 
 A plugin lists its masters by file name. `GameData` refuses a plugin whose master list holds anything other than a
