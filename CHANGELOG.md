@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.12.1 (2026-12-25)
+
+### Fixed
+
+- A scene no longer stops its quest when it ends. `Quests.Scene`, and `Quests.Conversation` without a `talkMenu`, set the scene flag 0x2. Mutagen names it `StopOnQuestEnd`, but the Creation Kit's name for it is "Stop quest on end": the quest stops when the scene ends. In Starfield.esm only scenes that are alone in their quest have it. BuildKit doesn't set it any more. A conversation in the talk menu never had it.
+
+If you built a mod with one of these, or with a scene or a conversation without a talk menu in a quest file, change the BuildKit package version to 0.12.1 and rebuild. Every version with `Quests.Scene` or `Quests.Conversation`, up to 0.12.0, has this bug. It was found in the files; no such quest was played. Found with the help of Krawphish37's notes on Mutagen.
+
+### Example
+
+A quest with two scenes, where the second one can still start after the first has ended:
+
+```csharp
+Quests.Scene(mod, q, "MM_Meet", guard, clerk, [new SceneLine(0, "Any news?"), new SceneLine(1, "Not yet.")]);
+Quests.Scene(mod, q, "MM_Later", guard, clerk, [new SceneLine(1, "The parcel is here.")], beginOnQuestStart: false);
+```
+
+If you do want the quest to stop with the scene, give the scene an `endStage` that completes the quest.
+
 ## 0.12.0 (2026-12-24)
 
 ### What's new

@@ -153,9 +153,10 @@ public class ConversationTests
             [new("Just passing.", "Move along.", Goodbye: true), new("Trade.", "Over there.", Goodbye: true)], beginOnQuestStart: true);
         using var back = game.OpenPlugin(Write(mod, t, game));
         var s = back.Quests.Single().Scenes.Single();
-        // StopOnQuestEnd and BeginOnQuestStart (as Quests.Scene), plus Interruptable; the speaker is the only actor
+        // BeginOnQuestStart (as Quests.Scene) plus Interruptable, and not 0x2, which would stop the quest when the scene
+        // ends; the speaker is the only actor
         // (vanilla 006E06), with no scene conditions and no end stage.
-        Assert.Equal(Scene.Flag.BeginOnQuestStart | Scene.Flag.StopOnQuestEnd | Scene.Flag.Interruptable, s.Flags);
+        Assert.Equal(Scene.Flag.BeginOnQuestStart | Scene.Flag.Interruptable, s.Flags);
         Assert.Equal(new uint[] { 0 }, s.Actors.Select(a => a.ID));
         Assert.Equal((SceneActor.BehaviorFlag)0x10A, s.Actors.Single().BehaviorFlags);
         Assert.Empty(s.Conditions);
@@ -447,10 +448,11 @@ public class ConversationTests
     {
         // Quests.Scene's output before the conversation helper (pinned 2026-12-18 from tools 6a019ab): the helper
         // shares its topic and response making, so a builder that uses only Quests.Scene must still get these bytes.
+        // 0.12.1: a new hash, because the scene flag 0x2 is gone; with it put back, the file has the old hash.
         using var t = new TempDir();
         using var game = new GameData(t.Path);
         var (mod, _, _) = SceneSample();
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Write(mod, t, game))));
-        Assert.Equal("4A7B42B4731D28F423006337E45DB392768B453FEF1E4B57BED84672C28AA534", hash);
+        Assert.Equal("44ACE07EDC3088BB0592DB4A504AF1C5526C16B5846F1A53133B46CFFC061212", hash);
     }
 }

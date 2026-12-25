@@ -157,7 +157,8 @@ public class QuestHelpersTests
         byte[] Get(string sig, int n = 0) => scen.Where(f => f.Sig == sig).ElementAt(n).Data;
         byte[] U32(uint v) => BitConverter.GetBytes(v);
 
-        Assert.Equal(U32(0x3), Get("FNAM", 0));                                    // BeginOnQuestStart, StopOnQuestEnd
+        // BeginOnQuestStart alone: 0x2 ("Stop quest on end" in the Creation Kit) would stop the quest when the scene ends.
+        Assert.Equal(U32(0x1), Get("FNAM", 0));
         Assert.Equal(new byte[] { 0 }, Get("NAM0", 0));                            // empty phase name
         Assert.All(scen.Where(f => f.Sig == "WNAM"), f => Assert.Equal(U32(500), f.Data));
         Assert.All(scen.Where(f => f.Sig == "LNAM"), f => Assert.Equal(U32(8), f.Data));

@@ -4,7 +4,7 @@
 // FFNeonZ09_010_TL_QuestStart 05798A, CREW_EliteCrew_RosieTannehill_TopLevel_Family 000856 and
 // OE_CECSuperfan_Scene_Reconsider 006E06; responses 006E29 and 015B61):
 //   SCEN   FNAM 0x2814 for a talk-menu entry (ShowAllText, Interruptable, DisableDialogueCamera and the CK's
-//          top-level flag 0x2000), otherwise StopOnQuestEnd | Interruptable (| BeginOnQuestStart); one phase per action;
+//          top-level flag 0x2000), otherwise Interruptable (| BeginOnQuestStart); one phase per action;
 //          actors: the speaker, plus the player (ID -2) on a talk-menu entry, each LNAM 8, DNAM 0x10A
 //   actions  talk menu only: the player's line (ANAM 0, ALID -2, no head tracking); the speaker's opening lines
 //          (ANAM 0, head tracking the player, HTID -2); the choice (ANAM 3: ALID and DTGT the speaker, HTID -2, one
@@ -111,8 +111,8 @@ public static partial class Quests
     /// show at any time: BuildKit doesn't check the Show conditions, and a player who sees only questions can't leave.
     /// talkMenu = an entry in the speaker's talk menu: the player says the prompt first, and the entry shows only
     /// while the speaker is talked to and talkMenu.When holds. Without it, start the scene from a fragment with
-    /// <c>Scene.Start()</c>, or with beginOnQuestStart when the quest starts (refused together with talkMenu); it stops
-    /// when the quest stops. endStage = the quest stage set when the scene ends (it must exist on the quest). Stages a
+    /// <c>Scene.Start()</c>, or with beginOnQuestStart when the quest starts (refused together with talkMenu).
+    /// The quest goes on when it ends. endStage = the quest stage set when the scene ends (it must exist on the quest). Stages a
     /// conversation sets go up to 32767.
     /// key = a fixed FormID for the scene. Its topics and responses get the next free ones, with the EditorIDs
     /// <c>&lt;editorId&gt;_Prompt</c>, <c>_Line01</c>, <c>_Choice01_Player</c> and <c>_Choice01_Reply</c> (with an Id
@@ -181,7 +181,7 @@ public static partial class Quests
         scene.Flags = talkMenu != null
             ? TalkMenuSceneFlags
             : (beginOnQuestStart ? Mutagen.Bethesda.Starfield.Scene.Flag.BeginOnQuestStart : 0)
-              | Mutagen.Bethesda.Starfield.Scene.Flag.StopOnQuestEnd | Mutagen.Bethesda.Starfield.Scene.Flag.Interruptable;
+              | Mutagen.Bethesda.Starfield.Scene.Flag.Interruptable;   // not 0x2, see Quests.Scene
         scene.Actions = new ExtendedList<ASceneAction>();   // null in a new Scene (Mutagen 0.54.4 and 0.55.0)
         var speakerId = checked((int)speaker.ID);
         scene.Actors.Add(new SceneActor { ID = speaker.ID, Flags = SceneActor.Flag.NoCommandState, BehaviorFlags = ConversationActorBehavior });
