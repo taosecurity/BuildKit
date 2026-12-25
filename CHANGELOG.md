@@ -17,7 +17,7 @@ Quests.Scene(mod, q, "MM_Meet", guard, clerk, [new SceneLine(0, "Any news?"), ne
 Quests.Scene(mod, q, "MM_Later", guard, clerk, [new SceneLine(1, "The parcel is here.")], beginOnQuestStart: false);
 ```
 
-The quest now runs until something stops it, so call `Stop()` in the script of its last stage: `Quests.Fragments(mod, q).CompleteQuest(20).Line(20, "Stop()")`. The script that BuildKit writes for a quest file already does.
+The quest now runs until a script calls `Stop()`. The README's "Quests" section has an example.
 
 ## 0.12.0 (2026-12-24)
 

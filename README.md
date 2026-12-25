@@ -628,7 +628,7 @@ Quests.Scene(mod, q, "MM_Errand_Talk", giver, speaker,
 IdLock.Apply(mod, "ids.lock.json");                                             // before Fragments (see below)
 var q2 = mod.Quests.First(x => x.EditorID == "MM_Errand");                      // the quest again: IdLock may replace it
 var f = Quests.Fragments(mod, q2)
-    .SetStage(s0, s10).ShowObjective(s10, find)
+    .ShowObjective(s10, find)
     .CompleteObjective(s20, find).CompleteQuest(s20).Line(s20, "Stop()");       // a completed quest runs on until Stop()
 f.Apply();                                                                      // the quest's script fragment entries
 var psc = Path.Combine(@"Scripts\Source", f.SourcePath);
@@ -641,8 +641,8 @@ File.WriteAllText(psc, f.Source());   // Scripts\Source\Fragments\Quests\QF_MM_E
 Since 0.11.0 there are helpers for what a small quest is made of. This made-up errand has a talk-menu conversation on a
 named character, two new thieves who carry a slate, a place the quest picks when it starts, and a terminal that ends it
 (`game` and `mod` as in the first example, with `using Mutagen.Bethesda.Plugins;` besides). The rest is left to scripts of
-your own, or to `Quests.Fragments` as above: showing objective 10, bringing in the thieves when stage 20 is set, and
-placing the terminal:
+your own, or to `Quests.Fragments` as above: showing objective 10, bringing in the thieves when stage 20 is set,
+placing the terminal, and calling `Stop()` when stage 30 is set:
 
 ```csharp
 var player  = game.Get<INpcGetter>("Player");
@@ -708,7 +708,7 @@ File.WriteAllText(psc, f.Source());                                             
 
 - **Stages** keep one log entry each, as the Creation Kit writes them. `log` is the quest log text the player sees,
   `note` is an editor-only note, `startUp` runs the stage when the quest starts, and `end` completes or fails the
-  quest when the stage is set.
+  quest when the stage is set. A completed or failed quest runs on until a script calls `Stop()`.
 - **Stage links are Papyrus.** Showing an objective, completing it, setting the next stage and completing the quest
   are script lines in the quest's fragment script, as in the Creation Kit. `Fragments` collects them (any other line
   with `Line(stage, "...")`), `Apply()` writes the fragment entries into the quest, and `Source()` gives the script.
