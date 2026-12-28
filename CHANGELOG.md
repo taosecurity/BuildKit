@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.13.0 (2026-12-28)
+
+### What's new
+
+- Messages and one option name no longer name another program.
+- `WriteOptions.XEditRecordCount` is now `WriteOptions.HeaderRecordAndGroupCount`. The default (`true`) and what it does are the same. The old name is gone, so code that sets it no longer compiles: use the new name. Rebuild a program that sets it; an old compiled copy fails with a missing method.
+- The wording changed in the line about the header's record count, the message for a plugin that can't be replaced, and the `RecordCopy` stops that say where to make a change. The plugins that BuildKit writes don't change.
+
+### Example
+
+```csharp
+// up to 0.12.1
+var options = new WriteOptions { XEditRecordCount = false };
+// since 0.13.0
+var options = new WriteOptions { HeaderRecordAndGroupCount = false };
+```
+
 ## 0.12.1 (2026-12-25)
 
 ### Fixed

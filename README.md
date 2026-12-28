@@ -88,17 +88,16 @@ up a record in the open masters by its EditorID.
   newer Starfield size between light and full.
 - **Record:** one thing in a plugin, such as a weapon, a quest, a location or a setting.
 - **FormID:** a record's number, such as `0002B560`. The first two digits depend on the load order.
-- **EditorID:** a record's readable name, such as `Ammo_556`, used by the Creation Kit and xEdit.
+- **EditorID:** a record's readable name, such as `Ammo_556`, used by the Creation Kit.
 - **Override:** a later plugin's copy of a record from an earlier one, which replaces it in the game.
 - **ONAM:** a list in the plugin's header of the master records it overrides inside cells. Without it, the game
   ignores the plugin's changes to temporary references in its masters' cells.
 - **EFIF and MUID:** two small fields in every effect entry on a spell, enchantment or ingestible (food, drink or
   medicine). Mutagen leaves them out of new effects, and without them the effect never applies in game.
-- **HITME:** xEdit's warning "Higher Index Than Master-list Entries", for a FormID whose first digits point past the
+- **HITME:** short for "Higher Index Than Master-list Entries", a plugin editor's warning for a FormID whose first digits point past the
   plugin's master list.
 - **INCC:** a header field that holds the number of interior cells in the plugin.
 - **Creation Kit (CK):** Bethesda's official editor for making Starfield mods.
-- **xEdit (SF1Edit):** a community tool for viewing and editing plugins record by record.
 - **Mutagen:** a .NET library for reading and writing Bethesda plugins, which BuildKit builds on.
 - **Papyrus:** Starfield's scripting language. Scripts are written as `.psc` source files and compiled into `.pex`
   files that the game runs.
@@ -450,7 +449,7 @@ old name, such as `MYS_Runner`: write the new one there in all four before you b
 
 `--forget-removed`, for a quest file or a ship file, takes entries that you deleted out of the plugin for good. Their FormIDs stay
 in the ID lock file, and no record that BuildKit makes gets them again, not even one with the same name (since 0.12.0): in a save that
-still has the old record, a new record with its FormID would take its place. Other programs don't read the ID lock file, so the Creation Kit or xEdit
+still has the old record, a new record with its FormID would take its place. Other programs don't read the ID lock file, so the Creation Kit, for example,
 can give such a FormID to a record that you add there. The file is a JSON object. In a live entry, the
 name is the record's EditorID and the value is its FormID in hex. In an entry of a FormID that was given up, the name is
 `retired:` and the FormID, and the value is the EditorID it had:
@@ -784,12 +783,12 @@ and neither has a conversation without a `talkMenu`, or one that has both questi
 | `FixEffects` | `true` | Run `Effects.FixAll` before writing. A record copied with `RecordCopy.Override` or `AsNew` is left alone unless you added or changed an effect that has no MUID or no EFIF; the build then asks you to declare the field it filled, too. |
 | `FixDialogSubtypes` | `true` | Run `DialogTopics.FixSubtypeNames` before writing. Topics that already have an SNAM, and topics copied with `RecordCopy.Override` or `AsNew`, are left alone. |
 | `BethesdaFormIds` | `true` | Store a light or medium plugin's own new records in Bethesda's `FE` / `FD` form (see below). |
-| `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it (xEdit marks it required). |
+| `InteriorCellCount` | `true` | Set the header's INCC to the number of interior cells in the plugin, as every Bethesda plugin has it. |
 | `FillBethesdaFields` | `true` | Fill empty fields that Bethesda always writes, on the plugin's own records only (see below). |
 | `CkFormVersion` | `true` | Own records still at Mutagen's default form version (576) get the Creation Kit's 582. |
 | `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. A deleted record is written uncompressed, whatever this option says, because Mutagen 0.55.0 can't read it back otherwise; a `RecordCopy` copy keeps the donor's bytes. |
 | `ZeroGroupStamps` | `true` | `BethesdaFields.ZeroGroupStamps`: the two version-control words in every group header are written as zero, as in all of Bethesda's own plugins. A Creation Kit save stamps them, and Mutagen keeps those stamps when a builder copies records or groups from such a plugin. The game doesn't use them. |
-| `XEditRecordCount` | `true` | Set the header's record count to the number of records plus groups after the header, as xEdit counts and writes it (since 0.8.1). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count; xEdit's Check for Errors and `sf-mod-check clean` look at it. |
+| `HeaderRecordAndGroupCount` | `true` | Set the header's record count to the number of records plus groups after the header (since 0.8.1; this name since 0.13.0). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count; `sf-mod-check clean` looks at it. |
 | `MasterOrder` | open order | The order masters are listed in the header. |
 | `Masters` | none | An explicit master list, written exactly as given, even masters no record points into (for patches that list a master only to load after it). |
 | `MastersListContent` | Mutagen's | Lower-level form of `Masters`: `NoCheck` writes the header's `MasterReferences` as you filled them. |
@@ -807,7 +806,7 @@ and neither has a conversation without a `talkMenu`, or one that has both questi
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
 among light masters (`FE000800` with no light masters), and medium plugins as `FD` plus their place among medium
 masters. Mutagen (0.54.4 and 0.55.0) does this only for Bethesda's plugins and gives every other one the full-master form
-(`01000800`), which xEdit's Check for Errors reports as a HITME.
+(`01000800`), which an editor's error check reports as a HITME.
 
 The game loads both forms, and in-game FormIDs don't change, so saves are unaffected. Full plugins are written the
 same either way.
@@ -870,7 +869,7 @@ also prints a line on standard error, which says that the plugin wasn't written.
 `TextFitMode.Stop`, throws its error only. A build that is killed can leave its `buildkit-tmp-` folder behind; delete it.
 
 When another program holds one of the files open, `Write` waits up to 2 seconds for it, then throws `IOException`, which
-names the file. Close that program (xEdit or the Creation Kit, for example) and build again.
+names the file. Close that program (the Creation Kit, for example) and build again.
 
 Each build makes new files instead of writing into the old ones. If you made a hard link to a built plugin, it keeps the
 old version: copy the plugin, or make the link again. If the plugin in the output folder is itself a symbolic link, the
@@ -1072,7 +1071,7 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   a spell, NTRM of a terminal, INAM of a message, DMDS of a destructible object, XLRL of a placed trap or projectile, and
   snap data (SNTP, SNBH and DEFL) on the record types where Mutagen has none.
 - Since 0.10.2, in the components of the record types whose components Mutagen doesn't read (84, such as PACK and
-  PHZD): every link by xEdit's definitions, apart from the two fields below that stop the build.
+  PHZD): every link by the community's record definitions, apart from the two fields below that stop the build.
 - Since 0.10.2, among other values: an enchantment's base and worn restrictions (ENIT), the
   keyword of a condition that runs on a linked reference (CTDA), the traversals of a placed object or cell (XTV2), a
   reference in an NPC's RDSA, the last link in a projectile's PROD, the second filter of a display case (DCSD), the
@@ -1108,7 +1107,7 @@ In a field that Mutagen can't write, or writes in another shape or order, that d
 number that equals a link's for that link, and the build stops when two of them overlap, or when a number is the donor's own
 record in the other form. Such a field is rare: in 143 installed plugins it came up twice, and both were links.
 
-A test puts a link in every place where xEdit's definitions have a FormID, for every record type, alone or among other
+A test puts a link in every place where the community's record definitions have a FormID, for every record type, alone or among other
 values (9,633 cases), and copies it into a plugin with another master order. 680 of them can't be copied by `Override`, and
 the build stops there: Mutagen has no class for the record type or can't read the field, or it is one of the fields above.
 The rest come out right. From a light or medium donor whose links are stored in the full form, 682 stop.
@@ -1117,7 +1116,7 @@ Another run puts a link to a record with a small number beside each link (3,031 
 as a new record, stops for some more, which Mutagen can't write or writes at another place, such as an item's owner
 (COED). The test names them all.
 
-A field that xEdit's definitions don't have as a link isn't tested. If neither Mutagen nor this list has it either, it keeps
+A field that the community's record definitions don't have as a link isn't tested. If neither Mutagen nor this list has it either, it keeps
 the donor's number, with no message, also where your plugin stores that record under another one. When your plugin's
 masters start with the donor's, in the same order, an `Override` copy's links to those masters all stay right. The number
 of a link to one of the donor's own records depends on where your plugin lists the donor itself.
@@ -1474,7 +1473,7 @@ don't call `PluginWriter.Write` from several threads at once.
 ## Same bytes every build
 
 A builder on BuildKit gives byte-identical output for the same inputs: one-thread writing fixes string numbering, and
-the ID lock fixes FormIDs. (0.8.1 changed one thing: the header's record count, records plus groups as xEdit writes it, so a byte compare of a 0.8.0 build and a 0.8.1 build differs only there.) That makes it easy to prove a refactor changed nothing: build before and after, then compare
+the ID lock fixes FormIDs. (0.8.1 changed one thing: the header's record count, now records plus groups, so a byte compare of a 0.8.0 build and a 0.8.1 build differs only there.) That makes it easy to prove a refactor changed nothing: build before and after, then compare
 the files.
 
 ## Tests
