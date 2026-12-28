@@ -262,7 +262,7 @@ public class BethesdaFieldsTests
     }
 
     [Fact]
-    public void HeaderRecordCountIsRecordsPlusGroupsAsXEditWritesIt()
+    public void HeaderRecordCountIsRecordsPlusGroups()
     {
         using var t = new TempDir();
         using var game = new GameData(t.Path);
@@ -292,7 +292,7 @@ public class BethesdaFieldsTests
         using var game = new GameData(t.Path);
         var mod = Plugin.New("CountedOff.esm", PluginStyle.Light, "test", "header count off");
         mod.Quests.AddNew("Q");
-        var path = PluginWriter.Write(mod, t.Path, game, new WriteOptions { GapCheck = false, XEditRecordCount = false });
+        var path = PluginWriter.Write(mod, t.Path, game, new WriteOptions { GapCheck = false, HeaderRecordAndGroupCount = false });
         Assert.Equal(2u, RecordsPlusGroups(path));
         Assert.Equal(3u, HeaderCount(path));   // Mutagen 0.55.0's own count: the quest's unwritten child group too
     }

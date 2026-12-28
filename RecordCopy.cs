@@ -197,7 +197,7 @@ public static partial class RecordCopy
         {
             var listed = list.Any(r => r.FormKey == key);
             throw new InvalidOperationException($"{key}{(e.EditorID == null ? "" : $" ({GameData.Printable(e.EditorID)})")} can't be read from {Path.GetFileName(donorPath)}: {Reason(e)}. " +
-                $"The record is damaged, or Mutagen can't read one of its fields, as in a ship that BuildKit marked (README.md, \"Ship files\"); {(listed ? "leave it out of the list, or " : "")}look at it in xEdit and correct it there or in the Creation Kit", e);
+                $"The record is damaged, or Mutagen can't read one of its fields, as in a ship that BuildKit marked (README.md, \"Ship files\"); {(listed ? "leave it out of the list, or " : "")}look at it in the Creation Kit and correct it there", e);
         }
     }
 
@@ -207,7 +207,7 @@ public static partial class RecordCopy
     internal static InvalidOperationException NotReadBack(RecordException e, CopiedRecord copy) =>
         new($"{copy.Type} {copy.FormKey}{(copy.EditorId == null ? "" : $" ({GameData.Printable(copy.EditorId)})")}: Mutagen can't read this copy back, so BuildKit can't check it: {Reason(e)}. " +
             "An item with an owner (COED) in a container, person or leveled list is a known case; " +
-            (copy.IsNew ? $"leave {copy.DonorFormKey} out of the list, or make the new record in the Creation Kit or xEdit" : "copy the record without changing it, or change it in the Creation Kit or xEdit"), e);
+            (copy.IsNew ? $"leave {copy.DonorFormKey} out of the list, or make the new record in the Creation Kit" : "copy the record without changing it, or change it in the Creation Kit"), e);
 
     // newNames: null copies overrides; else the new EditorID of each record's copy.
     static CopyPlan Copy(StarfieldMod mod, GameData game, string donorPath, List<CopyRecord> list,
@@ -282,7 +282,7 @@ public static partial class RecordCopy
             if (worldOf.TryGetValue(fk, out var world))
                 throw new InvalidOperationException($"{Name(e)} sits in the worldspace {GameData.Printable(world)} in {donorName}; only interior cells and their placed objects can be copied");
             if (!all.TryGetValue(fk, out var r) && !RecordTypes.Value.Contains(e.Type))
-                throw new InvalidOperationException($"{Name(e)} is listed as {GameData.Printable(e.Type)}, a record type that Mutagen has no class for, so BuildKit can't find or copy it; check the type, or change the record in the Creation Kit or xEdit");
+                throw new InvalidOperationException($"{Name(e)} is listed as {GameData.Printable(e.Type)}, a record type that Mutagen has no class for, so BuildKit can't find or copy it; check the type, or change the record in the Creation Kit");
             if (r == null)
                 throw new InvalidOperationException(!ofMaster ? $"{Name(e)} isn't in {donorName}"
                     : $"{Name(e)} isn't one of {donorName}'s {GameData.Printable(e.Type)} records; check its FormKey and type{(CellTypes.Contains(e.Type) ? " (only interior cells and their placed objects can be copied, none in a worldspace)" : "")}");
@@ -306,7 +306,7 @@ public static partial class RecordCopy
             // Its copy would bring those records along, none of them listed: their bytes wouldn't be proved, and links in them
             // that Mutagen doesn't list would keep the donor's numbers. The three types here are copied without theirs, below.
             if (r is not (IQuestGetter or IDialogTopicGetter or ICellGetter) && r.EnumerateMajorRecords().Any())
-                throw new InvalidOperationException($"{Name(e)} holds other records in {donorName}, as a worldspace holds its cells; BuildKit can't copy it without them, so change it in the Creation Kit or xEdit");
+                throw new InvalidOperationException($"{Name(e)} holds other records in {donorName}, as a worldspace holds its cells; BuildKit can't copy it without them, so change it in the Creation Kit");
             return r;
         }
 
@@ -574,7 +574,7 @@ public static partial class RecordCopy
                     foreach (var (sig, data) in subs) yield return (place.Of(sig, data), sig, data);
                 }
                 if (tables != null && InPlaces(raw).Select(s => (s.Sig, What: UnreadText(s.Place, s.Sig))).FirstOrDefault(t => t.What != null) is { What: not null } text)
-                    throw new InvalidOperationException($"{name}: its {text.What} ({text.Sig}) is a string ID that Mutagen can't read, so a copy would show wrong text; change this record in the Creation Kit or xEdit");
+                    throw new InvalidOperationException($"{name}: its {text.What} ({text.Sig}) is a string ID that Mutagen can't read, so a copy would show wrong text; change this record in the Creation Kit");
                 var ds = tables == null ? raw.ToList() : WithText(raw, beforeChanges.Value[ourFid].Subrecords(), o.Subrecords(), tables, name, donorName, notes);
                 // The same for the links Mutagen doesn't list, at the places where one always sits (UnlistedLinkSits).
                 var unlisted = new Dictionary<uint, uint?>();
@@ -1047,7 +1047,7 @@ public static partial class RecordCopy
     // Most were found by comparing the subrecords of Starfield.esm, its DLCs and some Creations (20 plugins for 0.10.1) with
     // Mutagen's links: a place counts when the numbers there with the plugin's own first byte are its records. The rest (NAM2,
     // CLDC, UNAM, NAM5, XSAD, ONA2, NAM8, PLVD, the legendary item fields, the package lists, XATR, XLMS and the
-    // few more types' fields) come from xEdit's definitions, which RecordCopyFieldTests checks place by place. A place that Mutagen
+    // few more types' fields) come from the community's record definitions, which RecordCopyFieldTests checks place by place. A place that Mutagen
     // does list must not be here: it stops a changed or new copy that is right. RecordCopyWrittenTests checks that with whole records,
     // because Mutagen misses some links only in a record that lacks another field.
     static bool UnlistedLinkSits(string place, string sig, byte[] data, int at) => (place, sig) switch
@@ -1174,7 +1174,7 @@ public static partial class RecordCopy
     }
 
     // The places of the links in an ambience set's sounds (ASAE) when it has planets, else none: two after 32 bytes, two lists, and
-    // after 21 bytes the planets, each with a text behind its link. By xEdit's definitions. None too when the data has another layout.
+    // after 21 bytes the planets, each with a text behind its link. By the community's record definitions. None too when the data has another layout.
     static List<int> PlanetLinks(byte[] data, out uint planets)
     {
         List<int> places = [32, 36];
@@ -1191,7 +1191,7 @@ public static partial class RecordCopy
     }
 
     // What the text is that Mutagen 0.55.0 can't read there, or null: a copy from a localized donor would keep its string ID.
-    // By xEdit's definitions these are all. Starfield.esm and its DLCs have none, and neither has any of the 173 plugins checked for
+    // By the community's record definitions these are all. Starfield.esm and its DLCs have none, and neither has any of the 173 plugins checked for
     // 0.10.1 a name in CLFM, COBJ or LCRT.
     static string? UnreadText(string place, string sig) => (place, sig) switch
     {
@@ -1247,7 +1247,7 @@ public static partial class RecordCopy
 
     // The condition parameters that hold a record, by the types Mutagen gives them (a voice type's and
     // GetEventData's, 576, have names of their own).
-    // xEdit's table of the functions names the same ones, and those IsParameterLink lists itself.
+    // The community's table of the functions names the same ones, and those IsParameterLink lists itself.
     static readonly Lazy<HashSet<(int Function, int At)>> RecordParameters = new(() => Enum.GetValues<Condition.Function>()
         .SelectMany(f => new[] { ("FirstParameter", 12), ("VoiceTypeOrList", 12), ("SecondParameter", 16), ("Record", 16) }
             .Where(p => typeof(Condition).Assembly.GetType($"Mutagen.Bethesda.Starfield.{f}ConditionData")?.GetProperty(p.Item1)?.PropertyType.Name.StartsWith("IFormLink") == true)

@@ -30,7 +30,7 @@ public static class BethesdaFields
     /// MESG BNAM (index chosen on back out) = -1 (2,759 of 2,761 Bethesda messages);
     /// FLST ANAM (add to list) = null (1,349 of 1,370);
     /// the model's FLLD (light layer) on Aid items and activators = 1 (364 of 365 Aid items);
-    /// KYWD CNAM (color) = FF FF FF 00, TNAM (type) = 0, FNAM = 4 zero bytes (xEdit marks all three required);
+    /// KYWD CNAM (color) = FF FF FF 00, TNAM (type) = 0, FNAM = 4 zero bytes;
     /// SMQN XNAM (max concurrent quests) = 0.</summary>
     public static Report Fill(StarfieldMod mod)
     {

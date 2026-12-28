@@ -54,11 +54,11 @@ public sealed class WriteOptions
     /// <summary>Write the plugin's own new records the way Bethesda's own Starfield plugins store them: a light
     /// plugin's as FE + its index among light masters (FE000800 when it has no light masters), a medium plugin's as
     /// FD + its index among medium masters. Off = Mutagen's form for non-Bethesda plugins (the count of full
-    /// masters, e.g. 01000800), which xEdit 4.1.5r reports as a HITME. Full plugins are written the same either way,
+    /// masters, e.g. 01000800), which an editor's error check reports as a HITME. Full plugins are written the same either way,
     /// and the game loads both forms, so in-game FormIDs and saves don't change.</summary>
     public bool BethesdaFormIds { get; init; } = true;
     /// <summary>Set the header's INCC (Interior Cell Count) to the plugin's interior cells, as every Bethesda plugin
-    /// has it (xEdit marks it required).</summary>
+    /// has it.</summary>
     public bool InteriorCellCount { get; init; } = true;
     /// <summary>Fill empty fields Bethesda always writes on the plugin's own records (BethesdaFields.Fill: message
     /// back-out index, form list add-to-list, model light layer on Aid items and activators, keyword color/FNAM,
@@ -71,11 +71,11 @@ public sealed class WriteOptions
     /// <summary>Zero the version-control words in every group header, as in Bethesda's own plugins
     /// (BethesdaFields.ZeroGroupStamps). Matters for rebuilds that copy another author's Creation Kit groups.</summary>
     public bool ZeroGroupStamps { get; init; } = true;
-    /// <summary>Write the header's record count (HEDR) as xEdit writes it: the records plus groups after the header,
+    /// <summary>Write the header's record count (HEDR) as the records plus groups after the header,
     /// counted in the written file. Off = Mutagen 0.55.0's own count, which also counts the empty child group of a
-    /// quest with no dialogue (a group it doesn't write), so xEdit and `sf-mod-check clean` see a count 1 too high
+    /// quest with no dialogue (a group it doesn't write), so `sf-mod-check clean` sees a count 1 too high
     /// per such quest. The game ignores the count, so only the header's 4 bytes change.</summary>
-    public bool XEditRecordCount { get; init; } = true;
+    public bool HeaderRecordAndGroupCount { get; init; } = true;
     /// <summary>Put the mark BGSCustomShipForm on the ships that <see cref="ShipFile.Build"/> made (since 0.12.0), so that the game makes their
     /// walking map and ladder links. Mutagen can't read a marked ship, and neither can sf-mod-check up to 0.37.x. Off = a copy to
     /// check with such a program: in the game, the crew of its ships stand still and their ladders don't work.</summary>
@@ -263,11 +263,11 @@ public static class PluginWriter
     static void WriteAndCheck(StarfieldMod mod, string path, string outPath, GameData game, WriteOptions options, BinaryWriteParameters parameters)
     {
         mod.WriteToBinary(path, parameters);
-        if (options.XEditRecordCount && SetHeaderRecordCount(path) is (var countBefore, var countAfter))
+        if (options.HeaderRecordAndGroupCount && SetHeaderRecordCount(path) is (var countBefore, var countAfter))
         {
             mod.ModHeader.Stats.NumRecords = countAfter;
             if (countBefore != countAfter)
-                Console.WriteLine($"  BuildKit: header record count set to {countAfter} (records + groups, as xEdit writes it; Mutagen wrote {countBefore})");
+                Console.WriteLine($"  BuildKit: header record count set to {countAfter} (records + groups; Mutagen wrote {countBefore})");
         }
         // Records copied with RecordCopy: the donor's stored bytes back, and the byte proof (since 0.9.0). It
         // only replaces records, so the count above stays right.
@@ -326,7 +326,7 @@ public static class PluginWriter
                     if (File.Exists(Old(m))) WhenFree(() => File.Move(Old(m), Target(m), true));
                     else WhenFree(() => File.Delete(Target(m)));
                 throw new IOException($"{Target(f)} couldn't be replaced, so nothing was written: {e.Message} If another program has it open " +
-                    "(xEdit, the Creation Kit or the game, for example), close that program and build again. If it is read-only, make it writable.", e);
+                    "(the Creation Kit or the game, for example), close that program and build again. If it is read-only, make it writable.", e);
             }
     }
 
