@@ -133,7 +133,7 @@ public class RecordCopyChildrenTests(RecordCopyChildrenFixture f) : IClassFixtur
         var donor = WithShipArrival(placed);
         var e = Assert.Throws<InvalidOperationException>(() => Copied(donor, false, Entry(world)));
         Assert.Contains($"({world}) holds other records in {donor}", e.Message);
-        Assert.Contains("in the Creation Kit", e.Message);
+        Assert.Contains("in a plugin editor such as the Creation Kit", e.Message);
     }
 
     [Theory]

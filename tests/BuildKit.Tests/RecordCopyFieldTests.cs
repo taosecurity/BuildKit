@@ -178,12 +178,12 @@ public class RecordCopyFieldTests(Xunit.Abstractions.ITestOutputHelper output)
         var damaged = new Trial("CLFM", "no CNAM", [("FNAM", new byte[4])], 0, []);
         foreach (var mode in new[] { "override", "changed", "new" })
             Assert.Equal("stopped: InvalidOperationException: 000900:B.esm (Record0) can't be read from Donor.esm: Did not find expected CNAM subrecord. The record is damaged, or Mutagen can't read one of its fields, as in a ship that BuildKit marked (README.md, \"Ship files\"); " +
-                "leave it out of the list, or look at it in the Creation Kit and correct it there", Stop(damaged, mode));
+                "leave it out of the list, or look at it in a plugin editor such as the Creation Kit and correct it there", Stop(damaged, mode));
         var owned = Read().Trials.First(t => t.Name.StartsWith("CONT") && t.Name.Contains("COED"));
         Assert.Null(Assert.Single(Copy(masters.Path, version, [owned], "override")));
         const string Problem = "Mutagen can't read this copy back, so BuildKit can't check it: Object reference not set to an instance of an object. An item with an owner (COED) in a container, person or leveled list is a known case; ";
-        Assert.Equal($"stopped: InvalidOperationException: CONT 000900:B.esm (Record0): {Problem}copy the record without changing it, or change it in the Creation Kit", Stop(owned, "changed"));
-        Assert.Equal($"stopped: InvalidOperationException: CONT 000800:Out.esm (NewRecord0): {Problem}leave 000900:B.esm out of the list, or make the new record in the Creation Kit", Stop(owned, "new"));
+        Assert.Equal($"stopped: InvalidOperationException: CONT 000900:B.esm (Record0): {Problem}copy the record without changing it, or change it in a plugin editor such as the Creation Kit", Stop(owned, "changed"));
+        Assert.Equal($"stopped: InvalidOperationException: CONT 000800:Out.esm (NewRecord0): {Problem}leave 000900:B.esm out of the list, or make the new record in a plugin editor such as the Creation Kit", Stop(owned, "new"));
     }
 
     // Listed under its cell or without a parent, as Mutagen gives it none.

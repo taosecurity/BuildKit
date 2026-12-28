@@ -4,9 +4,10 @@
 
 ### What's new
 
-- Messages and one option name no longer name another program.
+- Messages, the README, AGENTS.md and one option name no longer name a third-party plugin editor. One public option is renamed, so code that sets it must change:
 - `WriteOptions.XEditRecordCount` is now `WriteOptions.HeaderRecordAndGroupCount`. The default (`true`) and what it does are the same. The old name is gone, so code that sets it no longer compiles: use the new name. Rebuild a program that sets it; an old compiled copy fails with a missing method.
 - The wording changed in the line about the header's record count, the message for a plugin that can't be replaced, and the `RecordCopy` stops that say where to make a change. The plugins that BuildKit writes don't change.
+- A new NOTICE file, in the repository and in the package, credits the source of part of the list of links that `RecordCopy` uses.
 
 ### Example
 

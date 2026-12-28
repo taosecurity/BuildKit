@@ -94,7 +94,7 @@ up a record in the open masters by its EditorID.
   ignores the plugin's changes to temporary references in its masters' cells.
 - **EFIF and MUID:** two small fields in every effect entry on a spell, enchantment or ingestible (food, drink or
   medicine). Mutagen leaves them out of new effects, and without them the effect never applies in game.
-- **HITME:** short for "Higher Index Than Master-list Entries", a plugin editor's warning for a FormID whose first digits point past the
+- **HITME:** short for "Higher Index Than Master-list Entries", a warning that some third-party plugin editors report for a FormID whose first digits point past the
   plugin's master list.
 - **INCC:** a header field that holds the number of interior cells in the plugin.
 - **Creation Kit (CK):** Bethesda's official editor for making Starfield mods.
@@ -788,7 +788,7 @@ and neither has a conversation without a `talkMenu`, or one that has both questi
 | `CkFormVersion` | `true` | Own records still at Mutagen's default form version (576) get the Creation Kit's 582. |
 | `CompressNpcs` | `true` | Own NPC records are written compressed, as all of Bethesda's are. A deleted record is written uncompressed, whatever this option says, because Mutagen 0.55.0 can't read it back otherwise; a `RecordCopy` copy keeps the donor's bytes. |
 | `ZeroGroupStamps` | `true` | `BethesdaFields.ZeroGroupStamps`: the two version-control words in every group header are written as zero, as in all of Bethesda's own plugins. A Creation Kit save stamps them, and Mutagen keeps those stamps when a builder copies records or groups from such a plugin. The game doesn't use them. |
-| `HeaderRecordAndGroupCount` | `true` | Set the header's record count to the number of records plus groups after the header (since 0.8.1; this name since 0.13.0). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count; `sf-mod-check clean` looks at it. |
+| `HeaderRecordAndGroupCount` | `true` | Set the header's record count to the number of records plus groups after the header (since 0.8.1; this name since 0.13.0). Mutagen's own count is 1 too high for each quest that has no dialogue. The game ignores the count, but other programs check it, `sf-mod-check clean` among them. |
 | `MasterOrder` | open order | The order masters are listed in the header. |
 | `Masters` | none | An explicit master list, written exactly as given, even masters no record points into (for patches that list a master only to load after it). |
 | `MastersListContent` | Mutagen's | Lower-level form of `Masters`: `NoCheck` writes the header's `MasterReferences` as you filled them. |
@@ -806,7 +806,7 @@ and neither has a conversation without a `talkMenu`, or one that has both questi
 **`BethesdaFormIds` in detail.** Bethesda's own light plugins store their new records as `FE` plus the plugin's place
 among light masters (`FE000800` with no light masters), and medium plugins as `FD` plus their place among medium
 masters. Mutagen (0.54.4 and 0.55.0) does this only for Bethesda's plugins and gives every other one the full-master form
-(`01000800`), which an editor's error check reports as a HITME.
+(`01000800`), which some third-party plugin editors report as a HITME.
 
 The game loads both forms, and in-game FormIDs don't change, so saves are unaffected. Full plugins are written the
 same either way.
@@ -1071,7 +1071,7 @@ A few links aren't known to Mutagen. Since 0.10.0 BuildKit renumbers them itself
   a spell, NTRM of a terminal, INAM of a message, DMDS of a destructible object, XLRL of a placed trap or projectile, and
   snap data (SNTP, SNBH and DEFL) on the record types where Mutagen has none.
 - Since 0.10.2, in the components of the record types whose components Mutagen doesn't read (84, such as PACK and
-  PHZD): every link by the community's record definitions, apart from the two fields below that stop the build.
+  PHZD): every link by the community's record definitions (see NOTICE), apart from the two fields below that stop the build.
 - Since 0.10.2, among other values: an enchantment's base and worn restrictions (ENIT), the
   keyword of a condition that runs on a linked reference (CTDA), the traversals of a placed object or cell (XTV2), a
   reference in an NPC's RDSA, the last link in a projectile's PROD, the second filter of a display case (DCSD), the

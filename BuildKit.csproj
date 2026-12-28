@@ -48,7 +48,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="README.md;LICENSE;PRIVACY.md;AGENTS.md" Pack="true" PackagePath="\" />
+    <None Include="README.md;LICENSE;PRIVACY.md;AGENTS.md;NOTICE" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <!-- The guided page of the quest file, which its "page" command writes. -->

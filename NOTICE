@@ -1,0 +1,14 @@
+BuildKit
+Copyright (C) 2026 Richard Bejtlich
+
+BuildKit is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License version 3, as published by the Free Software Foundation (see LICENSE). It comes with no warranty.
+
+Third-party material
+--------------------
+
+Links between records
+    The list of which fields of each Starfield record type hold a link to another record (a FormID) comes in part
+    from xEdit's public definitions (https://github.com/TES5Edit/TES5Edit: Core/wbDefinitionsSF1.pas and
+    Core/wbDefinitionsCommon.pas at commit b0e67b16), by ElminsterAU and the xEdit team, under the Mozilla Public
+    License 2.0 (https://mozilla.org/MPL/2.0/). BuildKit states these facts in its own code and holds no xEdit code.

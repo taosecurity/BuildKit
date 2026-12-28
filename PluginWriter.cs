@@ -54,7 +54,7 @@ public sealed class WriteOptions
     /// <summary>Write the plugin's own new records the way Bethesda's own Starfield plugins store them: a light
     /// plugin's as FE + its index among light masters (FE000800 when it has no light masters), a medium plugin's as
     /// FD + its index among medium masters. Off = Mutagen's form for non-Bethesda plugins (the count of full
-    /// masters, e.g. 01000800), which an editor's error check reports as a HITME. Full plugins are written the same either way,
+    /// masters, e.g. 01000800), which some third-party plugin editors report as a HITME. Full plugins are written the same either way,
     /// and the game loads both forms, so in-game FormIDs and saves don't change.</summary>
     public bool BethesdaFormIds { get; init; } = true;
     /// <summary>Set the header's INCC (Interior Cell Count) to the plugin's interior cells, as every Bethesda plugin
@@ -73,7 +73,7 @@ public sealed class WriteOptions
     public bool ZeroGroupStamps { get; init; } = true;
     /// <summary>Write the header's record count (HEDR) as the records plus groups after the header,
     /// counted in the written file. Off = Mutagen 0.55.0's own count, which also counts the empty child group of a
-    /// quest with no dialogue (a group it doesn't write), so `sf-mod-check clean` sees a count 1 too high
+    /// quest with no dialogue (a group it doesn't write), so `sf-mod-check clean` and other programs that check the count see one 1 too high
     /// per such quest. The game ignores the count, so only the header's 4 bytes change.</summary>
     public bool HeaderRecordAndGroupCount { get; init; } = true;
     /// <summary>Put the mark BGSCustomShipForm on the ships that <see cref="ShipFile.Build"/> made (since 0.12.0), so that the game makes their
