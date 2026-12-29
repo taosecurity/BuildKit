@@ -689,10 +689,33 @@ public class IdLockTests
         var lockPath = Path.Combine(t.Path, "ids.lock.json");
         IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
         Assert.Equal([lockPath], Directory.GetFileSystemEntries(t.Path));   // no temporary file stays
-        var old = File.ReadAllText(lockPath);
-        Directory.CreateDirectory(lockPath + ".tmp");   // a folder where the new file is written first
-        Assert.ThrowsAny<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B"), lockPath));
-        Assert.Equal(old, File.ReadAllText(lockPath));
+        if (OperatingSystem.IsWindows())   // Linux replaces a file that another program has open
+        {
+            var old = File.ReadAllText(lockPath);
+            using (new FileStream(lockPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.Throws<IOException>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B"), lockPath));
+            Assert.Equal(old, File.ReadAllText(lockPath));
+        }
+        var folder = t.Sub("folder");   // no file can take a folder's place, on either system
+        Assert.Contains($"the ID lock {folder} couldn't be written", Assert.Throws<IOException>(() => IdLock.Replace(folder, [1])).Message);
+        Assert.True(Directory.Exists(folder));
+        Assert.Equal(new[] { folder, lockPath }.Order(), Directory.GetFileSystemEntries(t.Path).Order());   // no temporary file stays
+    }
+
+    [Fact]
+    public void WritingTheIdLockChangesNoFileBesideIt()
+    {
+        // In a stranger's project a link named ids.lock.json.tmp made a Linux build write over the file it pointed at (up to 0.13.0).
+        using var t = new TempDir();
+        string lockPath = Path.Combine(t.Path, "ids.lock.json"), mine = Path.Combine(t.Path, "mine.txt"), beside = lockPath + ".tmp";
+        File.WriteAllText(mine, "mine");
+        if (OperatingSystem.IsWindows()) File.WriteAllText(beside, "mine");   // a link needs more rights there
+        else File.CreateSymbolicLink(beside, mine);
+        IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
+        Assert.Contains("\"A\"", File.ReadAllText(lockPath));
+        Assert.Equal("mine", File.ReadAllText(mine));
+        Assert.Equal("mine", File.ReadAllText(beside));
+        Assert.Equal(3, Directory.GetFiles(t.Path).Length);
     }
 
     [Fact]
@@ -867,6 +890,55 @@ public class IdLockTests
         var same = IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B"), lockPath, update: false);
         Assert.Equal(2, same.Locked);
         Assert.Equal(before, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void TheCommittedLockMovesRecordsToTheirLockedIdsAndIsNotWritten()
+    {
+        // A real mod's release build (2026-12-29): records added in the middle move the later ones, so update: false stops there.
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        File.WriteAllText(lockPath, "{\"First\":\"800\",\"Second\":\"801\",\"New\":\"802\"}");   // not as BuildKit formats it, so a write would show
+        var before = File.ReadAllText(lockPath);
+        Assert.Throws<Exception>(() => IdLock.Apply(Synthetic(PluginStyle.Light, "First", "New", "Second"), lockPath, update: false));
+
+        var mod = Synthetic(PluginStyle.Light, "First", "New", "Second");
+        var ids = IdLock.ApplyCommitted(mod, lockPath);
+        Assert.Equal((3, 0, 2, false), (ids.Locked, ids.Added, ids.Moved, ids.NewFile));
+        Assert.Equal([("First", 0x800u), ("New", 0x802u), ("Second", 0x801u)], mod.Globals.Select(g => (g.EditorID!, g.FormKey.ID)).Order());
+        Assert.Equal(before, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void TheCommittedLockStopsWithoutAFileOrWithARecordThatItDoesNotHave()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        var missing = Assert.Throws<FileNotFoundException>(() => IdLock.ApplyCommitted(Synthetic(PluginStyle.Light, "A"), lockPath));
+        Assert.Contains($"there is no ID lock at {lockPath}. Fix: ", missing.Message);
+        Assert.False(File.Exists(lockPath));
+
+        IdLock.Apply(Synthetic(PluginStyle.Light, "A", "B"), lockPath);
+        var before = File.ReadAllText(lockPath);
+        var mod = Synthetic(PluginStyle.Light, "NEW", "A", "B");
+        var e = Assert.Throws<Exception>(() => IdLock.ApplyCommitted(mod, lockPath));
+        Assert.Contains($"{lockPath} has no FormID for 1 of the build's 3 records (NEW). Fix: ", e.Message);
+        Assert.Equal([0x800u, 0x801u, 0x802u], mod.Globals.Select(g => g.FormKey.ID).Order());   // nothing was moved
+        Assert.Equal("NEW", mod.Globals.Single(g => g.FormKey.ID == 0x800).EditorID);
+        Assert.Equal(before, File.ReadAllText(lockPath));
+    }
+
+    [Fact]
+    public void TheSummarySaysWhenTheLockFileIsNewAndWhereItWasLookedFor()
+    {
+        using var t = new TempDir();
+        var lockPath = Path.Combine(t.Path, "ids.lock.json");
+        var first = IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
+        Assert.True(first.NewFile);
+        Assert.Equal($"ID lock: 1 records, 1 new, 0 moved back to their locked IDs (a new file: there was none at {lockPath})", first.ToString());
+        var second = IdLock.Apply(Synthetic(PluginStyle.Light, "A"), lockPath);
+        Assert.False(second.NewFile);
+        Assert.Equal($"ID lock: 1 records, 0 new, 0 moved back to their locked IDs ({lockPath})", second.ToString());
     }
 
     [Fact]

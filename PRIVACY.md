@@ -26,7 +26,7 @@ Only the files your builder points it at:
 - the plugin (and, for a localized plugin, its `Strings` files) in the output folder you pass to `PluginWriter.Write`,
   first in a temporary folder there, which it deletes;
 - the ID lock file you pass to `IdLock.Apply`, when its content changes, such as when a record is added. It is written
-  first as a temporary file beside it, with `.tmp` after its name, which then takes its place;
+  first as a temporary file beside it, with a random name that ends in `.tmp`, which then takes its place;
 - with a quest file, its ID lock `ids.lock.json` beside it, and the Papyrus sources in the script source folder you name. It deletes
   its scripts of the quest, the player and the items when the quest no longer needs them, but leaves the script of a
   terminal you take out. It never writes over a script it didn't make;

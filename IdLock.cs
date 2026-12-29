@@ -16,7 +16,10 @@ namespace BuildKit;
 
 public sealed record IdLockResult(int Locked, int Added, int Moved, string LockPath)
 {
-    public override string ToString() => $"ID lock: {Locked} records, {Added} new, {Moved} moved back to their locked IDs ({LockPath})";
+    /// <summary>True when there was no lock file at <see cref="LockPath"/>, so this build started one.</summary>
+    public bool NewFile { get; init; }
+
+    public override string ToString() => $"ID lock: {Locked} records, {Added} new, {Moved} moved back to their locked IDs ({(NewFile ? $"a new file: there was none at {Path.GetFullPath(LockPath)}" : LockPath)})";
 }
 
 public static class IdLock
@@ -31,13 +34,26 @@ public static class IdLock
     /// <summary>What was given up in the lock files that a plugin has had so far.</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<StarfieldMod, SortedDictionary<uint, string>> GivenUp = [];
 
-    /// <summary>update = false only checks: it throws if the build would add or move anything, and writes nothing.</summary>
+    /// <summary>update = false only checks: it throws if the build would add or move anything, and writes nothing. On a build server use
+    /// <see cref="ApplyCommitted"/>, which moves records.</summary>
     public static IdLockResult Apply(StarfieldMod mod, string lockPath, bool update = true) => ApplyAndRetire(mod, lockPath, [], update);
+
+    /// <summary>For a build server such as GitHub Actions, where a changed lock file is lost when the build ends: gives every record its FormID
+    /// from the lock file, and never writes the file. It throws, before it changes the plugin, when the file is missing or has no FormID for
+    /// a record.</summary>
+    /// <exception cref="FileNotFoundException">There is no file at <paramref name="lockPath"/>.</exception>
+    public static IdLockResult ApplyCommitted(StarfieldMod mod, string lockPath)
+    {
+        if (!File.Exists(lockPath))
+            throw new FileNotFoundException($"there is no ID lock at {Path.GetFullPath(lockPath)}. Fix: correct the path, or build once on your own PC with IdLock.Apply and commit the file that it writes", lockPath);
+        return ApplyAndRetire(mod, lockPath, [], committed: true);
+    }
 
     /// <summary>As <see cref="Apply"/>, and first retires the FormIDs of the names in retire: no record gets them again, not even one with the
     /// same name. The file is written once, at the end, so it stays as it was when this throws.</summary>
-    internal static IdLockResult ApplyAndRetire(StarfieldMod mod, string lockPath, IReadOnlyCollection<string> retire, bool update = true)
+    internal static IdLockResult ApplyAndRetire(StarfieldMod mod, string lockPath, IReadOnlyCollection<string> retire, bool update = true, bool committed = false)
     {
+        var newFile = !File.Exists(lockPath);
         var (first, last) = Plugin.IdRange(Plugin.StyleOf(mod));
         var own = mod.EnumerateMajorRecords().Where(r => r.FormKey.ModKey == mod.ModKey).ToList();
         var noEdid = own.Where(r => string.IsNullOrEmpty(r.EditorID)).Select(r => r.FormKey.ToString()).ToList();
@@ -68,6 +84,9 @@ public static class IdLock
         var retiredOutside = file.Retired.Where(kv => kv.Key < first || kv.Key > last).Select(kv => $"{Retired}{kv.Key:X} ({P(kv.Value)})").ToList();
         if (retiredOutside.Count > 0) throw new Exception($"retired IDs outside {first:X}-{last:X} in {lockPath}: {string.Join(", ", retiredOutside)}. Fix: write the number as the lock file had it for the live record, such as {Retired}{first + 1:X}");
         taken.UnionWith(file.Retired.Keys);
+        var unlocked = own.Where(r => !locked.ContainsKey(r.EditorID!)).Select(r => P(r.EditorID!)).ToList();
+        if (committed && unlocked.Count > 0)
+            throw new Exception($"{lockPath} has no FormID for {unlocked.Count} of the build's {own.Count} records ({string.Join(", ", unlocked.Take(10))}{(unlocked.Count > 10 ? ", ..." : "")}). Fix: build once on your own PC with IdLock.Apply and commit the file");
 
         var target = new Dictionary<FormKey, uint>();
         uint free = first;
@@ -135,8 +154,8 @@ public static class IdLock
             ShipMark.Moved(mod, remap);
         }
         if (taken.Count > 0 && mod.ModHeader.Stats.NextFormID <= taken.Max()) mod.ModHeader.Stats.NextFormID = taken.Max() + 1;
-        WriteLock(lockPath, file);
-        return new IdLockResult(locked.Count, added, moves.Count, lockPath);
+        if (!committed) WriteLock(lockPath, file);
+        return new IdLockResult(locked.Count, added, moves.Count, lockPath) { NewFile = newFile };
     }
 
     static void WriteLock(string lockPath, Content file)
@@ -147,13 +166,14 @@ public static class IdLock
         if (!File.Exists(lockPath) || File.ReadAllText(lockPath) != json) Replace(lockPath, Encoding.UTF8.GetBytes(json));
     }
 
-    /// <summary>Writes the lock file beside its place first, so that a write that fails (a full disk) leaves the old one whole.</summary>
+    /// <summary>Writes the lock file beside its place first, so that a write that fails (a full disk) leaves the old one whole. That file has a
+    /// random name and is always a new one, so no file or link that is there already is written to.</summary>
     internal static void Replace(string lockPath, byte[] content)
     {
-        var temp = lockPath + ".tmp";
+        var temp = $"{lockPath}.{Path.GetRandomFileName()}.tmp";
         try
         {
-            File.WriteAllBytes(temp, content);
+            using (var file = new FileStream(temp, FileMode.CreateNew)) file.Write(content);
             PluginWriter.WhenFree(() => File.Move(temp, lockPath, true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

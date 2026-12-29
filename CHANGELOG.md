@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.14.0 (2026-12-29)
+
+### What's new
+
+- `IdLock.ApplyCommitted(mod, lockPath)` is for builds on GitHub Actions and other build servers, where a changed lock file is lost when the build ends. It gives every record its FormID from the lock file you committed and never writes the file. It stops when the file is missing or has no FormID for a record. The README has a new section, "Building on GitHub Actions".
+- The `ID lock:` line says when there was no lock file, and where BuildKit looked: `a new file: there was none at ...`. `IdLockResult.NewFile` tells a program the same.
+
+A real mod showed why. Its release build looked for the lock file in the wrong folder, so BuildKit started a new one, and 188 of the 201 FormIDs were not the ones in the author's committed file. `IdLock.Apply` works as before, so nothing has to change in a builder that runs only on your PC.
+
+### Fixed
+
+- The ID lock is first written to a temporary file beside it. That file had a name anyone could guess, `ids.lock.json.tmp`, so on Linux a link with that name in a project you downloaded made a build overwrite the file it pointed at. The temporary file now has a random name, and BuildKit never writes to one that is already there. Versions 0.12.0 to 0.13.0 have this fault.
+
+### Example
+
+```csharp
+var onGitHub = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+Console.WriteLine(onGitHub ? IdLock.ApplyCommitted(mod, lockPath) : IdLock.Apply(mod, lockPath));
+```
+
 ## 0.13.0 (2026-12-28)
 
 ### What's new

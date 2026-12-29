@@ -28,7 +28,7 @@ In a new or existing .NET 10 console project:
 ```
 dotnet new console -n MyBuilder
 cd MyBuilder
-dotnet add package Taosecurity.Starfield.BuildKit --version 0.13.0
+dotnet add package Taosecurity.Starfield.BuildKit --version 0.14.0
 ```
 
 ## 4. Prove the install works
@@ -59,7 +59,10 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
    then `game.Get<IKeywordGetter>("SomeEditorID")`. Pass `game` to `PluginWriter.Write(mod, "out", game)`.
 2. Keep FormIDs the same between builds: `Console.WriteLine(IdLock.Apply(mod, "ids.lock.json"));` before writing,
    and commit `ids.lock.json` with the builder. The first run creates the file; `Apply` returns a one-line summary
-   ("ID lock: 4 records, 4 new, ...") for you to print.
+   ("ID lock: 4 records, 4 new, ...") for you to print. It says "a new file: there was none at <path>" when no file was found: if the
+   user has built this plugin before, the path is wrong, so stop and correct it. On GitHub Actions call `IdLock.ApplyCommitted(mod, lockPath)`
+   instead: it never writes the file, and stops when the file is missing or a record isn't in it. Take the path from the folder that `dotnet` runs
+   in, never by counting folders up from the program's own folder. README.md, "Building on GitHub Actions".
 3. Turn a write option off: `PluginWriter.Write(mod, "out", game, new WriteOptions { BethesdaFormIds = false });`
    The options and their defaults are in README.md, "Write options".
 4. Run the library's tests from a clone of the repo: `dotnet test tests/BuildKit.Tests`.

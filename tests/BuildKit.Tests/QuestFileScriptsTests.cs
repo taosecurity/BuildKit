@@ -737,6 +737,6 @@ public class QuestFileScriptsTests
         Assert.Equal(2, code);
         Assert.Contains($"BuildKit: the ID lock {mod.At("ids.lock.json")} couldn't be written: ", error);
         Assert.Contains(". Fix: if the file or its folder is read-only, make it writable; ", error);
-        Assert.False(File.Exists(mod.At("ids.lock.json.tmp")));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(mod.At("ids.lock.json"))!, "*.tmp"));
     }
 }

@@ -45,11 +45,11 @@ PluginWriter.Write(mod, "out", game);                    // writes out\MyMod.esm
 ```
 
 `dotnet run` printed this with BuildKit 0.7.0 and sf-mod-check 0.30.0 on the PATH, and wrote an 893-byte
-`out\MyMod.esm`:
+`out\MyMod.esm` (the first line is shown as 0.14.0 words it):
 
 ```
 > dotnet run
-ID lock: 4 records, 4 new, 0 moved back to their locked IDs (ids.lock.json)
+ID lock: 4 records, 4 new, 0 moved back to their locked IDs (a new file: there was none at C:\Mods\MyMod\ids.lock.json)
   BuildKit: Bethesda fields filled: 0 message back-out index, 0 form list add-to-list, 0 model light layer, 1 keyword, 0 story-manager quest node
   BuildKit: form version 582 set on 1 own records left at Mutagen's 576
   BuildKit: header interior cell count (INCC) set to 0 (was unset)
@@ -62,7 +62,7 @@ ID lock: 4 records, 4 new, 0 moved back to their locked IDs (ids.lock.json)
 ```
 
 Each `BuildKit:` line is one thing it changed to match Bethesda's own plugins. The first line is the ID lock's
-summary, which your builder prints. The `gap check:` lines are the output of `sf-mod-check gap` (see "The gap
+summary, which your builder prints. It names a new file only when there was none (since 0.14.0). The `gap check:` lines are the output of `sf-mod-check gap` (see "The gap
 check" below). Without sf-mod-check, the build still succeeds and prints one line instead:
 `gap check: NOT RUN (sf-mod-check was not found). Install it ...`. With an sf-mod-check older than 0.30.0, it also
 prints a `gap check: WARNING:` line (see "The gap check"). Use `game.Get<IKeywordGetter>("SomeEditorID")` to look
@@ -481,7 +481,7 @@ do the same by hand when you delete a record: change its line `"MM_Old": "801"` 
 | `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `area` is the area itself, such as 20 or 4.5 (a `float` since 0.11.1). `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Conversation`, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
-| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. `QuestFile.Build` and `ShipFile.Build` call it for you. A FormID that was given up stays in the file, and `Apply` gives it to no record again (since 0.12.0; see "FormIDs that were given up" above). |
+| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. `ApplyCommitted(mod, lockPath)` is for a build server: it never writes the file, and stops when the file is missing or has no FormID for a record (since 0.14.0; see "Building on GitHub Actions" below). `QuestFile.Build` and `ShipFile.Build` call it for you. A FormID that was given up stays in the file, and `Apply` gives it to no record again (since 0.12.0; see "FormIDs that were given up" above). |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Characters`, `Items`, `Terminals` | `Characters.Npc` makes a new named character from a game character. `Items.Slate` and `Items.Note` make readable items from the shape of a game item. `Terminals.Terminal` makes a computer with a menu of entries, and `Terminals.Fragments` the script its entries run (since 0.11.0; see "Quest helpers" below). |
 | `QuestFile` | `Load`, `Build` and `Run` turn a plain quest file into a plugin and its scripts (since 0.11.0; see "Quest files" above). |
@@ -1469,6 +1469,26 @@ outputs of your builder: `dotnet run > build.log 2>&1`.
 
 Write one plugin at a time: the `BethesdaFormIds` switch lives in a setting Mutagen shares across the process, so
 don't call `PluginWriter.Write` from several threads at once.
+
+## Building on GitHub Actions
+
+`IdLock.Apply` writes new FormIDs to the lock file. On GitHub Actions that file is lost when the build ends, so the next release could give
+the same records other FormIDs, and saves would lose them. Use `IdLock.ApplyCommitted` there (since 0.14.0). It gives every record its
+FormID from the file you committed and never writes the file. The build stops when the file is missing or has no FormID for a record.
+
+```csharp
+var lockPath = Path.Combine("builder", "ids.lock.json");   // seen from the folder you run dotnet in
+var onGitHub = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+Console.WriteLine(onGitHub ? IdLock.ApplyCommitted(mod, lockPath) : IdLock.Apply(mod, lockPath));
+```
+
+- Run `dotnet run --project builder` from the same folder on your PC and on GitHub, here the top folder of the repository.
+- Don't count folders up from `AppContext.BaseDirectory` to find the file. A workflow step that sets up the C++ compiler can set `Platform` to
+  `x64`, and then the program is in `bin\x64\Release\net10.0`, one folder deeper than on your PC.
+- After you add records, build once on your PC and commit the lock file with them.
+- `IdLock.Apply` with `update: false` is only a check. It also stops when records have to move back to their locked FormIDs, which is
+  normal after you add a record between others.
+- The `build` commands of quest files and ship files have no such setting. Commit their lock files after each build on your PC.
 
 ## Same bytes every build
 
