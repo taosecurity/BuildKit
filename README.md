@@ -481,7 +481,7 @@ do the same by hand when you delete a record: change its line `"MM_Old": "801"` 
 | `Effects` | `New(baseEffect, magnitude, area, duration)` makes an effect entry. `area` is the area itself, such as 20 or 4.5 (a `float` since 0.11.1). `Fix(list)` and `FixAll(mod)` fill a missing EFIF (0) and MUID (position + 1, never a duplicate). Without them, effects on spells, enchantments and ingestibles never apply in game. |
 | `Quests` | `New(mod, editorId)` makes a quest with empty (not missing) condition and alias lists, so it's written with NEXT and ANAM like a Creation Kit quest. A quest made with plain `AddNew` has neither. `Basic`, `Stage`, `Objective`, the alias helpers, `Conversation`, `Scene` and `Fragments` build a working quest in the Creation Kit's layout (see "Quests" below). |
 | `DialogTopics` | `FixSubtypeNames(mod)` fills a blank SubtypeName (SNAM) on every dialogue topic with the code that matches its Subtype, as vanilla topics have. `PluginWriter.Write` calls it for you. |
-| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. `ApplyCommitted(mod, lockPath)` is for a build server: it never writes the file, and stops when the file is missing or has no FormID for a record (since 0.14.0; see "Building on GitHub Actions" below). `QuestFile.Build` and `ShipFile.Build` call it for you. A FormID that was given up stays in the file, and `Apply` gives it to no record again (since 0.12.0; see "FormIDs that were given up" above). |
+| `IdLock` | `Apply(mod, lockPath)` keeps every own record's FormID the same from build to build, using a JSON file of EditorID to FormID. New records get the next free ID. The build stops if a locked record disappears, if two records share an EditorID, or if a record has no EditorID. `update: false` only checks. `ApplyCommitted(mod, lockPath)` is for a build server: it never writes the file, and stops when the file is missing or has no FormID for a record (since 0.14.0; see "Building on GitHub Actions" below). `QuestFile.Build` and `ShipFile.Build` lock their FormIDs as `Apply` does, so you don't call it for them. A FormID that was given up stays in the file, and `Apply` gives it to no record again (since 0.12.0; see "FormIDs that were given up" above). |
 | `GameplayOptions` | `Debug(...)` makes a "Show Debug Messages (PC only)" option, off by default, for Settings > Gameplay Options. `Bool(...)` makes other on/off options (both carry the two value rows the Creation Kit writes for an on/off option), `Choice(...)` makes a multi-choice option in Bethesda's own shape (Papyrus reads the chosen index, 0 to n-1), `Number(...)` makes a numeric slider (Papyrus reads the number itself), and `Group(...)` makes the mod's own options group. Create the options first and the group last. |
 | `Characters`, `Items`, `Terminals` | `Characters.Npc` makes a new named character from a game character. `Items.Slate` and `Items.Note` make readable items from the shape of a game item. `Terminals.Terminal` makes a computer with a menu of entries, and `Terminals.Fragments` the script its entries run (since 0.11.0; see "Quest helpers" below). |
 | `QuestFile` | `Load`, `Build` and `Run` turn a plain quest file into a plugin and its scripts (since 0.11.0; see "Quest files" above). |
@@ -1486,9 +1486,13 @@ Console.WriteLine(onGitHub ? IdLock.ApplyCommitted(mod, lockPath) : IdLock.Apply
 - Don't count folders up from `AppContext.BaseDirectory` to find the file. A workflow step that sets up the C++ compiler can set `Platform` to
   `x64`, and then the program is in `bin\x64\Release\net10.0`, one folder deeper than on your PC.
 - After you add records, build once on your PC and commit the lock file with them.
+- Did you already release a plugin that was built without your lock file? Its FormIDs can differ from the ones in the file, and players'
+  saves use the released ones. To keep those, change the lock file to `{}` and build once on your PC before you change any records. Then
+  commit the new file.
 - `IdLock.Apply` with `update: false` is only a check. It also stops when records have to move back to their locked FormIDs, which is
   normal after you add a record between others.
-- The `build` commands of quest files and ship files have no such setting. Commit their lock files after each build on your PC.
+- `QuestFile.Build`, `ShipFile.Build`, and their `build` commands have no such setting. They write the lock file, so commit it after
+  each build on your PC.
 
 ## Same bytes every build
 

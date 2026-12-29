@@ -60,9 +60,10 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
 2. Keep FormIDs the same between builds: `Console.WriteLine(IdLock.Apply(mod, "ids.lock.json"));` before writing,
    and commit `ids.lock.json` with the builder. The first run creates the file; `Apply` returns a one-line summary
    ("ID lock: 4 records, 4 new, ...") for you to print. It says "a new file: there was none at <path>" when no file was found: if the
-   user has built this plugin before, the path is wrong, so stop and correct it. On GitHub Actions call `IdLock.ApplyCommitted(mod, lockPath)`
+   user has built this plugin before, the path is wrong, so stop, delete the new file, and correct the path. On GitHub Actions call `IdLock.ApplyCommitted(mod, lockPath)`
    instead: it never writes the file, and stops when the file is missing or a record isn't in it. Take the path from the folder that `dotnet` runs
-   in, never by counting folders up from the program's own folder. README.md, "Building on GitHub Actions".
+   in, never by counting folders up from the program's own folder. If the user already released the plugin without its lock file, first keep the
+   released FormIDs as README.md, "Building on GitHub Actions", says.
 3. Turn a write option off: `PluginWriter.Write(mod, "out", game, new WriteOptions { BethesdaFormIds = false });`
    The options and their defaults are in README.md, "Write options".
 4. Run the library's tests from a clone of the repo: `dotnet test tests/BuildKit.Tests`.
@@ -165,7 +166,7 @@ masters, and BuildKit then prints a `gap check: WARNING:` line saying to update 
   file or records involved; let them reach your `Main` so the builder exits non-zero.
 - Log: BuildKit writes its decisions to standard output, one line each, starting `  BuildKit:` (fields filled,
   FormIDs changed, group headers zeroed) or `  gap check:`. The `ID lock:` line is the summary your own program
-  prints from `IdLock.Apply`. Warnings go to standard error: `BuildKit: WARNING:` (text that may not fit on the
+  prints from `IdLock.Apply` or `IdLock.ApplyCommitted`. Warnings go to standard error: `BuildKit: WARNING:` (text that may not fit on the
   screen, or that has letters a plugin can't hold), `BuildKit:` about a problem finding a plugin or its string tables, or about records that Mutagen can't read, and `gap check:` when the check
   didn't run or sf-mod-check is old. To keep a log of both, redirect them:
   `dotnet run > build.log 2>&1`.

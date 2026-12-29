@@ -16,7 +16,7 @@ Only the files your builder points it at:
 - master plugins (`.esm`) in the game's Data folder and any extra folders you pass to `GameData`;
 - a localized plugin's string tables, in the `Strings` folder or the `.ba2` archives beside it;
 - the donor plugin you pass to `RecordCopy`;
-- the ID lock file you pass to `IdLock.Apply`;
+- the ID lock file you pass to `IdLock.Apply` or `IdLock.ApplyCommitted`;
 - plugins you open with `GameData.OpenPlugin`, such as the one you just wrote;
 - the quest file you name in a `QuestFile` command, and the scripts an earlier build made for it;
 - the ship files you name in a `ShipFile` command, and the ID lock beside a quest file or ship file.
